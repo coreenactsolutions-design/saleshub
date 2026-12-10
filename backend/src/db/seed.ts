@@ -1,0 +1,774 @@
+/**
+ * Peoplehub demo seed.
+ * Creates three workspaces (one internal, two SaaS tenants) with a full
+ * year-to-date slice of business data so every screen has something real.
+ *
+ *   npm run db:seed
+ *
+ * Every account uses the password  Peoplehub@123
+ */
+import bcrypt from 'bcryptjs';
+import { pool } from './index';
+import { DEFAULT_ROLES, MODULE_ENTITLEMENTS } from '../core/permissions';
+import { computeTotals, isInterstate } from '../core/gst';
+
+/* ----------------------------- utilities ----------------------------- */
+let seedState = 20261210;
+function rnd(): number {
+  seedState |= 0;
+  seedState = (seedState + 0x6d2b79f5) | 0;
+  let t = Math.imul(seedState ^ (seedState >>> 15), 1 | seedState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const pick = <T>(arr: T[]): T => arr[Math.floor(rnd() * arr.length)];
+const pickMany = <T>(arr: T[], n: number): T[] => {
+  const copy = [...arr];
+  const out: T[] = [];
+  for (let i = 0; i < n && copy.length; i++) out.push(copy.splice(Math.floor(rnd() * copy.length), 1)[0]);
+  return out;
+};
+const int = (min: number, max: number) => Math.floor(rnd() * (max - min + 1)) + min;
+const money = (min: number, max: number) => Math.round((rnd() * (max - min) + min) / 500) * 500;
+const daysAgo = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+const daysAhead = (n: number) => daysAgo(-n);
+const tsAgo = (n: number, hour = 10) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  d.setHours(hour, int(0, 59), 0, 0);
+  return d.toISOString();
+};
+
+const counters = new Map<string, number>();
+function code(tenantCode: string, prefix: string, padding = 5): string {
+  const key = `${tenantCode}:${prefix}`;
+  const next = (counters.get(key) ?? 0) + 1;
+  counters.set(key, next);
+  return `${prefix}-${String(next).padStart(padding, '0')}`;
+}
+
+type Row = Record<string, unknown>;
+async function insert(table: string, data: Row): Promise<any> {
+  const cols = Object.keys(data);
+  const values = cols.map((c) => (typeof data[c] === 'object' && data[c] !== null && !Array.isArray(data[c]) ? JSON.stringify(data[c]) : data[c]));
+  const placeholders = cols.map((_, i) => `$${i + 1}`);
+  const res = await pool.query(
+    `INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${placeholders.join(',')}) RETURNING *`,
+    values as never[],
+  );
+  return res.rows[0];
+}
+
+/* ------------------------------- content ------------------------------ */
+const INDUSTRIES = ['Manufacturing', 'Retail', 'Logistics', 'Pharmaceuticals', 'Financial Services', 'IT Services', 'Healthcare', 'Education'];
+const CITIES: { city: string; state: string; code: string }[] = [
+  { city: 'Bengaluru', state: 'Karnataka', code: '29' },
+  { city: 'Mumbai', state: 'Maharashtra', code: '27' },
+  { city: 'Pune', state: 'Maharashtra', code: '27' },
+  { city: 'Chennai', state: 'Tamil Nadu', code: '33' },
+  { city: 'Hyderabad', state: 'Telangana', code: '36' },
+  { city: 'Gurugram', state: 'Haryana', code: '06' },
+  { city: 'New Delhi', state: 'Delhi', code: '07' },
+  { city: 'Ahmedabad', state: 'Gujarat', code: '24' },
+  { city: 'Kolkata', state: 'West Bengal', code: '19' },
+  { city: 'Kochi', state: 'Kerala', code: '32' },
+];
+const COMPANY_NAMES = [
+  'Aarav Industries', 'Nimbus Retail', 'Vertex Manufacturing', 'Sunrise Pharma', 'Bluewave Logistics',
+  'Kaveri Textiles', 'Meridian Financial', 'Orchid Healthcare', 'Zenith Auto Components', 'Sahyadri Foods',
+  'Indus Software', 'Pragati Agro', 'Trident Packaging', 'Lumina Energy', 'Northstar Retail',
+  'Silverline Chemicals', 'Aurora Electronics', 'Ganga Cements', 'Peakline Hospitality', 'Stellar EduTech',
+  'Vayu Aerospace', 'Coastal Seafoods', 'Rajdhani Motors', 'Everest Polymers', 'Nirvana Wellness',
+];
+const FIRST = ['Priya', 'Arjun', 'Neha', 'Rohit', 'Kavita', 'Sameer', 'Ananya', 'Vikram', 'Meera', 'Aditya', 'Sneha', 'Rahul', 'Divya', 'Karthik', 'Ishita', 'Manish', 'Pooja', 'Nikhil', 'Tanvi', 'Varun'];
+const LAST = ['Menon', 'Nair', 'Kulkarni', 'Verma', 'Iyer', 'Khan', 'Das', 'Shah', 'Pillai', 'Rao', 'Joshi', 'Bhat', 'Reddy', 'Gupta', 'Sinha', 'Patel', 'Chopra', 'Malhotra', 'Shetty', 'Banerjee'];
+const DESIGNATIONS = ['CIO', 'CTO', 'Head of IT', 'Finance Controller', 'VP Operations', 'IT Manager', 'Procurement Head', 'CEO', 'CFO', 'Plant Head'];
+const SOURCES = ['website', 'campaign', 'referral', 'partner', 'outbound', 'event', 'inbound_call'];
+const LEAD_SUBJECTS = [
+  'ERP rollout for 4 plants', 'Looking for GST-ready billing', 'Wants CRM for field sales',
+  'Replacing legacy ERP', 'Needs inventory + finance integration', 'Enquiry from website form',
+  'Wants AMC renewal quote', 'Evaluating vendors for WMS', 'Needs WhatsApp notifications for customers',
+  'Multi-company consolidation requirement', 'Asked for implementation timeline', 'Wants pricing for 60 users',
+];
+const TICKET_SUBJECTS = [
+  'Invoice print shows wrong GST split', 'Unable to approve purchase order', 'Report export times out',
+  'Login fails for plant supervisor', 'GSTIN validation error on customer master',
+  'Stock valuation mismatch in month close', 'E-way bill generation failing', 'Need access for new joiner',
+  'Payment reconciliation mismatch', 'Dashboard not loading for finance team',
+];
+
+async function seedTenant(opts: {
+  code: string; name: string; legalName: string; mode: 'internal' | 'saas'; plan: string;
+  gstin: string; stateCode: string; city: string; state: string; brand: string;
+  modules: string[]; mrr: number; users: { email: string; name: string; role: string; title: string }[];
+  scale: number; productSet: 'erp' | 'retail' | 'logistics';
+}) {
+  const tenant = await insert('tenants', {
+    code: opts.code, name: opts.name, legal_name: opts.legalName, mode: opts.mode, plan: opts.plan,
+    gstin: opts.gstin, pan: 'AABCC' + int(1000, 9999) + 'D', state_code: opts.stateCode,
+    address_line1: `${int(1, 120)} ${pick(['MG Road', 'Industrial Layout', 'Tech Park', 'Ring Road', 'Sector 18'])}, ${pick(['Phase 2', 'Block C', 'Tower B'])}`,
+    city: opts.city, state: opts.state, pincode: String(int(560001, 700099)),
+    logo_initials: opts.name.slice(0, 2).toUpperCase(), brand_color: opts.brand,
+    status: 'active', trial_ends_on: null,
+    settings: { fiscal_year_start: '04-01', invoice_prefix: 'INV', enable_whatsapp: true },
+  });
+  const tenantId = tenant.id as string;
+
+  // roles
+  const roleIds: Record<string, string> = {};
+  for (const role of DEFAULT_ROLES) {
+    const r = await insert('roles', {
+      tenant_id: tenantId, code: role.code, name: role.name, description: role.description,
+      permissions: role.permissions, is_system: true,
+    });
+    roleIds[role.code] = r.id;
+  }
+
+  // users
+  const userMap: Record<string, string> = {};
+  const passwordHash = await bcrypt.hash('Peoplehub@123', 10);
+  for (const u of opts.users) {
+    let user = await pool.query('SELECT id FROM users WHERE lower(email) = lower($1)', [u.email]);
+    if (!user.rows[0]) {
+      user = await pool.query(
+        `INSERT INTO users (email, full_name, password_hash, phone, avatar_initials)
+         VALUES (lower($1), $2, $3, $4, $5) RETURNING id`,
+        [u.email, u.name, passwordHash, `+91 9${int(100000000, 899999999)}`,
+         u.name.split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase()],
+      );
+    }
+    await insert('tenant_users', {
+      tenant_id: tenantId, user_id: user.rows[0].id, role_id: roleIds[u.role],
+      title: u.title, status: 'active',
+    });
+    userMap[u.email] = user.rows[0].id;
+    userMap[u.role] = user.rows[0].id;
+  }
+  const allUsers = Object.entries(userMap);
+  const repEmails = opts.users.filter((u) => ['sales_rep', 'sales_manager', 'sales_director'].includes(u.role)).map((u) => u.email);
+  const reps = repEmails.length ? repEmails : opts.users.map((u) => u.email);
+
+  await insert('subscriptions', {
+    tenant_id: tenantId, plan: opts.plan, modules: opts.modules, seats: 25,
+    seats_used: opts.users.length, status: 'active', mrr: opts.mrr,
+    started_on: daysAgo(int(200, 700)), renews_on: daysAhead(int(30, 300)),
+  });
+
+  // ---------------- products ----------------
+  const productCatalogue =
+    opts.productSet === 'erp'
+      ? [
+          { name: 'Coreenact ERP — Professional (per user)', type: 'subscription', category: 'ERP Suite', price: 18000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Coreenact ERP — Enterprise (per user)', type: 'subscription', category: 'ERP Suite', price: 45000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Implementation — Standard (12 weeks)', type: 'service', category: 'Services', price: 350000, gst: 18, hsn: '998313', model: 'milestone' },
+          { name: 'Implementation — Complex (24 weeks)', type: 'service', category: 'Services', price: 850000, gst: 18, hsn: '998313', model: 'milestone' },
+          { name: 'Annual Maintenance Contract (18% of licence)', type: 'service', category: 'Support', price: 240000, gst: 18, hsn: '998313', model: 'annual' },
+          { name: 'Data Migration Package', type: 'service', category: 'Services', price: 120000, gst: 18, hsn: '998313', model: 'one_time' },
+          { name: 'Custom Development (per day)', type: 'service', category: 'Services', price: 12000, gst: 18, hsn: '998313', model: 'one_time' },
+          { name: 'Onsite Training (per batch of 15)', type: 'service', category: 'Training', price: 45000, gst: 18, hsn: '998313', model: 'one_time' },
+          { name: 'Managed Support — Gold (24x7)', type: 'service', category: 'Support', price: 480000, gst: 18, hsn: '998313', model: 'annual' },
+          { name: 'WhatsApp Business Integration', type: 'software', category: 'Add-ons', price: 60000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'BI & Analytics Add-on', type: 'software', category: 'Add-ons', price: 150000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Third-party Licence — Resale', type: 'hardware', category: 'Resale', price: 25000, gst: 18, hsn: '84715000', model: 'one_time' },
+        ]
+      : opts.productSet === 'retail'
+      ? [
+          { name: 'Retail POS — Store Licence', type: 'subscription', category: 'POS', price: 36000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Retail POS — Head Office', type: 'subscription', category: 'POS', price: 180000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Loyalty Engine', type: 'software', category: 'Add-ons', price: 96000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Store Rollout Services', type: 'service', category: 'Services', price: 65000, gst: 18, hsn: '998313', model: 'one_time' },
+          { name: 'Barcode Hardware Bundle', type: 'hardware', category: 'Hardware', price: 42000, gst: 18, hsn: '84715000', model: 'one_time' },
+          { name: 'Support — Standard', type: 'service', category: 'Support', price: 120000, gst: 18, hsn: '998313', model: 'annual' },
+        ]
+      : [
+          { name: 'Fleet Tracking — per vehicle', type: 'subscription', category: 'Telematics', price: 9600, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Warehouse Management Suite', type: 'subscription', category: 'WMS', price: 420000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Route Optimisation Engine', type: 'software', category: 'Add-ons', price: 180000, gst: 18, hsn: '998314', model: 'annual' },
+          { name: 'Implementation Services', type: 'service', category: 'Services', price: 320000, gst: 18, hsn: '998313', model: 'milestone' },
+          { name: 'GPS Device (per unit)', type: 'hardware', category: 'Hardware', price: 4500, gst: 18, hsn: '85269110', model: 'one_time' },
+          { name: 'Managed Support', type: 'service', category: 'Support', price: 200000, gst: 18, hsn: '998313', model: 'annual' },
+        ];
+
+  const products: any[] = [];
+  let pIdx = 0;
+  for (const p of productCatalogue) {
+    products.push(
+      await insert('products', {
+        tenant_id: tenantId, code: code(opts.code, 'PRD', 3), name: p.name, type: p.type,
+        category: p.category, hsn_sac: p.hsn, uom: p.type === 'hardware' ? 'NOS' : 'NOS',
+        list_price: p.price, cost_price: Math.round(p.price * 0.55), gst_rate: p.gst,
+        billing_model: p.model, is_active: true,
+        description: `${p.name} — standard commercial offering.`,
+      }),
+    );
+    pIdx++;
+  }
+
+  const priceList = await insert('price_lists', {
+    tenant_id: tenantId, name: 'FY 2026-27 Standard Price List', currency: 'INR',
+    valid_from: daysAgo(120), valid_to: daysAhead(240), is_default: true, status: 'active',
+  });
+  for (const p of products.slice(0, 6)) {
+    await insert('price_list_items', {
+      tenant_id: tenantId, price_list_id: priceList.id, product_id: p.id,
+      price: p.list_price, discount_pct: pick([0, 0, 5, 10]),
+    });
+  }
+
+  // ---------------- accounts & contacts ----------------
+  const companyPool = pickMany(COMPANY_NAMES, Math.min(opts.scale, COMPANY_NAMES.length));
+  const accounts: any[] = [];
+  for (let i = 0; i < companyPool.length; i++) {
+    const c = CITIES[i % CITIES.length];
+    const name = companyPool[i];
+    const acc = await insert('accounts', {
+      tenant_id: tenantId, code: code(opts.code, 'AC'), legal_name: `${name}${name.includes('Pvt') ? '' : ' Pvt Ltd'}`,
+      trading_name: name, industry: INDUSTRIES[i % INDUSTRIES.length],
+      sub_industry: pick(['Mid-market', 'Enterprise', 'SMB', 'Group']),
+      website: `www.${name.toLowerCase().replace(/[^a-z]/g, '')}.in`,
+      gstin: `${c.code}AAB${pick(['C', 'S', 'F'])}${int(1000, 9999)}${pick(['A', 'B', 'C'])}1Z${int(1, 9)}`,
+      pan: `AAB${pick(['C', 'S', 'F'])}${int(1000, 9999)}${pick(['A', 'B', 'C'])}`,
+      phone: `+91 ${int(20, 80)} ${int(20000000, 49999999)}`,
+      email: `info@${name.toLowerCase().replace(/[^a-z]/g, '')}.in`,
+      registered_office: `${int(1, 200)} ${pick(['MG Road', 'Industrial Area', 'Tech Park'])}`,
+      billing_address: `${int(1, 200)}, ${pick(['MG Road', 'Industrial Area', 'Tech Park'])}, ${c.city}`,
+      shipping_address: `${int(1, 200)}, ${pick(['Plot 12', 'Unit 4', 'Godown 7'])}, ${c.city}`,
+      state_code: c.code, city: c.city, state: c.state, pincode: String(int(110001, 700099)),
+      turnover_band: pick(['₹10-50 Cr', '₹50-250 Cr', '₹250-1000 Cr', '₹1000 Cr+']),
+      employee_count: int(120, 6500), owner_id: userMap[pick(reps)],
+      credit_terms_days: pick([15, 30, 45, 60]), credit_limit: money(500000, 5000000),
+      classification: pick(['strategic', 'enterprise', 'standard', 'smb']),
+      status: i < 2 ? 'prospect' : 'active', health_score: int(45, 95),
+      notes: null,
+    });
+    accounts.push(acc);
+  }
+  // parent-child
+  if (accounts.length > 3) {
+    await pool.query('UPDATE accounts SET parent_account_id = $1 WHERE id = $2 AND tenant_id = $3', [
+      accounts[0].id, accounts[3].id, tenantId,
+    ]);
+  }
+
+  const contacts: any[] = [];
+  for (const acc of accounts) {
+    const n = int(2, 4);
+    for (let j = 0; j < n; j++) {
+      contacts.push(
+        await insert('contacts', {
+          tenant_id: tenantId, account_id: acc.id,
+          first_name: pick(FIRST), last_name: pick(LAST), designation: pick(DESIGNATIONS),
+          department: pick(['IT', 'Finance', 'Operations', 'Procurement', 'Executive']),
+          email: `contact${contacts.length + 1}@${String(acc.trading_name).toLowerCase().replace(/[^a-z]/g, '')}.in`,
+          phone: `+91 ${int(20, 80)} ${int(20000000, 49999999)}`,
+          mobile: `+91 9${int(100000000, 899999999)}`,
+          decision_maker: j === 0, preferred_channel: pick(['email', 'whatsapp', 'phone']),
+          owner_id: acc.owner_id, consent_email: true, consent_whatsapp: rnd() > 0.2, status: 'active',
+        }),
+      );
+    }
+  }
+
+  // ---------------- leads ----------------
+  const leads: any[] = [];
+  const leadCount = Math.round(opts.scale * 2.6);
+  for (let i = 0; i < leadCount; i++) {
+    const c = pick(CITIES);
+    const status = pick(['new', 'assigned', 'contacted', 'qualified', 'qualified', 'disqualified', 'converted', 'contacted', 'assigned']);
+    const products2 = pickMany(products, int(1, 3)).map((p) => p.name);
+    const lead = await insert('leads', {
+      tenant_id: tenantId, code: code(opts.code, 'LD'),
+      subject: pick(LEAD_SUBJECTS), contact_name: `${pick(FIRST)} ${pick(LAST)}`,
+      company_name: pick(COMPANY_NAMES), email: `lead${i + 1}@example.in`,
+      phone: `+91 9${int(100000000, 899999999)}`, designation: pick(DESIGNATIONS),
+      website: null, industry: pick(INDUSTRIES), company_size: pick(['50-200', '200-500', '500-2000', '2000+']),
+      source: pick(SOURCES), channel: pick(['google_ads', 'linkedin', 'email', 'whatsapp', 'direct']),
+      product_interest: products2, estimated_value: money(150000, 4500000),
+      requirement: pick(['Needs a single system for finance and plant operations.', 'Wants better visibility for the sales team.', 'Replacing spreadsheets before the audit season.', 'Expanding to three new locations next quarter.']),
+      budget_confirmed: rnd() > 0.45, authority: pick(['decision_maker', 'influencer', 'evaluator']),
+      timeline: pick(['immediate', '30_days', 'this_quarter', 'next_quarter', 'exploratory']),
+      score: int(25, 95), owner_id: status === 'new' ? null : userMap[pick(reps)],
+      team: pick(['North', 'South', 'West', 'Enterprise']),
+      territory: c.state, status: status === 'converted' ? 'converted' : status,
+      disqualify_reason: status === 'disqualified' ? pick(['No budget this year', 'Chose a competitor', 'Requirement withdrawn', 'Not the decision maker']) : null,
+      next_follow_up: daysAhead(int(1, 21)),
+      last_activity_at: tsAgo(int(0, 20)),
+    });
+    leads.push(lead);
+  }
+
+  // ---------------- opportunities ----------------
+  const stages = ['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'won', 'lost'];
+  const opportunities: any[] = [];
+  for (let i = 0; i < Math.round(opts.scale * 1.6); i++) {
+    const acc = pick(accounts);
+    const accContacts = contacts.filter((c) => c.account_id === acc.id);
+    const stage = pick(stages);
+    const amount = money(250000, 6500000);
+    const createdAgo = int(20, 300);
+    const opp = await insert('opportunities', {
+      tenant_id: tenantId, code: code(opts.code, 'OP'),
+      name: `${acc.trading_name} — ${pick(['ERP rollout', 'POS expansion', 'WMS implementation', 'AMC renewal', 'Analytics add-on', 'Multi-plant rollout'])}`,
+      account_id: acc.id, contact_id: accContacts[0]?.id ?? null,
+      owner_id: userMap[pick(reps)],
+      stage, probability: stage === 'won' ? 100 : stage === 'lost' ? 0 : { qualification: 20, discovery: 35, proposal: 55, negotiation: 75 }[stage]!,
+      amount, expected_close_on: stage === 'won' || stage === 'lost' ? null : daysAhead(int(5, 120)),
+      closed_on: stage === 'won' || stage === 'lost' ? daysAgo(int(1, 90)) : null,
+      lost_reason: stage === 'lost' ? pick(['Priced out', 'Budget freeze', 'Lost to competitor', 'Project deferred']) : null,
+      source: pick(SOURCES), product_interest: pickMany(products, int(1, 3)).map((p) => p.name),
+      competitors: pick(['SAP B1', 'Zoho', 'Tally', 'Local vendor', 'None']),
+      next_step: pick(['Send revised proposal', 'Schedule technical demo', 'Legal review', 'Await board approval', 'Confirm go-live date']),
+    });
+    await pool.query('UPDATE opportunities SET created_at = $2 WHERE id = $1', [opp.id, tsAgo(createdAgo)]);
+    opportunities.push(opp);
+  }
+
+  // ---------------- quotations ----------------
+  const quotations: any[] = [];
+  const qStatuses = ['draft', 'sent', 'approved', 'approved', 'accepted', 'rejected'];
+  for (let i = 0; i < Math.round(opts.scale * 0.8); i++) {
+    const acc = pick(accounts);
+    const opp = opportunities.find((o) => o.account_id === acc.id);
+    const status = pick(qStatuses);
+    const items = pickMany(products, int(1, 3)).map((p) => ({
+      product_id: p.id, description: p.name, hsn_sac: p.hsn_sac,
+      quantity: p.type === 'subscription' ? int(10, 120) : int(1, 3),
+      unit_price: Number(p.list_price), discount_pct: pick([0, 0, 5, 10]), gst_rate: Number(p.gst_rate),
+    }));
+    const interstate = isInterstate(opts.stateCode, acc.state_code);
+    const totals = computeTotals(items as any, interstate);
+    const q = await insert('quotations', {
+      tenant_id: tenantId, code: code(opts.code, 'QT'),
+      title: `${acc.trading_name} — ${pick(['ERP proposal', 'Licence + implementation', 'AMC renewal quote', 'Expansion proposal'])}`,
+      account_id: acc.id, contact_id: contacts.find((c) => c.account_id === acc.id)?.id ?? null,
+      opportunity_id: opp?.id ?? null, owner_id: acc.owner_id,
+      status, valid_until: daysAhead(int(5, 45)), place_of_supply: acc.state_code,
+      subtotal: totals.subtotal, discount_total: totals.discount_total, taxable_value: totals.taxable_value,
+      cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, total: totals.total,
+      advance_pct: pick([30, 50, 100]), terms: 'Payment within 30 days of invoice. Prices exclusive of travel.',
+      notes: null, approved_by: ['approved', 'accepted'].includes(status) ? userMap['sales_director'] ?? userMap['tenant_admin'] : null,
+      approved_at: ['approved', 'accepted'].includes(status) ? tsAgo(int(1, 20)) : null,
+    });
+    let order = 0;
+    for (const item of items) {
+      const gross = item.quantity * item.unit_price;
+      const taxable = gross * (1 - item.discount_pct / 100);
+      await insert('quotation_items', {
+        tenant_id: tenantId, quotation_id: q.id, product_id: item.product_id,
+        description: item.description, hsn_sac: item.hsn_sac, quantity: item.quantity,
+        unit_price: item.unit_price, discount_pct: item.discount_pct, gst_rate: item.gst_rate,
+        line_total: Math.round(taxable * (1 + item.gst_rate / 100) * 100) / 100, sort_order: order++,
+      });
+    }
+    quotations.push(q);
+  }
+
+  // ---------------- sales orders ----------------
+  const orders: any[] = [];
+  for (const q of quotations.filter((x) => x.status === 'accepted').slice(0, 6)) {
+    orders.push(
+      await insert('sales_orders', {
+        tenant_id: tenantId, code: code(opts.code, 'SO'), account_id: q.account_id,
+        opportunity_id: q.opportunity_id, quotation_id: q.id, owner_id: q.owner_id,
+        status: pick(['confirmed', 'in_progress', 'delivered']), order_date: daysAgo(int(5, 60)),
+        expected_delivery: daysAhead(int(5, 45)), amount: q.total,
+        billing_plan: pick(['100_advance', 'milestone', 'net_30']),
+        notes: `Generated from ${q.code}`,
+      }),
+    );
+  }
+
+  // ---------------- invoices & payments ----------------
+  const invoices: any[] = [];
+  const invStatuses = ['paid', 'paid', 'partially_paid', 'issued', 'overdue', 'issued'];
+  for (let i = 0; i < Math.round(opts.scale * 1.1); i++) {
+    const acc = pick(accounts);
+    const docType = rnd() > 0.88 ? 'proforma' : 'tax_invoice';
+    const status = docType === 'proforma' ? 'draft' : pick(invStatuses);
+    const items = pickMany(products, int(1, 3)).map((p) => ({
+      product_id: p.id, description: p.name, hsn_sac: p.hsn_sac,
+      quantity: p.type === 'subscription' ? int(10, 80) : int(1, 2),
+      unit_price: Number(p.list_price), discount_pct: pick([0, 5]), gst_rate: Number(p.gst_rate),
+    }));
+    const interstate = isInterstate(opts.stateCode, acc.state_code);
+    const totals = computeTotals(items as any, interstate);
+    const invoiceAge = int(1, 300);
+    const invoiceDate = daysAgo(invoiceAge);
+    const terms = pick([15, 30, 45, 60]);
+    const dueDate = daysAgo(invoiceAge - terms);
+    const paid = status === 'paid' ? totals.total : status === 'partially_paid' ? Math.round(totals.total * 0.4) : 0;
+    const inv = await insert('invoices', {
+      tenant_id: tenantId, code: code(opts.code, docType === 'proforma' ? 'PI' : 'INV'),
+      doc_type: docType, account_id: acc.id,
+      sales_order_id: orders.find((o) => o.account_id === acc.id)?.id ?? null,
+      invoice_date: invoiceDate, due_date: dueDate, place_of_supply: acc.state_code,
+      is_interstate: interstate, status: docType === 'proforma' ? 'draft' : status,
+      subtotal: totals.subtotal, discount_total: totals.discount_total, taxable_value: totals.taxable_value,
+      cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, round_off: totals.round_off,
+      total: totals.total, amount_paid: paid, balance: totals.total - paid,
+      notes: null, created_by: userMap['finance_manager'] ?? userMap['tenant_admin'],
+      issued_at: docType === 'proforma' ? null : tsAgo(int(1, 300)),
+    });
+    let order = 0;
+    for (const item of items) {
+      const gross = item.quantity * item.unit_price;
+      const taxable = gross * (1 - item.discount_pct / 100);
+      await insert('invoice_items', {
+        tenant_id: tenantId, invoice_id: inv.id, product_id: item.product_id,
+        description: item.description, hsn_sac: item.hsn_sac, quantity: item.quantity,
+        unit_price: item.unit_price, discount_pct: item.discount_pct, gst_rate: item.gst_rate,
+        line_total: Math.round(taxable * (1 + item.gst_rate / 100) * 100) / 100, sort_order: order++,
+      });
+    }
+    invoices.push(inv);
+  }
+
+  for (const inv of invoices.filter((i) => ['paid', 'partially_paid'].includes(i.status)).slice(0, 14)) {
+    const amount = Number(inv.amount_paid);
+    if (amount <= 0) continue;
+    const pay = await insert('payments', {
+      tenant_id: tenantId, code: code(opts.code, 'RCPT'), account_id: inv.account_id,
+      amount, unallocated: 0, mode: pick(['upi', 'neft', 'rtgs', 'cheque', 'razorpay']),
+      reference: `UTR${int(100000000, 999999999)}`, received_on: daysAgo(int(1, 90)),
+      status: 'cleared', created_by: userMap['finance_manager'] ?? userMap['tenant_admin'],
+    });
+    await insert('payment_allocations', {
+      tenant_id: tenantId, payment_id: pay.id, invoice_id: inv.id, amount,
+    });
+  }
+
+  // ---------------- projects ----------------
+  const projects: any[] = [];
+  const phases = [
+    { name: 'Advance / Kick-off', phase: 'advance', pct: 30 },
+    { name: 'FRD sign-off', phase: 'frd', pct: 20 },
+    { name: 'Development complete', phase: 'development', pct: 25 },
+    { name: 'UAT sign-off', phase: 'uat', pct: 15 },
+    { name: 'Go-live', phase: 'go_live', pct: 10 },
+  ];
+  for (let i = 0; i < Math.round(opts.scale * 0.55); i++) {
+    const acc = pick(accounts);
+    const status = pick(['planning', 'in_progress', 'in_progress', 'uat', 'completed', 'on_hold']);
+    const budget = money(800000, 6500000);
+    const project = await insert('projects', {
+      tenant_id: tenantId, code: code(opts.code, 'PRJ'),
+      name: `${acc.trading_name} — ${pick(['ERP implementation', 'POS rollout', 'WMS go-live', 'Finance module rollout'])}`,
+      account_id: acc.id, sales_order_id: orders.find((o) => o.account_id === acc.id)?.id ?? null,
+      manager_id: userMap['project_manager'] ?? userMap['tenant_admin'],
+      type: pick(['implementation', 'implementation', 'support', 'license']),
+      status, start_on: daysAgo(int(60, 240)), due_on: daysAhead(int(-30, 150)),
+      completed_on: status === 'completed' ? daysAgo(int(1, 40)) : null,
+      budget, spent: Math.round(budget * (0.2 + rnd() * 0.8)),
+      progress: status === 'completed' ? 100 : status === 'planning' ? int(0, 15) : int(20, 90),
+      health: pick(['green', 'green', 'amber', 'red']),
+    });
+    let order = 0;
+    for (const ph of phases) {
+      const done = status === 'completed' ? true : order < Math.floor((project.progress as number) / 22);
+      await insert('project_milestones', {
+        tenant_id: tenantId, project_id: project.id, name: ph.name, phase: ph.phase,
+        due_on: daysAhead(order * 21 - 40), completed_on: done ? daysAgo(int(1, 50)) : null,
+        amount: Math.round(budget * (ph.pct / 100)), invoice_pct: ph.pct,
+        status: done ? 'done' : order === Math.floor((project.progress as number) / 22) ? 'in_progress' : 'pending',
+        sort_order: ++order,
+      });
+    }
+    for (let k = 0; k < int(3, 7); k++) {
+      await insert('project_tasks', {
+        tenant_id: tenantId, project_id: project.id,
+        title: pick(['Configure chart of accounts', 'Map item master', 'UAT script review', 'Train key users', 'Data migration dry run', 'Go-live checklist', 'Resolve open defects', 'Sign-off documentation']),
+        assignee_id: userMap[pick(opts.users.map((u) => u.email))],
+        status: pick(['todo', 'in_progress', 'review', 'done', 'done']),
+        priority: pick(['low', 'medium', 'high']),
+        due_on: daysAhead(int(-20, 40)), estimate_hrs: int(4, 40), logged_hrs: int(0, 30),
+      });
+    }
+    projects.push(project);
+  }
+
+  // ---------------- contracts ----------------
+  for (let i = 0; i < Math.round(opts.scale * 0.5); i++) {
+    const acc = pick(accounts);
+    const start = daysAgo(int(200, 340));
+    await insert('contracts', {
+      tenant_id: tenantId, code: code(opts.code, 'AMC'), account_id: acc.id,
+      type: pick(['amc', 'amc', 'warranty', 'support', 'license']),
+      start_on: start, end_on: daysAhead(int(-10, 120)), value: money(150000, 1800000),
+      billing_frequency: pick(['annual', 'quarterly']), status: 'active',
+      renewal_notice_days: 30, notes: null,
+    });
+  }
+
+  // ---------------- tickets ----------------
+  const tickets: any[] = [];
+  const sla = { critical: [30, 240], high: [120, 480], medium: [240, 2880], low: [480, 5760] } as const;
+  for (let i = 0; i < Math.round(opts.scale * 1.2); i++) {
+    const acc = pick(accounts);
+    const priority = pick(['low', 'medium', 'medium', 'high', 'critical']) as keyof typeof sla;
+    const status = pick(['open', 'in_progress', 'in_progress', 'pending_customer', 'resolved', 'resolved', 'closed']);
+    const createdAgo = int(1, 90);
+    const resolved = ['resolved', 'closed'].includes(status);
+    const t = await insert('tickets', {
+      tenant_id: tenantId, code: code(opts.code, 'TKT'),
+      subject: pick(TICKET_SUBJECTS),
+      description: 'Reported by the customer team during daily operations. Details captured from the portal.',
+      account_id: acc.id, contact_id: contacts.find((c) => c.account_id === acc.id)?.id ?? null,
+      project_id: projects.find((p) => p.account_id === acc.id)?.id ?? null,
+      owner_id: userMap['support_agent'] ?? userMap['tenant_admin'],
+      priority, severity: priority === 'critical' ? 'sev1' : priority === 'high' ? 'sev2' : 'sev3',
+      category: pick(['incident', 'request', 'bug', 'question', 'change_request']),
+      billing_type: pick(['amc', 'amc', 'warranty', 'chargeable', 'internal']),
+      status, sla_response_mins: sla[priority][0], sla_resolve_mins: sla[priority][1],
+      first_response_at: tsAgo(createdAgo) as any, resolved_at: resolved ? tsAgo(int(0, createdAgo)) : null,
+      sla_breached: resolved ? rnd() > 0.75 : rnd() > 0.8,
+      csat: resolved ? int(3, 5) : null,
+    });
+    await pool.query('UPDATE tickets SET created_at = $2 WHERE id = $1', [t.id, tsAgo(createdAgo)]);
+    if (rnd() > 0.5) {
+      await insert('ticket_comments', {
+        tenant_id: tenantId, ticket_id: t.id, author_id: userMap['support_agent'] ?? userMap['tenant_admin'],
+        author_name: opts.users.find((u) => u.role === 'support_agent')?.name ?? 'Support',
+        body: pick(['Checked the configuration — the tax split was mapped to the wrong state.', 'Reproduced on staging, fix is in QA.', 'Asked the customer for a screen recording.', 'Deployed the patch to production, awaiting confirmation.']),
+        is_internal: rnd() > 0.6,
+      });
+    }
+    tickets.push(t);
+  }
+
+  // ---------------- campaigns ----------------
+  for (let i = 0; i < 5; i++) {
+    const budget = money(50000, 600000);
+    const sent = int(400, 8000);
+    await insert('campaigns', {
+      tenant_id: tenantId, name: pick(['GST readiness webinar', 'Manufacturing summit 2026', 'ERP migration email series', 'LinkedIn ABM — enterprise', 'WhatsApp re-engagement', 'Year-end AMC campaign']),
+      type: pick(['email', 'whatsapp', 'webinar', 'event', 'content', 'ads']),
+      status: pick(['draft', 'scheduled', 'running', 'completed', 'completed']),
+      channel: pick(['email', 'whatsapp', 'linkedin', 'google', 'events']),
+      audience: pick(['Manufacturing CFOs', 'Retail IT heads', 'Existing customers', 'Dormant leads', 'Partner referrals']),
+      start_on: daysAgo(int(20, 120)), end_on: daysAhead(int(-10, 40)),
+      budget, spend: Math.round(budget * (0.4 + rnd() * 0.6)),
+      sent, opened: Math.round(sent * (0.2 + rnd() * 0.35)), clicked: Math.round(sent * (0.03 + rnd() * 0.1)),
+      leads_created: int(5, 90), revenue: money(0, 3500000),
+      owner_id: userMap['marketing_manager'] ?? userMap['tenant_admin'],
+    });
+  }
+
+  // ---------------- partners ----------------
+  const partners: any[] = [];
+  for (let i = 0; i < 4; i++) {
+    const p = await insert('partners', {
+      tenant_id: tenantId, code: code(opts.code, 'PT'),
+      name: pick(['TechBridge Solutions', 'Sahyadri Systems', 'Nexus Consulting', 'BlueOcean Advisory', 'DataCore Partners']),
+      type: pick(['reseller', 'referral', 'si', 'distributor', 'technology']),
+      tier: pick(['platinum', 'gold', 'silver']), contact_name: `${pick(FIRST)} ${pick(LAST)}`,
+      email: `partner${i + 1}@example.in`, phone: `+91 9${int(100000000, 899999999)}`,
+      region: pick(['South', 'West', 'North', 'East']), commission_pct: pick([8, 10, 12, 15]), status: 'active',
+    });
+    partners.push(p);
+  }
+  for (let i = 0; i < 6; i++) {
+    const p = pick(partners);
+    const value = money(300000, 4000000);
+    const status = pick(['submitted', 'approved', 'won', 'won', 'rejected', 'approved']);
+    await insert('deal_registrations', {
+      tenant_id: tenantId, code: code(opts.code, 'DR'), partner_id: p.id,
+      account_name: pick(COMPANY_NAMES), opportunity_id: pick(opportunities).id,
+      deal_value: value, status, commission_pct: p.commission_pct,
+      commission_amount: Math.round((value * Number(p.commission_pct)) / 100),
+      registered_on: daysAgo(int(5, 120)),
+      notes: 'Registered by partner before quoting to the customer.',
+    });
+  }
+
+  // ---------------- workflows & approvals ----------------
+  const workflowDefs = [
+    { name: 'Assign new website leads round-robin', entity: 'leads', trigger: 'on_create', condition: "source = 'website'", action: 'Assign to next rep in the territory queue' },
+    { name: 'Escalate critical tickets', entity: 'tickets', trigger: 'on_create', condition: "priority = 'critical'", action: 'Notify delivery manager and set 4h SLA' },
+    { name: 'Quotation above ₹10L needs director approval', entity: 'quotations', trigger: 'on_status_change', condition: 'total > 1000000', action: 'Create approval request for sales director' },
+    { name: 'Invoice overdue reminder', entity: 'invoices', trigger: 'scheduled', condition: "status = 'issued' AND due_date < now()", action: 'Send reminder email and notify owner' },
+    { name: 'Won opportunity kick-off', entity: 'opportunities', trigger: 'on_status_change', condition: "stage = 'won'", action: 'Create project, sales order and payment milestone' },
+  ];
+  for (const w of workflowDefs) {
+    await insert('workflows', {
+      tenant_id: tenantId, name: w.name, entity: w.entity, trigger: w.trigger,
+      condition: w.condition, action: w.action, is_active: rnd() > 0.2,
+      runs: int(3, 180), last_run_at: tsAgo(int(0, 10)),
+    });
+  }
+  for (const q of quotations.slice(0, 4)) {
+    await insert('approvals', {
+      tenant_id: tenantId, entity: 'quotations', entity_id: q.id, entity_code: q.code,
+      title: `Approve quotation ${q.code} — ${q.title}`,
+      amount: q.total, requested_by: q.owner_id,
+      approver_id: userMap['sales_director'] ?? userMap['tenant_admin'],
+      status: q.status === 'approved' ? 'approved' : 'pending', stage: 'director',
+      comments: null, decided_at: q.status === 'approved' ? tsAgo(int(1, 10)) : null,
+    });
+  }
+
+  // ---------------- activities ----------------
+  for (let i = 0; i < Math.round(opts.scale * 2.2); i++) {
+    const acc = pick(accounts);
+    const opp = opportunities.find((o) => o.account_id === acc.id);
+    const done = rnd() > 0.55;
+    await insert('activities', {
+      tenant_id: tenantId, type: pick(['task', 'call', 'meeting', 'email', 'demo', 'follow_up']),
+      subject: pick(['Follow up on proposal', 'Technical demo with IT team', 'Call to confirm budget', 'Send revised pricing', 'Quarterly business review', 'Site visit', 'Contract signature call']),
+      notes: pick(['Customer asked for a phased rollout plan.', 'Budget approved, waiting for board sign-off.', 'Need to include AMC in the quote.', 'Demo went well, next step is a POC.']),
+      due_at: done ? tsAgo(int(1, 20)) : tsAgo(int(-12, 0)),
+      completed_at: done ? tsAgo(int(0, 15)) : null,
+      priority: pick(['low', 'medium', 'high']),
+      status: done ? 'done' : 'open',
+      owner_id: acc.owner_id, account_id: acc.id,
+      contact_id: contacts.find((c) => c.account_id === acc.id)?.id ?? null,
+      opportunity_id: opp?.id ?? null,
+    });
+  }
+
+  // ---------------- notifications ----------------
+  const notes = [
+    { title: 'Quarterly pipeline review tomorrow', body: 'Your forecast is due before the 10 AM review.', kind: 'warning', link: '/reports' },
+    { title: 'SLA breach risk', body: 'Two critical tickets are close to breaching SLA.', kind: 'danger', link: '/tickets' },
+    { title: 'Invoice overdue', body: 'Three invoices crossed 30 days past due.', kind: 'warning', link: '/invoices' },
+    { title: 'New lead from website', body: 'A new enquiry arrived from the pricing page.', kind: 'info', link: '/leads' },
+    { title: 'AMC renewal window', body: 'Four contracts expire within 30 days.', kind: 'info', link: '/contracts' },
+    { title: 'Deal won', body: 'A large opportunity moved to Won this week.', kind: 'success', link: '/opportunities' },
+  ];
+  for (const n of notes) {
+    await insert('notifications', {
+      tenant_id: tenantId, user_id: null, title: n.title, body: n.body, kind: n.kind,
+      link: n.link, read_at: rnd() > 0.6 ? tsAgo(int(0, 3)) : null,
+    });
+  }
+
+  // ---------------- portal users & documents ----------------
+  for (const acc of accounts.slice(0, 3)) {
+    const c = contacts.find((x) => x.account_id === acc.id);
+    await insert('portal_users', {
+      tenant_id: tenantId, account_id: acc.id, contact_id: c?.id ?? null,
+      email: `portal.${String(acc.trading_name).toLowerCase().replace(/[^a-z]/g, '')}@example.in`,
+      name: c ? `${c.first_name} ${c.last_name}` : 'Portal User', status: 'active',
+      last_seen_at: tsAgo(int(0, 12)),
+    });
+    await insert('documents', {
+      tenant_id: tenantId, entity: 'accounts', entity_id: acc.id, name: 'Signed MSA.pdf',
+      kind: 'contract', size_kb: int(120, 900), url: null,
+      uploaded_by: userMap['tenant_admin'],
+    });
+  }
+
+  // ---------------- audit trail ----------------
+  for (let i = 0; i < 25; i++) {
+    const u = pick(opts.users);
+    await insert('audit_log', {
+      tenant_id: tenantId, user_id: userMap[u.email], user_name: u.name,
+      entity: pick(['leads', 'opportunities', 'invoices', 'quotations', 'tickets', 'projects']),
+      entity_id: null, action: pick(['create', 'update', 'stage_change', 'issue', 'approve']),
+      summary: pick(['Updated record', 'Created record', 'Issued document', 'Changed stage', 'Approved quotation']),
+      changes: null, ip: '103.21.58.' + int(2, 240),
+    });
+  }
+
+  // Keep the live numbering counters in step with the seeded documents so the
+  // first record created through the UI never collides with a seeded code.
+  const prefixToName: Record<string, string> = {
+    LD: 'lead', AC: 'account', CT: 'contact', OP: 'opportunity', QT: 'quotation',
+    SO: 'sales_order', INV: 'invoice', PI: 'proforma', RCPT: 'payment', PRJ: 'project',
+    TKT: 'ticket', AMC: 'contract', PT: 'partner', DR: 'deal_registration',
+    PRD: 'product', CMP: 'campaign',
+  };
+  for (const [key, value] of counters.entries()) {
+    const [tenantCode, prefix] = key.split(':');
+    if (tenantCode !== opts.code) continue;
+    const name = prefixToName[prefix];
+    if (!name) continue;
+    await pool.query(
+      `INSERT INTO sequences (tenant_id, name, prefix, next_value, padding)
+       VALUES ($1,$2,$3,$4,5)
+       ON CONFLICT (tenant_id, name) DO UPDATE SET next_value = GREATEST(sequences.next_value, $4)`,
+      [tenantId, name, prefix, value + 1],
+    );
+  }
+
+  console.log(`[seed] ${opts.name}: ${accounts.length} accounts, ${leads.length} leads, ${opportunities.length} opportunities, ${invoices.length} invoices, ${projects.length} projects, ${tickets.length} tickets`);
+}
+
+async function main() {
+  console.log('[seed] clearing existing data');
+  await pool.query(`TRUNCATE TABLE
+    portal_users, documents, approvals, workflows, deal_registrations, partners,
+    campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
+    payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
+    price_list_items, price_lists, products, activities, opportunities, leads, contacts, accounts,
+    notifications, audit_log, sequences, subscriptions, tenant_users, roles, users, tenants
+    RESTART IDENTITY CASCADE`);
+
+  await seedTenant({
+    code: 'COR', name: 'Coreenact Solutions', legalName: 'Coreenact Solutions Pvt Ltd',
+    mode: 'internal', plan: 'enterprise', gstin: '29AABCC4821D1Z5', stateCode: '29',
+    city: 'Bengaluru', state: 'Karnataka', brand: '#4f46e5', modules: MODULE_ENTITLEMENTS,
+    mrr: 0, scale: 14,
+    users: [
+      { email: 'shalv@coreenact.in', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },
+      { email: 'priya.menon@coreenact.in', name: 'Priya Menon', role: 'sales_director', title: 'Sales Director' },
+      { email: 'arjun.nair@coreenact.in', name: 'Arjun Nair', role: 'sales_manager', title: 'Regional Sales Manager' },
+      { email: 'neha.kulkarni@coreenact.in', name: 'Neha Kulkarni', role: 'sales_rep', title: 'Enterprise Account Executive' },
+      { email: 'rohit.verma@coreenact.in', name: 'Rohit Verma', role: 'sales_rep', title: 'Account Executive' },
+      { email: 'kavita.iyer@coreenact.in', name: 'Kavita Iyer', role: 'finance_manager', title: 'Finance Controller' },
+      { email: 'sameer.khan@coreenact.in', name: 'Sameer Khan', role: 'project_manager', title: 'Delivery Manager' },
+      { email: 'ananya.das@coreenact.in', name: 'Ananya Das', role: 'support_agent', title: 'Support Lead' },
+      { email: 'vikram.shah@coreenact.in', name: 'Vikram Shah', role: 'marketing_manager', title: 'Marketing Manager' },
+      { email: 'meera.pillai@coreenact.in', name: 'Meera Pillai', role: 'partner_manager', title: 'Partner Manager' },
+      { email: 'analyst@coreenact.in', name: 'Divya Rao', role: 'analyst', title: 'Business Analyst' },
+    ],
+    productSet: 'erp',
+  });
+
+  await seedTenant({
+    code: 'NIM', name: 'Nimbus Retail', legalName: 'Nimbus Retail Pvt Ltd',
+    mode: 'saas', plan: 'growth', gstin: '27AACCN7812K1Z3', stateCode: '27',
+    city: 'Mumbai', state: 'Maharashtra', brand: '#0ea5e9', modules: ['sales', 'commercial', 'finance', 'support', 'analytics'],
+    mrr: 48000, scale: 8,
+    users: [
+      { email: 'owner@nimbusretail.in', name: 'Karan Shetty', role: 'tenant_admin', title: 'Workspace Owner' },
+      { email: 'sales@nimbusretail.in', name: 'Ishita Joshi', role: 'sales_manager', title: 'Head of Sales' },
+      { email: 'finance@nimbusretail.in', name: 'Manish Patel', role: 'finance_manager', title: 'Finance Manager' },
+      { email: 'support@nimbusretail.in', name: 'Tanvi Sinha', role: 'support_agent', title: 'Support Executive' },
+    ],
+    productSet: 'retail',
+  });
+
+  await seedTenant({
+    code: 'ARC', name: 'Arclight Logistics', legalName: 'Arclight Logistics Pvt Ltd',
+    mode: 'saas', plan: 'starter', gstin: '07AAGCA9931M1Z8', stateCode: '07',
+    city: 'New Delhi', state: 'Delhi', brand: '#16a34a', modules: ['sales', 'commercial', 'finance'],
+    mrr: 22000, scale: 6,
+    users: [
+      { email: 'owner@arclight.in', name: 'Aditya Malhotra', role: 'tenant_admin', title: 'Workspace Owner' },
+      { email: 'sales@arclight.in', name: 'Sneha Reddy', role: 'sales_rep', title: 'Sales Executive' },
+      { email: 'accounts@arclight.in', name: 'Nikhil Bhat', role: 'finance_manager', title: 'Accounts Head' },
+    ],
+    productSet: 'logistics',
+  });
+
+  // The internal workspace owner is also the platform administrator.
+  await pool.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
+
+  console.log('[seed] complete');
+  console.log('[seed] demo sign-ins (password Peoplehub@123):');
+  console.log('  shalv@coreenact.in        platform admin / internal workspace');
+  console.log('  priya.menon@coreenact.in  sales director');
+  console.log('  kavita.iyer@coreenact.in  finance manager');
+  console.log('  ananya.das@coreenact.in   support agent');
+  console.log('  owner@nimbusretail.in     SaaS tenant admin');
+  await pool.end();
+}
+
+main().catch((err) => {
+  console.error('[seed] failed', err);
+  process.exit(1);
+});

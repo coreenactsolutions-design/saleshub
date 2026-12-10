@@ -1,0 +1,479 @@
+import { Router } from 'express';
+import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
+import { one, query, withTransaction } from '../db';
+import { authenticate, requirePermission } from '../middleware/auth';
+import { computeTotals, isInterstate } from '../core/gst';
+import { nextCode } from '../core/numbering';
+import { recordAudit, notify } from '../core/audit';
+
+const router = Router();
+router.use(authenticate);
+
+async function recalcInvoice(tenantId: string, invoiceId: string, client: any) {
+  const items = await client.query(
+    'SELECT quantity, unit_price, discount_pct, gst_rate FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2',
+    [tenantId, invoiceId],
+  );
+  const head = await client.query(
+    'SELECT is_interstate FROM invoices WHERE tenant_id = $1 AND id = $2', [tenantId, invoiceId],
+  );
+  const totals = computeTotals(
+    items.rows.map((i: any) => ({
+      quantity: Number(i.quantity), unit_price: Number(i.unit_price),
+      discount_pct: Number(i.discount_pct), gst_rate: Number(i.gst_rate),
+    })),
+    Boolean(head.rows[0]?.is_interstate),
+  );
+  await client.query(
+    `UPDATE invoices SET subtotal=$3, discount_total=$4, taxable_value=$5, cgst=$6, sgst=$7,
+            igst=$8, round_off=$9, total=$10, balance = $10 - amount_paid, updated_at = now()
+      WHERE tenant_id=$1 AND id=$2`,
+    [tenantId, invoiceId, totals.subtotal, totals.discount_total, totals.taxable_value,
+     totals.cgst, totals.sgst, totals.igst, totals.round_off, totals.total],
+  );
+  await client.query(
+    `UPDATE invoice_items SET line_total = sub.total
+       FROM (SELECT id, ROUND(quantity*unit_price*(1-discount_pct/100)*(1+gst_rate/100),2) AS total
+               FROM invoice_items WHERE tenant_id=$1 AND invoice_id=$2) sub
+      WHERE invoice_items.id = sub.id`,
+    [tenantId, invoiceId],
+  );
+  return totals;
+}
+
+router.get(
+  '/invoices',
+  requirePermission('invoices:read'),
+  asyncHandler(async (req, res) => {
+    const page = Math.max(1, Number(req.query.page ?? 1));
+    const pageSize = Math.min(100, Number(req.query.pageSize ?? 25));
+    const params: unknown[] = [req.ctx.tenantId];
+    const where = ['i.tenant_id = $1'];
+    for (const f of ['status', 'doc_type', 'account_id']) {
+      if (req.query[f] && req.query[f] !== 'all') {
+        params.push(req.query[f]);
+        where.push(`i.${f} = $${params.length}`);
+      }
+    }
+    if (req.query.q) {
+      params.push(`%${req.query.q}%`);
+      where.push(`(i.code ILIKE $${params.length} OR a.legal_name ILIKE $${params.length})`);
+    }
+    if (req.query.overdue === 'true') {
+      where.push(`i.status IN ('issued','partially_paid','overdue') AND i.due_date < CURRENT_DATE`);
+    }
+    const rows = await query(
+      `SELECT i.*, a.legal_name AS account_name, a.gstin AS account_gstin
+         FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY i.invoice_date DESC, i.created_at DESC
+        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+      params,
+    );
+    const count = await one<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id WHERE ${where.join(' AND ')}`,
+      params,
+    );
+    const sums = await one<Record<string, string>>(
+      `SELECT COALESCE(SUM(i.total),0)::text AS total, COALESCE(SUM(i.balance),0)::text AS balance
+         FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id WHERE ${where.join(' AND ')}`,
+      params,
+    );
+    res.json({
+      data: rows,
+      meta: {
+        page, pageSize, total: Number(count?.count ?? 0),
+        sum_total: Number(sums?.total ?? 0), sum_balance: Number(sums?.balance ?? 0),
+      },
+    });
+  }),
+);
+
+router.get(
+  '/invoices/:id',
+  requirePermission('invoices:read'),
+  asyncHandler(async (req, res) => {
+    const head = await one(
+      `SELECT i.*, a.legal_name AS account_name, a.gstin AS account_gstin, a.pan AS account_pan,
+              a.billing_address, a.city AS account_city, a.state AS account_state,
+              a.state_code AS account_state_code, a.credit_terms_days
+         FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id
+        WHERE i.tenant_id = $1 AND i.id = $2`,
+      [req.ctx.tenantId, req.params.id],
+    );
+    if (!head) throw notFound();
+    const [items, payments, supplier] = await Promise.all([
+      query('SELECT * FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2 ORDER BY sort_order', [req.ctx.tenantId, req.params.id]),
+      query(
+        `SELECT pa.amount, p.code, p.mode, p.reference, p.received_on
+           FROM payment_allocations pa JOIN payments p ON p.id = pa.payment_id
+          WHERE pa.tenant_id = $1 AND pa.invoice_id = $2 ORDER BY p.received_on`,
+        [req.ctx.tenantId, req.params.id],
+      ),
+      one('SELECT name, legal_name, gstin, pan, address_line1, city, state, state_code FROM tenants WHERE id = $1', [req.ctx.tenantId]),
+    ]);
+    res.json({ data: { ...head, items, payments, supplier } });
+  }),
+);
+
+router.post(
+  '/invoices',
+  requirePermission('invoices:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    if (!b.account_id) throw badRequest('An account is required');
+    const created = await withTransaction(async (client) => {
+      const acc = await client.query('SELECT state_code, credit_terms_days FROM accounts WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId, b.account_id,
+      ]);
+      if (!acc.rows[0]) throw badRequest('Account not found');
+      const docType = b.doc_type ?? 'tax_invoice';
+      const seqName = docType === 'proforma' ? 'proforma' : docType === 'credit_note' ? 'credit_note' : 'invoice';
+      const code = await nextCode(req.ctx.tenantId, seqName, client);
+      const placeOfSupply = b.place_of_supply ?? acc.rows[0].state_code ?? req.ctx.tenantStateCode;
+      const interstate = isInterstate(req.ctx.tenantStateCode, placeOfSupply);
+      const terms = Number(acc.rows[0].credit_terms_days ?? 30);
+      const inv = await client.query(
+        `INSERT INTO invoices (tenant_id, code, doc_type, account_id, sales_order_id, quotation_id, project_id,
+              invoice_date, due_date, place_of_supply, is_interstate, status, notes, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,CURRENT_DATE),
+                 COALESCE($9, COALESCE($8,CURRENT_DATE)::date + $10::int), $11,$12,'draft',$13,$14) RETURNING *`,
+        [
+          req.ctx.tenantId, code, docType, b.account_id, b.sales_order_id ?? null,
+          b.quotation_id ?? null, b.project_id ?? null, b.invoice_date ?? null,
+          b.due_date ?? null, terms, placeOfSupply, interstate, b.notes ?? null, req.ctx.userId,
+        ],
+      );
+      const invoiceId = inv.rows[0].id;
+      let order = 0;
+      for (const item of b.items ?? []) {
+        await client.query(
+          `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
+                quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
+          [req.ctx.tenantId, invoiceId, item.product_id ?? null, item.description,
+           item.hsn_sac ?? null, item.quantity ?? 1, item.unit_price ?? 0,
+           item.discount_pct ?? 0, item.gst_rate ?? 18, order++],
+        );
+      }
+      await recalcInvoice(req.ctx.tenantId, invoiceId, client);
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'invoices', entityId: invoiceId, action: 'create', summary: `Created ${docType} ${code}` },
+        client,
+      );
+      const row = await client.query('SELECT * FROM invoices WHERE id = $1', [invoiceId]);
+      return row.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+/** Issue a document: a proforma stays non-statutory, a tax invoice becomes a legal document. */
+router.post(
+  '/invoices/:id/issue',
+  requirePermission('invoices:issue'),
+  asyncHandler(async (req, res) => {
+    const inv = await one<any>('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!inv) throw notFound();
+    if (inv.status !== 'draft') throw conflict('Only draft documents can be issued');
+    const row = await withTransaction(async (client) => {
+      const res2 = await client.query(
+        `UPDATE invoices SET status = 'issued', issued_at = now(),
+                balance = total - amount_paid, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'invoices', entityId: inv.id, action: 'issue',
+          summary: `Issued ${inv.doc_type} ${inv.code} for ${Number(inv.total).toLocaleString('en-IN')}` },
+        client,
+      );
+      await notify(req.ctx.tenantId, null, `${inv.doc_type === 'proforma' ? 'Proforma' : 'Tax invoice'} ${inv.code} issued`,
+        `Total ${Number(inv.total).toLocaleString('en-IN')}`, `/invoices/${inv.id}`, 'info', client);
+      return res2.rows[0];
+    });
+    res.json({ data: row });
+  }),
+);
+
+router.post(
+  '/invoices/:id/convert-to-tax-invoice',
+  requirePermission('invoices:issue'),
+  asyncHandler(async (req, res) => {
+    const created = await withTransaction(async (client) => {
+      const src = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
+        req.ctx.tenantId, req.params.id,
+      ]);
+      const inv = src.rows[0];
+      if (!inv) throw notFound();
+      if (inv.doc_type !== 'proforma') throw conflict('Only proforma invoices can be converted');
+      if (inv.status === 'void') throw conflict('This proforma has been voided');
+      const items = await client.query('SELECT * FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2 ORDER BY sort_order', [
+        req.ctx.tenantId, inv.id,
+      ]);
+      const code = await nextCode(req.ctx.tenantId, 'invoice', client);
+      const res2 = await client.query(
+        `INSERT INTO invoices (tenant_id, code, doc_type, account_id, sales_order_id, quotation_id, project_id,
+              invoice_date, due_date, place_of_supply, is_interstate, status, notes, created_by)
+         VALUES ($1,$2,'tax_invoice',$3,$4,$5,$6,CURRENT_DATE,$7,$8,$9,'draft',$10,$11) RETURNING *`,
+        [req.ctx.tenantId, code, inv.account_id, inv.sales_order_id, inv.quotation_id, inv.project_id,
+         inv.due_date, inv.place_of_supply, inv.is_interstate, inv.notes, req.ctx.userId],
+      );
+      for (const item of items.rows) {
+        await client.query(
+          `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
+                quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
+          [req.ctx.tenantId, res2.rows[0].id, item.product_id, item.description, item.hsn_sac,
+           item.quantity, item.unit_price, item.discount_pct, item.gst_rate, item.sort_order],
+        );
+      }
+      await recalcInvoice(req.ctx.tenantId, res2.rows[0].id, client);
+      await client.query(`UPDATE invoices SET status = 'void', updated_at = now() WHERE id = $1`, [inv.id]);
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'invoices', entityId: res2.rows[0].id, action: 'convert',
+          summary: `Tax invoice ${code} raised from proforma ${inv.code}` },
+        client,
+      );
+      const row = await client.query('SELECT * FROM invoices WHERE id = $1', [res2.rows[0].id]);
+      return row.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+router.post(
+  '/invoices/from-quotation/:quotationId',
+  requirePermission('invoices:write'),
+  asyncHandler(async (req, res) => {
+    const created = await withTransaction(async (client) => {
+      const q = await client.query('SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId, req.params.quotationId,
+      ]);
+      if (!q.rows[0]) throw notFound();
+      const quotation = q.rows[0];
+      if (!quotation.account_id) {
+        throw badRequest('Attach a customer account to the quotation before invoicing it');
+      }
+      const items = await client.query('SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order', [
+        req.ctx.tenantId, quotation.id,
+      ]);
+      const acc = await client.query('SELECT state_code, credit_terms_days FROM accounts WHERE id = $1', [quotation.account_id]);
+      const place = quotation.place_of_supply ?? acc.rows[0]?.state_code ?? req.ctx.tenantStateCode;
+      const docType = req.body?.doc_type ?? 'tax_invoice';
+      const code = await nextCode(req.ctx.tenantId, docType === 'proforma' ? 'proforma' : 'invoice', client);
+      const inv = await client.query(
+        `INSERT INTO invoices (tenant_id, code, doc_type, account_id, quotation_id, invoice_date, due_date,
+              place_of_supply, is_interstate, status, notes, created_by)
+         VALUES ($1,$2,$3,$4,$5,CURRENT_DATE, CURRENT_DATE + $6::int, $7,$8,'draft',$9,$10) RETURNING *`,
+        [req.ctx.tenantId, code, docType, quotation.account_id, quotation.id,
+         Number(acc.rows[0]?.credit_terms_days ?? 30), place,
+         isInterstate(req.ctx.tenantStateCode, place), `Raised from quotation ${quotation.code}`, req.ctx.userId],
+      );
+      for (const item of items.rows) {
+        await client.query(
+          `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
+                quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
+          [req.ctx.tenantId, inv.rows[0].id, item.product_id, item.description, item.hsn_sac,
+           item.quantity, item.unit_price, item.discount_pct, item.gst_rate, item.sort_order],
+        );
+      }
+      await recalcInvoice(req.ctx.tenantId, inv.rows[0].id, client);
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'invoices', entityId: inv.rows[0].id, action: 'create',
+          summary: `Invoice ${code} created from quotation ${quotation.code}` },
+        client,
+      );
+      const row = await client.query('SELECT * FROM invoices WHERE id = $1', [inv.rows[0].id]);
+      return row.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+/* ------------------------------ PAYMENTS ----------------------------- */
+router.get(
+  '/payments',
+  requirePermission('payments:read'),
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT p.*, a.legal_name AS account_name,
+              (SELECT COUNT(*)::int FROM payment_allocations pa WHERE pa.payment_id = p.id) AS allocation_count
+         FROM payments p LEFT JOIN accounts a ON a.id = p.account_id
+        WHERE p.tenant_id = $1
+        ORDER BY p.received_on DESC, p.created_at DESC LIMIT 200`,
+      [req.ctx.tenantId],
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.post(
+  '/payments',
+  requirePermission('payments:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    if (!b.account_id || !b.amount) throw badRequest('Account and amount are required');
+    const created = await withTransaction(async (client) => {
+      const code = await nextCode(req.ctx.tenantId, 'payment', client);
+      const amount = Number(b.amount);
+      const allocations: { invoiceId: string; amount: number }[] = b.allocations ?? [];
+      const allocated = allocations.reduce((s, a) => s + Number(a.amount), 0);
+      if (allocated > amount + 0.01) throw badRequest('Allocations cannot exceed the payment amount');
+      const pay = await client.query(
+        `INSERT INTO payments (tenant_id, code, account_id, amount, unallocated, mode, reference, received_on, status, notes, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,CURRENT_DATE),$9,$10,$11) RETURNING *`,
+        [req.ctx.tenantId, code, b.account_id, amount, amount - allocated, b.mode ?? 'neft',
+         b.reference ?? null, b.received_on ?? null, b.status ?? 'received', b.notes ?? null, req.ctx.userId],
+      );
+      for (const alloc of allocations) {
+        const inv = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
+          req.ctx.tenantId, alloc.invoiceId,
+        ]);
+        const invoice = inv.rows[0];
+        if (!invoice) throw badRequest('Invoice not found for allocation');
+        if (Number(alloc.amount) > Number(invoice.balance) + 0.01) {
+          throw badRequest(`Allocation exceeds the outstanding balance of ${invoice.code}`);
+        }
+        await client.query(
+          `INSERT INTO payment_allocations (tenant_id, payment_id, invoice_id, amount) VALUES ($1,$2,$3,$4)`,
+          [req.ctx.tenantId, pay.rows[0].id, alloc.invoiceId, alloc.amount],
+        );
+        const newPaid = Number(invoice.amount_paid) + Number(alloc.amount);
+        const newBalance = Number(invoice.total) - newPaid;
+        await client.query(
+          `UPDATE invoices SET amount_paid = $3, balance = $4,
+                  status = CASE WHEN $4 <= 0.01 THEN 'paid' ELSE 'partially_paid' END,
+                  updated_at = now()
+            WHERE tenant_id = $1 AND id = $2`,
+          [req.ctx.tenantId, invoice.id, newPaid, newBalance],
+        );
+      }
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'payments', entityId: pay.rows[0].id, action: 'create',
+          summary: `Receipt ${code} for ${amount.toLocaleString('en-IN')}` },
+        client,
+      );
+      return pay.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+router.post(
+  '/payments/:id/allocate',
+  requirePermission('payments:write'),
+  asyncHandler(async (req, res) => {
+    const { invoiceId, amount } = req.body ?? {};
+    if (!invoiceId || !amount) throw badRequest('invoiceId and amount are required');
+    await withTransaction(async (client) => {
+      const payRes = await client.query('SELECT * FROM payments WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
+        req.ctx.tenantId, req.params.id,
+      ]);
+      const payment = payRes.rows[0];
+      if (!payment) throw notFound();
+      if (Number(amount) > Number(payment.unallocated) + 0.01) throw badRequest('Amount exceeds unallocated balance');
+      const invRes = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
+        req.ctx.tenantId, invoiceId,
+      ]);
+      const invoice = invRes.rows[0];
+      if (!invoice) throw notFound('Invoice not found');
+      await client.query(
+        'INSERT INTO payment_allocations (tenant_id, payment_id, invoice_id, amount) VALUES ($1,$2,$3,$4)',
+        [req.ctx.tenantId, payment.id, invoiceId, amount],
+      );
+      await client.query('UPDATE payments SET unallocated = unallocated - $2 WHERE id = $1', [payment.id, amount]);
+      const newPaid = Number(invoice.amount_paid) + Number(amount);
+      const newBalance = Number(invoice.total) - newPaid;
+      await client.query(
+        `UPDATE invoices SET amount_paid = $3, balance = $4,
+                status = CASE WHEN $4 <= 0.01 THEN 'paid' ELSE 'partially_paid' END, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [req.ctx.tenantId, invoiceId, newPaid, newBalance],
+      );
+      await recordAudit(
+        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'payments', entityId: payment.id, action: 'allocate',
+          summary: `Allocated ${Number(amount).toLocaleString('en-IN')} to ${invoice.code}` },
+        client,
+      );
+    });
+    res.json({ data: { ok: true } });
+  }),
+);
+
+/* --------------------------- FINANCE ANALYTICS ------------------------ */
+router.get(
+  '/finance/aging',
+  requirePermission('invoices:read'),
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT a.legal_name AS account_name, a.id AS account_id,
+              SUM(CASE WHEN CURRENT_DATE - i.due_date <= 0 THEN i.balance ELSE 0 END)::float AS current,
+              SUM(CASE WHEN CURRENT_DATE - i.due_date BETWEEN 1 AND 30 THEN i.balance ELSE 0 END)::float AS d1_30,
+              SUM(CASE WHEN CURRENT_DATE - i.due_date BETWEEN 31 AND 60 THEN i.balance ELSE 0 END)::float AS d31_60,
+              SUM(CASE WHEN CURRENT_DATE - i.due_date BETWEEN 61 AND 90 THEN i.balance ELSE 0 END)::float AS d61_90,
+              SUM(CASE WHEN CURRENT_DATE - i.due_date > 90 THEN i.balance ELSE 0 END)::float AS d90_plus,
+              SUM(i.balance)::float AS total
+         FROM invoices i JOIN accounts a ON a.id = i.account_id
+        WHERE i.tenant_id = $1 AND i.status IN ('issued','partially_paid','overdue') AND i.balance > 0
+        GROUP BY a.id, a.legal_name ORDER BY total DESC`,
+      [req.ctx.tenantId],
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.get(
+  '/finance/gst-summary',
+  requirePermission('invoices:read'),
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT to_char(date_trunc('month', invoice_date),'Mon YYYY') AS period,
+              date_trunc('month', invoice_date) AS bucket,
+              SUM(taxable_value)::float AS taxable_value,
+              SUM(cgst)::float AS cgst, SUM(sgst)::float AS sgst, SUM(igst)::float AS igst,
+              SUM(total)::float AS total, COUNT(*)::int AS documents
+         FROM invoices
+        WHERE tenant_id = $1 AND doc_type = 'tax_invoice' AND status NOT IN ('draft','void','cancelled')
+        GROUP BY 1,2 ORDER BY 2 DESC LIMIT 12`,
+      [req.ctx.tenantId],
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.get(
+  '/finance/collections',
+  requirePermission('payments:read'),
+  asyncHandler(async (req, res) => {
+    const [recent, dueSoon] = await Promise.all([
+      query(
+        `SELECT p.*, a.legal_name AS account_name FROM payments p
+           LEFT JOIN accounts a ON a.id = p.account_id
+          WHERE p.tenant_id = $1 ORDER BY p.received_on DESC LIMIT 12`,
+        [req.ctx.tenantId],
+      ),
+      query(
+        `SELECT i.id, i.code, i.due_date, i.balance, i.total, a.legal_name AS account_name,
+                (i.due_date - CURRENT_DATE) AS days_left
+           FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id
+          WHERE i.tenant_id = $1 AND i.status IN ('issued','partially_paid') AND i.balance > 0
+            AND i.due_date BETWEEN CURRENT_DATE - 30 AND CURRENT_DATE + 15
+          ORDER BY i.due_date LIMIT 12`,
+        [req.ctx.tenantId],
+      ),
+    ]);
+    res.json({ data: { recent_payments: recent, due_soon: dueSoon } });
+  }),
+);
+
+export default router;

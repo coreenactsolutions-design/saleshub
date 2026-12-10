@@ -1,0 +1,145 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { api, themeStore, tokenStore } from './api';
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role_code: string;
+  role_name: string;
+  is_platform_admin: boolean;
+}
+export interface TenantSummary {
+  id: string; code: string; name: string; mode: string; plan: string;
+  logo_initials?: string; brand_color?: string; role_name?: string;
+}
+
+export interface Me {
+  user: SessionUser;
+  tenant: TenantSummary & { gstin?: string; state_code?: string; city?: string; state?: string };
+  subscription?: { plan: string; modules: string[]; seats: number; seats_used: number; renews_on?: string; mrr?: string } | null;
+  permissions: string[];
+  entitlements: string[];
+  unread_notifications: number;
+  tenants: TenantSummary[];
+}
+
+interface AuthState {
+  me: Me | null;
+  loading: boolean;
+  theme: 'light' | 'dark';
+  can: (permission: string) => boolean;
+  login: (email: string, password: string) => Promise<void>;
+  demoLogin: (email: string) => Promise<void>;
+  logout: () => void;
+  switchTenant: (tenantId: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  toggleTheme: () => void;
+}
+
+const AuthContext = createContext<AuthState | undefined>(undefined);
+
+export function canWith(permissions: string[], required: string): boolean {
+  if (!required) return true;
+  if (permissions.includes('*') || permissions.includes(required)) return true;
+  const [mod] = required.split(':');
+  return permissions.includes(`${mod}:*`);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  const refresh = useCallback(async () => {
+    if (!tokenStore.get()) {
+      setMe(null);
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await api<{ data: Me }>('/auth/me');
+      setMe(res.data);
+    } catch {
+      setMe(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await api<{ data: { token: string } }>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    tokenStore.set(res.data.token);
+    setLoading(true);
+    await refresh();
+  }, [refresh]);
+
+  const demoLogin = useCallback(async (email: string) => {
+    const res = await api<{ data: { token: string } }>('/auth/demo-login', {
+      method: 'POST',
+      body: { email },
+    });
+    tokenStore.set(res.data.token);
+    setLoading(true);
+    await refresh();
+  }, [refresh]);
+
+  const logout = useCallback(() => {
+    tokenStore.clear();
+    setMe(null);
+    location.href = '/login';
+  }, []);
+
+  const switchTenant = useCallback(async (tenantId: string) => {
+    const res = await api<{ data: { token: string } }>('/auth/switch-tenant', {
+      method: 'POST',
+      body: { tenantId },
+    });
+    tokenStore.set(res.data.token);
+    await refresh();
+    location.href = '/';
+  }, [refresh]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      themeStore.set(next);
+      return next;
+    });
+  }, []);
+
+  const value = useMemo<AuthState>(
+    () => ({
+      me,
+      loading,
+      theme,
+      can: (permission: string) => canWith(me?.permissions ?? [], permission),
+      login,
+      demoLogin,
+      logout,
+      switchTenant,
+      refresh,
+      toggleTheme,
+    }),
+    [me, loading, theme, login, demoLogin, logout, switchTenant, refresh, toggleTheme],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

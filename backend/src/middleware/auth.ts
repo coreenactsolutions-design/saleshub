@@ -1,0 +1,126 @@
+import { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { config } from '../config';
+import { one } from '../db';
+import { can } from '../core/permissions';
+import { forbidden, unauthorized } from '../core/http';
+
+export interface AuthContext {
+  userId: string;
+  userName: string;
+  email: string;
+  tenantId: string;
+  tenantCode: string;
+  tenantName: string;
+  tenantMode: 'internal' | 'saas';
+  tenantStateCode: string;
+  roleCode: string;
+  roleName: string;
+  permissions: string[];
+  isPlatformAdmin: boolean;
+  entitlements: string[];
+}
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      ctx: AuthContext;
+    }
+  }
+}
+
+export interface TokenPayload {
+  sub: string;
+  tenantId: string;
+}
+
+export function signToken(payload: TokenPayload) {
+  return jwt.sign(payload, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+}
+
+export async function loadContext(userId: string, tenantId: string): Promise<AuthContext | null> {
+  const row = await one<{
+    id: string; full_name: string; email: string; is_platform_admin: boolean;
+    tenant_id: string; code: string; name: string; mode: 'internal' | 'saas'; state_code: string;
+    role_code: string; role_name: string; permissions: string[]; modules: string[] | null;
+  }>(
+    `SELECT u.id, u.full_name, u.email, u.is_platform_admin,
+            t.id AS tenant_id, t.code, t.name, t.mode, t.state_code,
+            r.code AS role_code, r.name AS role_name, r.permissions,
+            s.modules
+       FROM users u
+       JOIN tenant_users tu ON tu.user_id = u.id AND tu.status <> 'disabled'
+       JOIN tenants t ON t.id = tu.tenant_id
+       JOIN roles r ON r.id = tu.role_id
+       LEFT JOIN subscriptions s ON s.tenant_id = t.id
+      WHERE u.id = $1 AND t.id = $2 AND u.status = 'active' AND t.status <> 'suspended'`,
+    [userId, tenantId],
+  );
+  if (!row) return null;
+  return {
+    userId: row.id,
+    userName: row.full_name,
+    email: row.email,
+    tenantId: row.tenant_id,
+    tenantCode: row.code,
+    tenantName: row.name,
+    tenantMode: row.mode,
+    tenantStateCode: row.state_code,
+    roleCode: row.role_code,
+    roleName: row.role_name,
+    permissions: row.permissions ?? [],
+    isPlatformAdmin: row.is_platform_admin,
+    entitlements: row.modules ?? [],
+  };
+}
+
+export async function authenticate(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const header = req.headers.authorization ?? '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (!token) throw unauthorized();
+    let decoded: TokenPayload;
+    try {
+      decoded = jwt.verify(token, config.jwtSecret) as TokenPayload;
+    } catch {
+      throw unauthorized('Your session has expired. Please sign in again.');
+    }
+    let tenantId = decoded.tenantId;
+    // Platform administrators may inspect another tenant by passing the header.
+    const override = req.headers['x-tenant-id'];
+    if (typeof override === 'string' && override) {
+      const u = await one<{ is_platform_admin: boolean }>(
+        'SELECT is_platform_admin FROM users WHERE id = $1',
+        [decoded.sub],
+      );
+      if (u?.is_platform_admin) tenantId = override;
+    }
+    const ctx = await loadContext(decoded.sub, tenantId);
+    if (!ctx) throw unauthorized('Your access to this workspace has been removed.');
+    req.ctx = ctx;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export function requirePermission(permission: string) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.ctx) return next(unauthorized());
+    if (!can(req.ctx.permissions, permission)) {
+      return next(forbidden(`Missing permission: ${permission}`));
+    }
+    next();
+  };
+}
+
+export function requireAnyPermission(...permissions: string[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.ctx) return next(unauthorized());
+    if (!permissions.some((p) => can(req.ctx.permissions, p))) {
+      return next(forbidden(`Missing permission: ${permissions.join(' or ')}`));
+    }
+    next();
+  };
+}
