@@ -20,7 +20,26 @@ import { pool } from './db';
 export function createApp() {
   const app = express();
   app.set('trust proxy', true);
-  app.use(cors({ origin: [config.webOrigin, 'http://localhost:5173', 'http://localhost:4000'], credentials: true }));
+  // Allowed origins: WEB_ORIGIN plus anything in CORS_ORIGINS. Outside production
+  // any localhost port is accepted so the SPA can be run from wherever you like.
+  const allowedOrigins = new Set(
+    [config.webOrigin, ...(process.env.CORS_ORIGINS ?? '').split(',')]
+      .map((o) => o.trim().replace(/\/$/, ''))
+      .filter(Boolean),
+  );
+  app.use(
+    cors({
+      credentials: true,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.has(origin)) return callback(null, true);
+        if (config.env !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
+    }),
+  );
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/v1/health', async (_req, res) => {
