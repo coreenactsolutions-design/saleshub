@@ -10,6 +10,7 @@ import {
 import { api } from '../lib/api';
 import { useAuth, canWith } from '../lib/auth';
 import { fmtDateTime, initials, relative } from '../lib/format';
+import { ApiBanner } from './ApiBanner';
 
 interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; }
 interface NavGroup { label: string; items: NavItem[]; }
@@ -412,6 +413,7 @@ export function AppShell() {
         </header>
 
         <main className="page">
+          <ApiBanner compact />
           <Outlet />
         </main>
       </div>

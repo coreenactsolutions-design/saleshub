@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Lock, Mail, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { useAuth } from '../lib/auth';
+import { ApiBanner } from '../components/ApiBanner';
 
 const PERSONAS = [
   { email: 'shalv@coreenact.in', name: 'Shalv Sharma', role: 'Platform admin · internal CRM' },
@@ -112,6 +113,8 @@ export default function Login() {
             <div className="brand-mark">P</div>
             <div className="text-[17px] font-semibold">Peoplehub</div>
           </div>
+
+          <ApiBanner />
 
           <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in</h2>
           <p className="text-[13px] muted mt-1">Use your workspace credentials, or jump in with a demo persona.</p>

@@ -1,6 +1,18 @@
 const TOKEN_KEY = 'peoplehub.token';
 const THEME_KEY = 'peoplehub.theme';
 
+/**
+ * Base URL of the API.
+ *
+ * By default the SPA calls `/api/v1` on its own origin, which is what the Vite dev
+ * proxy and the nginx container both forward to the Express server. Set
+ * `VITE_API_URL` (build-time) when the web app is hosted somewhere that does not
+ * proxy `/api` — for example `VITE_API_URL=https://api.peoplehub.example/api/v1`.
+ */
+export const apiBase = (
+  (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
+).replace(/\/+$/, '');
+
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),
   set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
@@ -18,10 +30,15 @@ export const themeStore = {
 export class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, message: string, code = 'error') {
+  /** true when the API could not be reached or answered with something other than JSON */
+  transport: boolean;
+  hint?: string;
+  constructor(status: number, message: string, code = 'error', transport = false, hint?: string) {
     super(message);
     this.status = status;
     this.code = code;
+    this.transport = transport;
+    this.hint = hint;
   }
 }
 
@@ -32,17 +49,51 @@ type Options = {
   raw?: boolean;
 };
 
+const looksLikeHtml = (body: string) => /^\s*</.test(body);
+
+function unreachable(path: string, body: string, status: number, contentType: string): ApiError {
+  const snippet = body.trim().replace(/\s+/g, ' ').slice(0, 120);
+  const where = `${apiBase}${path}`;
+  const html = looksLikeHtml(body) || contentType.includes('text/html');
+
+  const hint = html || status === 404
+    ? `The web app is running, but nothing is serving the API at ${apiBase}. ` +
+      'Start the backend (npm run dev:api, or the api service in docker compose) ' +
+      'and reload — or set VITE_API_URL if the API lives on another host.'
+    : `The request reached ${where} but came back as ${contentType || 'a non-JSON response'} ` +
+      'instead of JSON. That usually means the backend is not running, or a proxy is intercepting /api.';
+
+  return new ApiError(
+    status || 0,
+    `The Peoplehub API did not respond with JSON (HTTP ${status || 'no response'}).`,
+    'api_unreachable',
+    true,
+    hint + (snippet ? ` Response began: "${snippet}"` : ''),
+  );
+}
+
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.tenantId) headers['X-Tenant-Id'] = opts.tenantId;
 
-  const res = await fetch(`/api/v1${path}`, {
-    method: opts.method ?? 'GET',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}${path}`, {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      `Cannot reach the Peoplehub API at ${apiBase}${path}. ` +
+        'Check that the backend is running and that this origin is allowed to call it.',
+      'network_error',
+      true,
+    );
+  }
 
   if (res.status === 401) {
     tokenStore.clear();
@@ -51,16 +102,62 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   }
   if (res.status === 204) return undefined as T;
 
+  const contentType = res.headers.get('content-type') ?? '';
   const text = await res.text();
-  const payload = text ? JSON.parse(text) : {};
+
+  if (!contentType.includes('application/json')) {
+    throw unreachable(path, text, res.status, contentType);
+  }
+
+  let payload: any;
+  try {
+    payload = text ? JSON.parse(text) : {};
+  } catch {
+    throw unreachable(path, text, res.status, contentType);
+  }
+
   if (!res.ok) {
     throw new ApiError(
       res.status,
-      payload?.error?.message ?? 'Request failed',
+      payload?.error?.message ?? `Request failed (HTTP ${res.status})`,
       payload?.error?.code ?? 'error',
     );
   }
   return payload as T;
+}
+
+export interface ApiHealth {
+  ok: boolean;
+  message?: string;
+  hint?: string;
+  status?: number;
+}
+
+/** Lightweight probe used by the login screen and the shell banner. */
+export async function checkApi(): Promise<ApiHealth> {
+  try {
+    const res = await fetch(`${apiBase}/health`, { headers: { Accept: 'application/json' } });
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      const body = await res.text();
+      const err = unreachable('/health', body, res.status, contentType);
+      return { ok: false, message: err.message, hint: err.hint, status: res.status };
+    }
+    const payload = await res.json();
+    if (res.ok && payload?.status === 'ok') return { ok: true, status: res.status };
+    return {
+      ok: false,
+      status: res.status,
+      message: `The API is up at ${apiBase} but reports "${payload?.status ?? 'unknown'}".`,
+      hint: 'The database is probably unreachable. Check DATABASE_URL and that Postgres is running.',
+    };
+  } catch {
+    return {
+      ok: false,
+      message: `Cannot reach the API at ${apiBase}.`,
+      hint: 'Start the backend (npm run dev:api) or check VITE_API_URL, then retry.',
+    };
+  }
 }
 
 export const qs = (params: Record<string, unknown>) => {

@@ -229,7 +229,40 @@ issue → payment allocation, tenant isolation between workspaces, and 403 enfor
 
 ---
 
-## 6. Production hardening checklist
+## 6. Troubleshooting
+
+**`Unexpected token 'T', "The page c"... is not valid JSON`** (or `Unexpected token '<'`)
+
+The web app asked for `/api/v1/...` and got a web page back instead of JSON, so it is not
+reaching the API. In order of likelihood:
+
+1. The API is not running. Start it (`npm run dev:api`, or `docker compose up api`) and reload —
+   `curl http://localhost:4000/api/v1/health` should return `{"status":"ok"}`.
+2. You opened the SPA from a static host or `vite preview` that does not proxy `/api`. Either use
+   the dev server (`npm run dev:web`, which proxies to :4000) or set `VITE_API_URL` to the API's
+   absolute URL before building, e.g. `VITE_API_URL=http://localhost:4000/api/v1`.
+3. In Docker, the `web` container proxies to `http://api:4000`. If the api service is unhealthy,
+   nginx answers with an HTML 502 — check `docker compose logs api`.
+
+Since this build, the app detects that case and shows a red banner naming the API base it tried,
+with a Retry button, instead of failing silently.
+
+**`Login failed` / 401 immediately after signing in**
+The JWT is signed with `JWT_SECRET`; changing it (or `docker compose down` without a fixed secret)
+invalidates existing tokens. Sign in again.
+
+**CORS error in the browser console**
+Add the SPA's origin to `WEB_ORIGIN` or `CORS_ORIGINS` in `.env`. Outside `NODE_ENV=production`
+any `localhost` port is accepted automatically.
+
+**`vite build` fails with a WebAssembly out-of-memory error**
+The build needs roughly 1.5 GB free. Close other Node processes, or run
+`NODE_OPTIONS=--max-old-space-size=2048 npm run build -w frontend`.
+
+**Port 5432 or 4000 already in use**
+Change the published port in `docker-compose.yml`, or stop the local Postgres/API instance.
+
+## 7. Production hardening checklist
 
 - Rotate `JWT_SECRET`, disable `DEMO_MODE`, remove seeded demo users.
 - Apply `backend/db/rls.sql` and run the API as a non-superuser role to enforce tenant isolation
@@ -243,14 +276,14 @@ issue → payment allocation, tenant isolation between workspaces, and 403 enfor
 
 ---
 
-## 7. Docs
+## 8. Docs
 
 | File | Contents |
 | --- | --- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Tenancy, auth, request lifecycle, financial posting, GST, automation |
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Every table, relationships, conventions |
 | [`docs/API.md`](docs/API.md) | Endpoint catalogue with request/response shapes |
-| [`docs/screenshots/`](docs/screenshots) | The running app |
+| [`docs/screenshots/`](docs/screenshots) | The running app, plus the offline-API banner |
 
 ---
 
