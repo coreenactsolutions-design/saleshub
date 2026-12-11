@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Save, Trash2, X } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import type { ResourceConfig } from '@/lib/resources';
+import { FieldInput } from './FormFields';
+import { useToast } from '@/components/ui/Primitives';
+
+interface Props {
+  config: ResourceConfig;
+  record: any | null;
+  open: boolean;
+  onClose: () => void;
+  extra?: React.ReactNode;
+  onSaved?: (row: any) => void;
+  readOnly?: boolean;
+}
+
+export function RecordDrawer({ config, record, open, onClose, extra, onSaved, readOnly }: Props) {
+  const { can } = useAuth();
+  const { push } = useToast();
+  const qc = useQueryClient();
+  const isEdit = Boolean(record?.id);
+  const [values, setValues] = useState<Record<string, any>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const initial: Record<string, any> = {};
+    config.fields.forEach((f) => {
+      initial[f.name] = record?.[f.name] ?? (f.type === 'tags' ? [] : f.type === 'bool' ? false : '');
+    });
+    setValues(initial);
+    setError(null);
+  }, [open, record, config]);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const payload: Record<string, any> = {};
+      config.fields.forEach((f) => {
+        const v = values[f.name];
+        if (v === '' || v === undefined) return;
+        payload[f.name] = v;
+      });
+      const res = isEdit
+        ? await api<{ data: any }>(`${config.endpoint}/${record.id}`, { method: 'PATCH', body: payload })
+        : await api<{ data: any }>(config.endpoint, { method: 'POST', body: payload });
+      return res.data;
+    },
+    onSuccess: (row) => {
+      qc.invalidateQueries({ queryKey: [config.key] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      push(isEdit ? `${config.singular} updated` : `${config.singular} created`);
+      onSaved?.(row);
+      onClose();
+    },
+    onError: (err: any) => setError(err.message ?? 'Could not save'),
+  });
+
+  const remove = useMutation({
+    mutationFn: async () => api(`${config.endpoint}/${record.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [config.key] });
+      push(`${config.singular} deleted`);
+      onClose();
+    },
+    onError: (err: any) => setError(err.message ?? 'Could not delete'),
+  });
+
+  const canWrite = can(`${config.permission}:write`) && !readOnly;
+  const canDelete = can(`${config.permission}:delete`) && isEdit;
+
+  const title = useMemo(() => {
+    if (!isEdit) return `New ${config.singular.toLowerCase()}`;
+    return record?.name ?? record?.legal_name ?? record?.subject ?? record?.title ?? record?.code ?? config.singular;
+  }, [isEdit, record, config]);
+
+  if (!open) return null;
+
+  return (
+    <>
+      <div className="overlay" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={title}>
+        <div className="drawer-head">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] uppercase tracking-[0.08em] muted">{config.singular}</div>
+            <div className="text-[17px] font-semibold truncate">{title}</div>
+            {isEdit && record?.code ? <div className="text-[12px] muted mt-0.5">{record.code}</div> : null}
+          </div>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close drawer">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="drawer-body">
+          {error ? (
+            <div className="mb-4 rounded-lg px-3 py-2 text-[13px]"
+                 style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
+              {error}
+            </div>
+          ) : null}
+
+          <div className="grid gap-x-4 gap-y-3.5" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+            {config.fields.map((field) => (
+              <div key={field.name} style={{ gridColumn: field.full ? 'span 2' : 'span 1' }}>
+                <label className="label" htmlFor={`f-${field.name}`}>
+                  {field.label}
+                  {field.required ? <span style={{ color: 'var(--danger)' }}> *</span> : null}
+                </label>
+                <FieldInput
+                  field={field}
+                  value={values[field.name]}
+                  onChange={(v) => setValues((prev) => ({ ...prev, [field.name]: v }))}
+                />
+                {field.hint && field.type !== 'bool' ? <div className="hint">{field.hint}</div> : null}
+              </div>
+            ))}
+          </div>
+
+          {extra ? <div className="mt-6">{extra}</div> : null}
+        </div>
+
+        <div className="drawer-foot">
+          {canDelete ? (
+            <button
+              className="btn btn-sm"
+              style={{ color: 'var(--danger)', marginRight: 'auto' }}
+              onClick={() => {
+                if (confirm(`Delete this ${config.singular.toLowerCase()}? This cannot be undone.`)) remove.mutate();
+              }}
+            >
+              <Trash2 size={14} /> Delete
+            </button>
+          ) : null}
+          <button className="btn btn-sm" onClick={onClose}>Cancel</button>
+          {canWrite ? (
+            <button className="btn btn-primary btn-sm" onClick={() => save.mutate()} disabled={save.isPending}>
+              <Save size={14} /> {save.isPending ? 'Saving…' : isEdit ? 'Save changes' : `Create ${config.singular.toLowerCase()}`}
+            </button>
+          ) : null}
+        </div>
+      </aside>
+    </>
+  );
+}

@@ -4,19 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from './config';
 import { ApiError } from './core/http';
-import authRoutes from './modules/auth';
-import dashboardRoutes from './modules/dashboard';
-import crmRoutes from './modules/crm';
-import commercialRoutes from './modules/commercial';
-import financeRoutes from './modules/finance';
-import deliveryRoutes from './modules/delivery';
-import supportRoutes from './modules/support';
-import marketingRoutes from './modules/marketing';
-import partnerRoutes from './modules/partners';
-import automationRoutes from './modules/automation';
-import adminRoutes from './modules/admin';
-import reportRoutes from './modules/reports';
-import portalRoutes from './modules/portal';
+import { apiRouter } from './modules';
 import { getDbMode, getDbStatus, pool } from './db';
 
 export function createApp() {
@@ -69,19 +57,7 @@ export function createApp() {
     }
   });
 
-  app.use('/api/v1/auth', authRoutes);
-  app.use('/api/v1/dashboard', dashboardRoutes);
-  app.use('/api/v1', crmRoutes);
-  app.use('/api/v1', commercialRoutes);
-  app.use('/api/v1', financeRoutes);
-  app.use('/api/v1', deliveryRoutes);
-  app.use('/api/v1', supportRoutes);
-  app.use('/api/v1', marketingRoutes);
-  app.use('/api/v1', partnerRoutes);
-  app.use('/api/v1', automationRoutes);
-  app.use('/api/v1/admin', adminRoutes);
-  app.use('/api/v1/reports', reportRoutes);
-  app.use('/api/v1/portal', portalRoutes);
+  app.use('/api/v1', apiRouter);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'not_found', message: 'Unknown API route' } });

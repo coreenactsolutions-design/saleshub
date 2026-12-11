@@ -3,20 +3,28 @@
   "private": true,
   "version": "1.0.0",
   "description": "Peoplehub - enterprise CRM and commercial operations platform",
-  "workspaces": ["backend", "frontend"],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
     "install:all": "npm install --workspaces --include-workspace-root",
-    "db:migrate": "npm --prefix backend run db:migrate",
-    "db:seed": "npm --prefix backend run db:seed",
-    "dev": "node -e \"const fs=require('fs');if(!fs.existsSync('frontend/dist/index.html')){require('child_process').execSync('npm --prefix frontend run build',{stdio:'inherit'});}\" && tsx backend/src/server.ts",
-    "dev:api": "npm --prefix backend run dev",
-    "dev:web": "npm --prefix frontend run dev",
-    "build": "npm --prefix backend run build && npm --prefix frontend run build",
-    "lint": "tsc --noEmit -p backend/tsconfig.json && tsc --noEmit -p frontend/tsconfig.json",
-    "start": "node backend/dist/server.js",
-    "test": "npm --prefix backend run test"
-  },
-  "dependencies": {
-    "@electric-sql/pglite": "^0.6.3"
+    "dev": "node -e \"const fs=require('fs');if(!fs.existsSync('frontend/dist/index.html')){require('child_process').execSync('npm run build -w frontend',{stdio:'inherit'});}\" && tsx backend/src/server.ts",
+    "dev:api": "npm run dev -w backend",
+    "dev:web": "npm run dev -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "build:api": "npm run build -w backend",
+    "build:web": "npm run build -w frontend",
+    "start": "npm run start -w backend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "lint": "npm run typecheck",
+    "test": "npm run test -w backend",
+    "db:migrate": "npm run db:migrate -w backend",
+    "db:seed": "npm run db:seed -w backend",
+    "db:reset": "npm run db:reset -w backend",
+    "clean": "node -e \"['backend/dist','frontend/dist','frontend/tsconfig.tsbuildinfo'].forEach(p=>require('fs').rmSync(p,{recursive:true,force:true}))\""
   }
 }

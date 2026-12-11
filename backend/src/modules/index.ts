@@ -1,0 +1,30 @@
+import { Router } from 'express';
+import authRoutes from './auth';
+import dashboardRoutes from './dashboard';
+import crmRoutes from './crm';
+import commercialRoutes from './commercial';
+import financeRoutes from './finance';
+import deliveryRoutes from './delivery';
+import supportRoutes from './support';
+import marketingRoutes from './marketing';
+import partnerRoutes from './partners';
+import automationRoutes from './automation';
+import adminRoutes from './admin';
+import reportRoutes from './reports';
+import portalRoutes from './portal';
+
+export const apiRouter = Router();
+
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/dashboard', dashboardRoutes);
+apiRouter.use('/', crmRoutes);
+apiRouter.use('/', commercialRoutes);
+apiRouter.use('/', financeRoutes);
+apiRouter.use('/', deliveryRoutes);
+apiRouter.use('/', supportRoutes);
+apiRouter.use('/', marketingRoutes);
+apiRouter.use('/', partnerRoutes);
+apiRouter.use('/', automationRoutes);
+apiRouter.use('/admin', adminRoutes);
+apiRouter.use('/reports', reportRoutes);
+apiRouter.use('/portal', portalRoutes);

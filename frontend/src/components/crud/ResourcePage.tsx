@@ -1,0 +1,202 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { api, qs, tokenStore } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import type { Column, ResourceConfig } from '@/lib/resources';
+import { DataTable } from './DataTable';
+import { RecordDrawer } from './RecordDrawer';
+
+interface Props {
+  config: ResourceConfig;
+  title?: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+  columns?: Column[];
+  hideCreate?: boolean;
+  onOpenRecord?: (row: any) => void;
+  extraQuery?: Record<string, unknown>;
+  toolbarExtra?: React.ReactNode;
+  children?: (rows: any[]) => React.ReactNode;
+  renderRowExtra?: (row: any) => React.ReactNode;
+  renderDrawerExtra?: (record: any) => React.ReactNode;
+}
+
+export function ResourcePage({
+  config, title, subtitle, actions, columns, hideCreate, onOpenRecord,
+  extraQuery, toolbarExtra, children, renderRowExtra, renderDrawerExtra,
+}: Props) {
+  const { can } = useAuth();
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(25);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [sort, setSort] = useState<string | undefined>(config.defaultSort?.key);
+  const [dir, setDir] = useState<'asc' | 'desc'>(config.defaultSort?.dir ?? 'desc');
+  const [showFilters, setShowFilters] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selected, setSelected] = useState<any | null>(null);
+
+  const params = { q, page, pageSize, sort, dir, ...filters, ...extraQuery };
+
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: [config.key, params],
+    queryFn: () => api<{ data: any[]; meta: { total: number; page: number; pageSize: number } }>(
+      `${config.endpoint}${qs(params)}`,
+    ),
+  });
+
+  const rows = data?.data ?? [];
+  const total = data?.meta?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const cols = columns ?? config.columns;
+
+  const onSort = (key: string) => {
+    if (sort === key) setDir(dir === 'asc' ? 'desc' : 'asc');
+    else { setSort(key); setDir('asc'); }
+  };
+
+  const exportCsv = async () => {
+    const token = tokenStore.get();
+    const res = await fetch(`/api/v1${config.endpoint}/export${qs(params)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${config.key}-export.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const activeFilters = useMemo(() => Object.values(filters).filter(Boolean).length, [filters]);
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">{title ?? config.title}</h1>
+          <p className="page-sub">{subtitle ?? config.subtitle}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {actions}
+          {can(`${config.permission}:read`) ? (
+            <button className="btn btn-sm" onClick={exportCsv} title="Export current view to CSV">
+              <Download size={14} /> Export
+            </button>
+          ) : null}
+          {!hideCreate && can(`${config.permission}:write`) ? (
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => { setSelected(null); setDrawerOpen(true); }}
+            >
+              <Plus size={14} /> {config.createLabel ?? `New ${config.singular.toLowerCase()}`}
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="toolbar px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
+            <input
+              className="input search-input pl-9"
+              placeholder={config.searchPlaceholder ?? `Search ${config.title.toLowerCase()}…`}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+            />
+          </div>
+          {config.filters?.length ? (
+            <button
+              className="btn btn-sm"
+              onClick={() => setShowFilters((s) => !s)}
+              style={activeFilters ? { borderColor: 'var(--brand)', color: 'var(--brand)' } : undefined}
+            >
+              <SlidersHorizontal size={14} /> Filters{activeFilters ? ` · ${activeFilters}` : ''}
+            </button>
+          ) : null}
+          {toolbarExtra}
+          <div className="ml-auto text-[12px] muted mono">
+            {isFetching ? 'Updating…' : `${total.toLocaleString('en-IN')} records`}
+          </div>
+        </div>
+
+        {showFilters && config.filters?.length ? (
+          <div className="toolbar px-4 py-3" style={{ borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+            {config.filters.map((f) => (
+              <select
+                key={f.key}
+                className="select"
+                style={{ width: 'auto', minWidth: 150 }}
+                value={filters[f.key] ?? ''}
+                onChange={(e) => {
+                  setFilters((prev) => ({ ...prev, [f.key]: e.target.value }));
+                  setPage(1);
+                }}
+              >
+                <option value="">All {f.label.toLowerCase()}</option>
+                {f.options.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            ))}
+            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({})}>Clear</button>
+          </div>
+        ) : null}
+
+        {children ? children(rows) : (
+          <DataTable
+            columns={cols}
+            rows={rows}
+            loading={isLoading}
+            onRowClick={(row) => {
+              if (onOpenRecord) onOpenRecord(row);
+              else { setSelected(row); setDrawerOpen(true); }
+            }}
+            sort={sort}
+            dir={dir}
+            onSort={onSort}
+            emptyTitle={`No ${config.title.toLowerCase()} yet`}
+            emptyBody={can(`${config.permission}:write`) ? `Create your first ${config.singular.toLowerCase()} to get started.` : 'Nothing has been recorded here yet.'}
+            emptyAction={
+              !hideCreate && can(`${config.permission}:write`) ? (
+                <button className="btn btn-primary btn-sm" onClick={() => { setSelected(null); setDrawerOpen(true); }}>
+                  <Plus size={14} /> {config.createLabel ?? 'Create'}
+                </button>
+              ) : undefined
+            }
+          />
+        )}
+
+        {renderRowExtra ? <div>{rows.map((r) => <div key={r.id}>{renderRowExtra(r)}</div>)}</div> : null}
+
+        {total > pageSize ? (
+          <div className="flex items-center justify-between px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="text-[12px] muted">
+              Page {page} of {pages} · showing {rows.length} of {total}
+            </div>
+            <div className="flex gap-1.5">
+              <button className="btn btn-sm btn-icon" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                <ChevronLeft size={15} />
+              </button>
+              <button className="btn btn-sm btn-icon" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <RecordDrawer
+        config={config}
+        record={selected}
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onSaved={(row) => setSelected(row)}
+        extra={renderDrawerExtra ? renderDrawerExtra(selected) : undefined}
+      />
+    </div>
+  );
+}

@@ -40,15 +40,15 @@ docker compose exec api node dist/db/seed.js
 Requirements: Node 20+, PostgreSQL 14+.
 
 ```bash
-cp .env.example .env                     # point DATABASE_URL at your Postgres
+cp .env.example .env                     # point PGPASSWORD / DATABASE_URL at your Postgres (or leave blank for embedded PGlite)
 npm run install:all
-npm run db:migrate -w backend            # create schema
-npm run db:seed -w backend               # seed 3 workspaces with data
-npm run dev:api                          # API on :4000
-npm run dev:web                          # web on :5173 (proxies /api to :4000)
+npm run db:migrate                       # create schema
+npm run db:seed                          # seed 3 workspaces with data
+npm run dev:api                          # API on :3000
+npm run dev:web                          # web on :5173 (proxies /api to :3000)
 ```
 
-Reset everything: `npm run db:reset -w backend` (drops the schema, re-creates, re-seeds).
+Reset everything: `npm run db:reset` (drops the schema, re-creates, re-seeds).
 
 > On a low-memory machine, compile once and run the compiled scripts instead of the TS runner:
 > `npm run build -w backend && node backend/dist/db/migrate.js && node backend/dist/db/seed.js`,
@@ -139,17 +139,24 @@ Documented so nobody mistakes them for bugs:
 
 ```
 frontend/                 React 19 + TS + Vite + TanStack Query + Recharts + Tailwind
-  src/components/         AppShell, DataTable, RecordDrawer, charts, form fields
-  src/pages/              one file per screen; list screens are config-driven
+  public/                 static assets & favicons
+  src/components/
+    layout/               AppShell, ApiBanner, ErrorBoundary
+    crud/                 ResourcePage, DataTable, RecordDrawer, FormFields
+    ui/                   Primitives, Charts
+  src/pages/              domain-grouped screens (auth, workspace, crm, commercial,
+                          finance, delivery, support, growth, automation, insights, admin)
   src/lib/                api client, auth context, resources config, formatting
 
-backend/
-  db/schema.sql           the whole schema, idempotent
+backend/                  Node + Express + TypeScript + PostgreSQL
+  db/                     schema.sql (idempotent), rls.sql (optional row-level security)
   src/core/               permissions, GST engine, numbering, audit, resource engine
   src/middleware/         JWT auth + tenant context, permission guards
-  src/modules/            auth, dashboard, crm, commercial, finance, delivery, support,
-                          marketing, partners, automation, admin, reports, portal
-  src/db/                 pool, transactions, migrate, seed
+  src/modules/            index router + auth, dashboard, crm, commercial, finance,
+                          delivery, support, marketing, partners, automation, admin,
+                          reports, portal
+  src/db/                 pool & PGlite fallback, transactions, migrate, seed
+  tests/                  unit tests (GST & permissions)
 ```
 
 **Modular monolith.** One deployable API, strict domain folders, a shared resource engine for

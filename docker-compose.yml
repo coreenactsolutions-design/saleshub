@@ -22,10 +22,16 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgres://peoplehub:peoplehub@db:5432/peoplehub
+      DATABASE_URL: ${DATABASE_URL:-postgres://peoplehub:peoplehub@db:5432/peoplehub}
+      PGHOST: ${PGHOST:-}
+      PGPORT: ${PGPORT:-5432}
+      PGDATABASE: ${PGDATABASE:-postgres}
+      PGUSER: ${PGUSER:-postgres}
+      PGPASSWORD: ${PGPASSWORD:-}
+      PGSSL: ${PGSSL:-}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       WEB_ORIGIN: http://localhost:8080
-      DEMO_MODE: "true"
+      DEMO_MODE: ${DEMO_MODE:-true}
     depends_on:
       db:
         condition: service_healthy
