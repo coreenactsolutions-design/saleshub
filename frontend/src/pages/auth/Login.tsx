@@ -78,40 +78,40 @@ export default function Login() {
         </div>
 
         <div className="relative max-w-[440px]">
-          <h1 className="serif text-[42px] leading-[1.08] text-white">
+          <h1 className="serif text-[40px] leading-[1.08] text-white">
             One platform for the whole customer lifecycle.
           </h1>
-          <p className="mt-4 text-[14.5px] leading-relaxed" style={{ color: '#cbd5e1' }}>
+          <p className="mt-4 text-[14.5px] leading-relaxed" style={{ color: '#c4c9d4' }}>
             Leads to licence, quotation to GST invoice, kick-off to go-live, ticket to resolution —
             Peoplehub runs the commercial engine of the business on one record model.
           </p>
           <div className="mt-8 grid grid-cols-2 gap-3">
             {[
-              { icon: <Zap size={15} />, label: 'Sales execution', value: 'Pipeline, forecast, targets' },
-              { icon: <ShieldCheck size={15} />, label: 'GST-ready billing', value: 'Proforma → tax invoice' },
-              { icon: <Sparkles size={15} />, label: 'Delivery', value: 'Milestones & go-live' },
-              { icon: <Lock size={15} />, label: 'Isolation', value: 'Per-tenant data boundary' },
+              { icon: <Zap size={15} />, label: 'Sales execution', value: 'Pipeline, forecast, targets', accent: '#b9e458' },
+              { icon: <ShieldCheck size={15} />, label: 'GST-ready billing', value: 'Proforma → tax invoice', accent: '#8ab4f8' },
+              { icon: <Sparkles size={15} />, label: 'Delivery', value: 'Milestones & go-live', accent: '#f6cc46' },
+              { icon: <Lock size={15} />, label: 'Isolation', value: 'Per-tenant data boundary', accent: '#8ab4f8' },
             ].map((f) => (
-              <div key={f.label} className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.09)' }}>
-                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider" style={{ color: '#a5b4fc' }}>
+              <div key={f.label} className="rounded-2xl p-3.5" style={{ background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.09)' }}>
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-semibold" style={{ color: f.accent }}>
                   {f.icon} {f.label}
                 </div>
-                <div className="text-[12.5px] mt-1" style={{ color: '#e2e8f0' }}>{f.value}</div>
+                <div className="text-[12.5px] mt-1" style={{ color: '#e5e7eb' }}>{f.value}</div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="relative text-[11.5px]" style={{ color: '#64748b' }}>
+        <div className="relative text-[11.5px]" style={{ color: '#7c8089' }}>
           Multi-tenant SaaS · modular monolith · React + Node + PostgreSQL
         </div>
       </div>
 
-      <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface)' }}>
-        <div className="w-full max-w-[400px]">
-          <div className="lg:hidden flex items-center gap-2 mb-8">
+      <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface-2)' }}>
+        <div className="w-full max-w-[420px] card card-pad">
+          <div className="lg:hidden flex items-center gap-2 mb-6">
             <div className="brand-mark">P</div>
-            <div className="text-[17px] font-semibold">Peoplehub</div>
+            <div className="text-[17px] font-bold">Peoplehub</div>
           </div>
 
           <ApiBanner />

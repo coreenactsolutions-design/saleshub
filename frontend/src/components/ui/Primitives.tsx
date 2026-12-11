@@ -6,19 +6,33 @@ export function Badge({ value, label }: { value?: string | null; label?: string 
   const text = label ?? (value === 'true' ? 'Yes' : value === 'false' ? 'No' : titleCase(value));
   return (
     <span className={badgeClass(value)}>
-      <span className="dot" />
       {text || '—'}
     </span>
   );
 }
 
+const AVATAR_TONES = [
+  { bg: '#dceafe', fg: '#1d4ed8' },
+  { bg: '#dcfce7', fg: '#166534' },
+  { bg: '#fef3c7', fg: '#92400e' },
+  { bg: '#e5e7eb', fg: '#1f2937' },
+  { bg: '#fae8ff', fg: '#86198f' },
+];
+
 export function Avatar({ name, size = 32 }: { name?: string | null; size?: number }) {
+  const str = name ?? '?';
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  const tone = AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
   return (
     <span
-      className="inline-flex items-center justify-center rounded-full font-semibold"
+      className="inline-flex items-center justify-center rounded-full font-semibold shrink-0"
       style={{
-        width: size, height: size, fontSize: size * 0.36,
-        background: 'var(--brand-soft)', color: 'var(--brand)',
+        width: size,
+        height: size,
+        fontSize: Math.max(10, Math.round(size * 0.36)),
+        background: tone.bg,
+        color: tone.fg,
       }}
     >
       {initials(name)}
@@ -27,13 +41,13 @@ export function Avatar({ name, size = 32 }: { name?: string | null; size?: numbe
 }
 
 export function KpiCard({
-  label, value, sub, icon, tone = 'brand', onClick,
+  label, value, sub, delta, icon, tone = 'brand', onClick,
 }: {
-  label: string; value: React.ReactNode; sub?: React.ReactNode;
+  label: string; value: React.ReactNode; sub?: React.ReactNode; delta?: string;
   icon?: React.ReactNode; tone?: 'brand' | 'success' | 'warning' | 'danger' | 'info'; onClick?: () => void;
 }) {
   const toneMap: Record<string, { bg: string; fg: string }> = {
-    brand: { bg: 'var(--brand-soft)', fg: 'var(--brand)' },
+    brand: { bg: 'var(--surface-3)', fg: 'var(--ink)' },
     success: { bg: 'var(--success-soft)', fg: 'var(--success)' },
     warning: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
     danger: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
@@ -47,15 +61,18 @@ export function KpiCard({
       style={{ cursor: onClick ? 'pointer' : 'default' }}
     >
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="kpi-label">{label}</div>
-          <div className="kpi-value mt-2 mono">{value}</div>
-          {sub ? <div className="text-[12px] muted mt-1.5">{sub}</div> : null}
+          <div className="flex items-end justify-between gap-2 mt-3">
+            <div className="kpi-value mono truncate">{value}</div>
+            {delta ? <span className="delta-pill shrink-0">{delta}</span> : null}
+          </div>
+          {sub ? <div className="text-[12px] muted mt-2 truncate">{sub}</div> : null}
         </div>
-        {icon ? (
+        {icon && !delta ? (
           <div
-            className="grid place-items-center rounded-xl"
-            style={{ width: 36, height: 36, background: t.bg, color: t.fg, flex: 'none' }}
+            className="grid place-items-center rounded-xl shrink-0"
+            style={{ width: 34, height: 34, background: t.bg, color: t.fg }}
           >
             {icon}
           </div>
@@ -68,7 +85,7 @@ export function KpiCard({
 export function Progress({ value, tone }: { value: number; tone?: 'green' | 'amber' | 'red' | string }) {
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const color =
-    tone === 'red' ? 'var(--danger)' : tone === 'amber' ? 'var(--warning)' : tone === 'green' ? 'var(--success)' : 'var(--brand)';
+    tone === 'red' ? 'var(--danger)' : tone === 'amber' ? 'var(--accent-amber)' : tone === 'green' ? 'var(--accent-lime)' : 'var(--accent-sky-strong)';
   return (
     <div className="flex items-center gap-2 min-w-[110px]">
       <div style={{ height: 6, flex: 1, background: 'var(--surface-3)', borderRadius: 999, overflow: 'hidden' }}>
@@ -82,7 +99,7 @@ export function Progress({ value, tone }: { value: number; tone?: 'green' | 'amb
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
   return (
     <div className="empty">
-      <div className="serif text-[22px]" style={{ color: 'var(--ink)' }}>{title}</div>
+      <div className="serif text-[20px]" style={{ color: 'var(--ink)' }}>{title}</div>
       {body ? <div className="mt-1 text-[13px]">{body}</div> : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
@@ -95,7 +112,7 @@ export function Spinner({ label }: { label?: string }) {
       <span
         style={{
           width: 14, height: 14, borderRadius: 999, border: '2px solid var(--line-strong)',
-          borderTopColor: 'var(--brand)', display: 'inline-block', animation: 'spin 0.7s linear infinite',
+          borderTopColor: 'var(--ink)', display: 'inline-block', animation: 'spin 0.7s linear infinite',
         }}
       />
       {label ?? 'Loading'}
@@ -128,7 +145,7 @@ export function Modal({
         </div>
         <div className="p-5 max-h-[70vh] overflow-auto">{children}</div>
         {footer ? (
-          <div className="flex justify-end gap-2 px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+          <div className="flex justify-end gap-2 px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-3)' }}>
             {footer}
           </div>
         ) : null}
