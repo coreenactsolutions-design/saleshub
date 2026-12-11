@@ -6,6 +6,7 @@ import { config } from './config';
 import { ApiError } from './core/http';
 import { apiRouter } from './modules';
 import { getDbMode, getDbStatus, pool } from './db';
+import { isGeminiConfigured } from './ai/gateway';
 
 export function createApp() {
   const app = express();
@@ -44,6 +45,11 @@ export function createApp() {
         status: 'ok',
         service: 'flo360-api',
         database: getDbMode(),
+        ai: {
+          assistant: 'flo',
+          model: config.ai.model,
+          configured: isGeminiConfigured(),
+        },
         time: new Date().toISOString(),
       });
     } catch (err: any) {

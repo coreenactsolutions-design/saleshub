@@ -25,10 +25,12 @@
     "db:migrate": "npm run db:migrate -w @peoplehub/backend",
     "db:seed": "npm run db:seed -w @peoplehub/backend",
     "db:reset": "npm run db:reset -w @peoplehub/backend",
+    "db:clear-coreenact": "npm run db:clear-coreenact -w @peoplehub/backend",
     "db:doctor": "npm run doctor -w @peoplehub/backend",
     "clean": "node -e \"['backend/dist','frontend/dist','frontend/tsconfig.tsbuildinfo'].forEach(p=>require('fs').rmSync(p,{recursive:true,force:true}))\""
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "xlsx": "^0.18.5"
   }
 }

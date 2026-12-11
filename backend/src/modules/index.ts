@@ -13,12 +13,17 @@ import automationRoutes from './automation';
 import adminRoutes from './admin';
 import reportRoutes from './reports';
 import portalRoutes from './portal';
+import aiRoutes from './ai';
 
 export const apiRouter = Router();
 
 apiRouter.use('/public', publicRoutes);
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/dashboard', dashboardRoutes);
+apiRouter.use('/ai', aiRoutes);
+apiRouter.use('/admin', adminRoutes);
+apiRouter.use('/reports', reportRoutes);
+apiRouter.use('/portal', portalRoutes);
 apiRouter.use('/', crmRoutes);
 apiRouter.use('/', commercialRoutes);
 apiRouter.use('/', financeRoutes);
@@ -27,6 +32,3 @@ apiRouter.use('/', supportRoutes);
 apiRouter.use('/', marketingRoutes);
 apiRouter.use('/', partnerRoutes);
 apiRouter.use('/', automationRoutes);
-apiRouter.use('/admin', adminRoutes);
-apiRouter.use('/reports', reportRoutes);
-apiRouter.use('/portal', portalRoutes);

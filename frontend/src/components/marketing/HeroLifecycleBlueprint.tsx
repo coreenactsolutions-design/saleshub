@@ -484,7 +484,7 @@ export function HeroLifecycleBlueprint({
           className="text-[13px] font-medium mb-4 flo-enter"
           style={{ color: 'var(--ink-soft)' }}
         >
-          Flo360 · Unified Commercial Lifecycle
+          flo360 · AI-Powered CRM &amp; Business Operations Platform · Powered by flo
         </div>
 
         <h1
@@ -495,23 +495,23 @@ export function HeroLifecycleBlueprint({
             textWrap: 'balance',
           }}
         >
-          From lead capture to GST delivery, engineered as one system.
+          More than a CRM. Your AI-powered business operating platform.
         </h1>
 
         <p
-          className="mt-5 text-[16px] sm:text-[17px] leading-relaxed max-w-[54ch] flo-enter-delay-1"
+          className="mt-5 text-[16px] sm:text-[17px] leading-relaxed max-w-[56ch] flo-enter-delay-1"
           style={{ color: 'var(--ink-soft)' }}
         >
-          Ingest Excel prospects, qualify and advance Kanban deals, govern commercial approvals, issue GST tax invoices, and hand off to SLA delivery on one record model.
+          Unify leads, weighted pipeline, GST invoicing, delivery projects, and support with flo — embedded AI that scores intent, forecasts revenue, drafts outreach, and executes human-approved CRM actions.
         </p>
 
         {/* Primary CTA + Secondary Text Link */}
         <div className="mt-8 flex items-center justify-center gap-6 flex-wrap flo-enter-delay-1">
           <Link
-            to={isAuthenticated ? '/' : '/register'}
+            to={isAuthenticated ? '/flo' : '/register'}
             className="btn btn-primary h-12 px-7 text-[14.5px] whitespace-nowrap shrink-0"
           >
-            Open Live Demo <ArrowRight size={15} />
+            {isAuthenticated ? 'Open flo AI Command Centre' : 'Open Live Demo'} <ArrowRight size={15} />
           </Link>
           <Link
             to="/explore/pipeline"

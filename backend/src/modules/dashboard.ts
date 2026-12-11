@@ -24,7 +24,8 @@ router.get(
              (SELECT COUNT(*)::text FROM tickets WHERE tenant_id = $1 AND status NOT IN ('resolved','closed')) AS open_tickets,
              (SELECT COUNT(*)::text FROM tickets WHERE tenant_id = $1 AND sla_breached = true AND status NOT IN ('resolved','closed')) AS sla_breaches,
              (SELECT COUNT(*)::text FROM projects WHERE tenant_id = $1 AND status IN ('planning','in_progress','uat')) AS active_projects,
-             (SELECT COUNT(*)::text FROM accounts WHERE tenant_id = $1 AND status = 'active') AS active_accounts`,
+             (SELECT COUNT(*)::text FROM accounts WHERE tenant_id = $1 AND status = 'active') AS active_accounts,
+             (SELECT COUNT(*)::text FROM ai_actions WHERE tenant_id = $1 AND status = 'pending') AS pending_ai_actions`,
           [t],
         ),
         query(
@@ -103,6 +104,7 @@ router.get(
           sla_breaches: Number(headline?.sla_breaches ?? 0),
           active_projects: Number(headline?.active_projects ?? 0),
           active_accounts: Number(headline?.active_accounts ?? 0),
+          pending_ai_actions: Number(headline?.pending_ai_actions ?? 0),
           win_rate: wonCount > 0 ? Math.round((wonCount / (wonCount + 4)) * 100) : 0,
           quarter_won: Number(target?.achieved ?? 0),
         },

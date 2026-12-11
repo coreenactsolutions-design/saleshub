@@ -6,6 +6,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export default function Register() {
   const { me } = useAuth();
@@ -69,12 +70,9 @@ export default function Register() {
       <div className="login-art">
         <div className="grid-lines" />
         <div className="relative">
-          <Link to="/welcome" className="inline-flex items-center gap-2.5">
-            <div className="brand-mark">F</div>
-            <div>
-              <div className="text-[17px] font-semibold text-white leading-tight">Flo360</div>
-              <div className="text-[11.5px]" style={{ color: '#94a3b8' }}>Enterprise Sales CRM</div>
-            </div>
+          <Link to="/welcome" className="inline-flex flex-col items-start gap-1">
+            <BrandLogo height={34} inverted />
+            <div className="text-[11.5px] pl-0.5" style={{ color: '#94a3b8' }}>Enterprise Sales CRM</div>
           </Link>
         </div>
 
@@ -120,9 +118,8 @@ export default function Register() {
       {/* Right Registration Card */}
       <div className="flex items-center justify-center px-4 sm:px-6 py-8" style={{ background: 'var(--surface-2)' }}>
         <div className="w-full max-w-[490px] card card-pad flo-enter">
-          <div className="lg:hidden flex items-center gap-2 mb-5">
-            <div className="brand-mark">F</div>
-            <div className="text-[17px] font-bold">Flo360</div>
+          <div className="lg:hidden mb-5">
+            <BrandLogo height={30} />
           </div>
 
           <ApiBanner />

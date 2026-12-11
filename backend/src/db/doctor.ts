@@ -5,6 +5,7 @@
  */
 import { config } from '../config';
 import { dbUsesSsl, getDbMode, pool } from './index';
+import { isGeminiConfigured } from '../ai/gateway';
 
 const redact = (url: string) => url.replace(/:\/\/([^:]+):([^@]+)@/, '://$1:***@');
 
@@ -23,6 +24,7 @@ async function main() {
   console.log('web origin  :', config.webOrigin);
   console.log('demo mode   :', config.demoMode);
   console.log('tls         :', dbUsesSsl ? 'enabled' : 'disabled');
+  console.log('flo AI      :', `${config.ai.model} (${isGeminiConfigured() ? 'GEMINI_API_KEY configured' : 'GEMINI_API_KEY not set'})`);
   console.log('─'.repeat(60));
 
   let ok = true;

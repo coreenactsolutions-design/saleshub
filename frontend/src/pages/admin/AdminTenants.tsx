@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Eye, EyeOff } from 'lucide-react';
+import { AlertTriangle, Building2, Eye, EyeOff, LogIn, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { initials, inr, titleCase } from '@/lib/format';
 
 export default function AdminTenants() {
-  const { me } = useAuth();
+  const { me, refresh, directLoginTenant } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [form, setForm] = useState({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [confirmCode, setConfirmCode] = useState('');
+  const [loggingInId, setLoggingInId] = useState<string | null>(null);
 
   const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[] }>('/admin/tenants') });
 
@@ -20,6 +23,7 @@ export default function AdminTenants() {
     mutationFn: () => api<{ data: any }>('/admin/tenants', { method: 'POST', body: form }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['admin-tenants'] });
+      void refresh();
       setOpen(false);
       const d = res?.data;
       if (d?.admin_email && d?.initial_password) {
@@ -34,7 +38,33 @@ export default function AdminTenants() {
 
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: string; body: any }) => api(`/admin/tenants/${id}`, { method: 'PATCH', body }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-tenants'] }); push('Tenant updated'); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-tenants'] }); void refresh(); push('Tenant updated'); },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const directLogin = useMutation({
+    mutationFn: async (tenant: any) => {
+      setLoggingInId(tenant.id);
+      await directLoginTenant(tenant.id);
+      return tenant;
+    },
+    onSuccess: (tenant) => {
+      push(`Signed in to ${tenant.name}`);
+    },
+    onError: (e: any) => push(e.message, 'error'),
+    onSettled: () => setLoggingInId(null),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/admin/tenants/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      const name = deleteTarget?.name;
+      qc.invalidateQueries({ queryKey: ['admin-tenants'] });
+      void refresh();
+      setDeleteTarget(null);
+      setConfirmCode('');
+      push(name ? `Tenant "${name}" deleted` : 'Tenant deleted');
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -48,6 +78,9 @@ export default function AdminTenants() {
     );
   }
   const rows = tenants.data?.data ?? [];
+  const deleteConfirmed =
+    Boolean(deleteTarget) &&
+    confirmCode.trim().toUpperCase() === String(deleteTarget.code ?? '').trim().toUpperCase();
 
   return (
     <div>
@@ -72,40 +105,74 @@ export default function AdminTenants() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((t) => (
-                <tr key={t.id} style={{ cursor: 'default' }}>
-                  <td>
-                    <div className="flex items-center gap-2.5">
-                      <span className="grid place-items-center rounded-md text-[10px] font-bold"
-                            style={{ width: 26, height: 26, background: t.brand_color ?? '#4f46e5', color: '#fff' }}>
-                        {initials(t.name)}
-                      </span>
-                      <div>
-                        <div className="cell-strong">{t.name}</div>
-                        <div className="cell-sub mono">
-                          {t.code} · {t.gstin ?? 'no GSTIN'}{t.admin_email ? ` · ${t.admin_email}` : ''}
+              {rows.map((t) => {
+                const isCurrent = t.id === me?.tenant?.id;
+                return (
+                  <tr key={t.id} style={{ cursor: 'default' }}>
+                    <td>
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid place-items-center rounded-md text-[10px] font-bold"
+                              style={{ width: 26, height: 26, background: t.brand_color ?? '#4f46e5', color: '#fff' }}>
+                          {initials(t.name)}
+                        </span>
+                        <div>
+                          <div className="cell-strong">{t.name}</div>
+                          <div className="cell-sub mono">
+                            {t.code} · {t.gstin ?? 'no GSTIN'}{t.admin_email ? ` · ${t.admin_email}` : ''}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td><Badge value={t.mode === 'internal' ? 'brand' : 'info'} label={t.mode === 'internal' ? 'Internal' : 'SaaS'} /></td>
-                  <td className="muted">{titleCase(t.subscription_plan ?? t.plan)}</td>
-                  <td className="num">{t.user_count}</td>
-                  <td className="num">{t.account_count}</td>
-                  <td className="num mono">{inr(t.billed)}</td>
-                  <td><Badge value={t.status} /></td>
-                  <td className="num">
-                    {me?.user?.is_platform_admin && t.mode !== 'internal' ? (
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => patch.mutate({ id: t.id, body: { status: t.status === 'active' ? 'suspended' : 'active' } })}
-                      >
-                        {t.status === 'active' ? 'Suspend' : 'Activate'}
-                      </button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td><Badge value={t.mode === 'internal' ? 'brand' : 'info'} label={t.mode === 'internal' ? 'Internal' : 'SaaS'} /></td>
+                    <td className="muted">{titleCase(t.subscription_plan ?? t.plan)}</td>
+                    <td className="num">{t.user_count}</td>
+                    <td className="num">{t.account_count}</td>
+                    <td className="num mono">{inr(t.billed)}</td>
+                    <td><Badge value={t.status} /></td>
+                    <td className="num">
+                      {me?.user?.is_platform_admin ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            className={`btn btn-sm ${isCurrent ? '' : 'btn-primary'}`}
+                            disabled={isCurrent || t.status === 'suspended' || directLogin.isPending}
+                            title={
+                              isCurrent
+                                ? 'You are currently signed in to this workspace'
+                                : t.status === 'suspended'
+                                  ? 'Activate this tenant before signing in'
+                                  : `Sign directly into ${t.name}`
+                            }
+                            onClick={() => directLogin.mutate(t)}
+                          >
+                            <LogIn size={13} />
+                            {loggingInId === t.id ? 'Signing in…' : isCurrent ? 'Current' : 'Login'}
+                          </button>
+                          {t.mode !== 'internal' ? (
+                            <>
+                              <button
+                                className="btn btn-sm"
+                                disabled={patch.isPending || directLogin.isPending}
+                                onClick={() => patch.mutate({ id: t.id, body: { status: t.status === 'active' ? 'suspended' : 'active' } })}
+                              >
+                                {t.status === 'active' ? 'Suspend' : 'Activate'}
+                              </button>
+                              <button
+                                className="btn btn-sm"
+                                style={{ color: 'var(--danger)' }}
+                                disabled={isCurrent || directLogin.isPending}
+                                title={isCurrent ? 'Switch to another workspace before deleting this tenant' : `Delete ${t.name}`}
+                                onClick={() => { setDeleteTarget(t); setConfirmCode(''); }}
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -181,6 +248,61 @@ export default function AdminTenants() {
             <div className="hint">Creates the workspace, all default roles, a subscription and the first admin membership.</div>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="Delete tenant"
+        width={460}
+        onClose={() => { if (!remove.isPending) { setDeleteTarget(null); setConfirmCode(''); } }}
+        footer={
+          <>
+            <button
+              className="btn btn-sm"
+              disabled={remove.isPending}
+              onClick={() => { setDeleteTarget(null); setConfirmCode(''); }}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-danger btn-sm"
+              disabled={!deleteConfirmed || remove.isPending}
+              onClick={() => deleteTarget && remove.mutate(deleteTarget.id)}
+            >
+              <Trash2 size={13} />
+              {remove.isPending ? 'Deleting…' : 'Delete tenant'}
+            </button>
+          </>
+        }
+      >
+        {deleteTarget ? (
+          <div className="space-y-4">
+            <div
+              className="flex items-start gap-2.5 rounded-xl p-3 text-[13px]"
+              style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}
+            >
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold">This action cannot be undone.</div>
+                <div className="mt-0.5 opacity-90">
+                  Deleting <strong>{deleteTarget.name}</strong> ({deleteTarget.code}) will permanently remove its workspace, subscription, {deleteTarget.user_count} user membership{Number(deleteTarget.user_count) === 1 ? '' : 's'}, {deleteTarget.account_count} account{Number(deleteTarget.account_count) === 1 ? '' : 's'}, and all associated CRM, commercial, finance, project, and support records.
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="label">
+                Type <span className="mono">{deleteTarget.code}</span> to confirm deletion
+              </label>
+              <input
+                className="input mono"
+                value={confirmCode}
+                onChange={(e) => setConfirmCode(e.target.value)}
+                placeholder={deleteTarget.code}
+                autoFocus
+              />
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

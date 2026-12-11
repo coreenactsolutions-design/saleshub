@@ -201,6 +201,15 @@ button { font-family: inherit; }
   background: #1f2125; color: #fff; font-family: var(--display); font-weight: 700; font-size: 14px; flex: none;
 }
 [data-theme="dark"] .brand-mark { background: #b9e458; color: #14171c; }
+.brand-logo-img {
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+[data-theme="dark"] .brand-logo-img,
+.brand-logo-img.brand-logo-inverted {
+  filter: grayscale(1) invert(1) brightness(1.08);
+}
 
 .nav-group { padding: 2px 12px; }
 .nav-label {

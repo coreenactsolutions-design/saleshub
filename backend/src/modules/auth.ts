@@ -22,7 +22,26 @@ async function memberships(userId: string) {
        JOIN tenants t ON t.id = tu.tenant_id
        JOIN roles r ON r.id = tu.role_id
       WHERE tu.user_id = $1 AND tu.status <> 'disabled' AND t.status <> 'suspended'
-      ORDER BY t.mode DESC, t.name`,
+      ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.name`,
+    [userId],
+  );
+}
+
+async function accessibleTenants(userId: string, isPlatformAdmin: boolean) {
+  if (!isPlatformAdmin) return memberships(userId);
+  return query<{
+    id: string; code: string; name: string; mode: string; plan: string;
+    role_name: string; role_code: string; logo_initials: string | null; brand_color: string | null;
+  }>(
+    `SELECT t.id, t.code, t.name, t.mode, t.plan,
+            COALESCE(r.name, 'Platform Administrator') AS role_name,
+            COALESCE(r.code, 'platform_admin') AS role_code,
+            t.logo_initials, t.brand_color
+       FROM tenants t
+       LEFT JOIN tenant_users tu ON tu.tenant_id = t.id AND tu.user_id = $1 AND tu.status <> 'disabled'
+       LEFT JOIN roles r ON r.id = tu.role_id
+      WHERE t.status <> 'suspended'
+      ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.name`,
     [userId],
   );
 }
@@ -32,8 +51,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password, tenantId } = req.body ?? {};
     if (!email || !password) throw badRequest('Email and password are required');
-    const user = await one<{ id: string; password_hash: string; status: string; full_name: string }>(
-      'SELECT id, password_hash, status, full_name FROM users WHERE lower(email) = lower($1)',
+    const user = await one<{ id: string; password_hash: string; status: string; full_name: string; is_platform_admin: boolean }>(
+      'SELECT id, password_hash, status, full_name, is_platform_admin FROM users WHERE lower(email) = lower($1)',
       [email],
     );
     let passwordOk = user ? await bcrypt.compare(String(password), user.password_hash) : false;
@@ -64,7 +83,7 @@ router.post(
       throw unauthorized('That email and password combination does not match our records.');
     }
     if (user.status !== 'active') throw unauthorized('This account has been disabled.');
-    const tenants = await memberships(user.id);
+    const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
@@ -242,12 +261,12 @@ router.post(
   asyncHandler(async (req, res) => {
     if (!config.demoMode) throw unauthorized('Demo sign-in is disabled');
     const { email } = req.body ?? {};
-    const user = await one<{ id: string; full_name: string; email: string }>(
-      'SELECT id, full_name, email FROM users WHERE lower(email) = lower($1)',
+    const user = await one<{ id: string; full_name: string; email: string; is_platform_admin: boolean }>(
+      'SELECT id, full_name, email, is_platform_admin FROM users WHERE lower(email) = lower($1)',
       [email],
     );
     if (!user) throw unauthorized('Unknown demo account');
-    const tenants = await memberships(user.id);
+    const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (!tenants.length) throw unauthorized('No workspace for this demo account');
     const chosen = tenants[0];
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
@@ -282,10 +301,14 @@ router.get(
         WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
       [ctx.tenantId, ctx.userId],
     );
-    const tenants = await memberships(ctx.userId);
+    const tenants = await accessibleTenants(ctx.userId, ctx.isPlatformAdmin);
     const pendingReg = ctx.isPlatformAdmin
       ? await one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
       : null;
+    const pendingAi = await one<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
+      [ctx.tenantId],
+    );
     res.json({
       data: {
         user: {
@@ -303,6 +326,7 @@ router.get(
         module_catalogue: MODULES,
         unread_notifications: Number(unread?.count ?? 0),
         pending_registrations: Number(pendingReg?.count ?? 0),
+        pending_ai_actions: Number(pendingAi?.count ?? 0),
         tenants,
       },
     });

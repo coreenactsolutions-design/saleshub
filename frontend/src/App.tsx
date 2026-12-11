@@ -13,6 +13,7 @@ import Register from '@/pages/auth/Register';
 import Signup from '@/pages/auth/Signup';
 import Dashboard from '@/pages/workspace/Dashboard';
 import Activities from '@/pages/workspace/Activities';
+import FloCommandCentre from '@/pages/ai/FloCommandCentre';
 
 import Leads from '@/pages/crm/Leads';
 import Accounts from '@/pages/crm/Accounts';
@@ -97,6 +98,7 @@ export default function App() {
         }
       >
         <Route index element={<Dashboard />} />
+        <Route path="/flo" element={<Guarded permission="ai:read"><FloCommandCentre /></Guarded>} />
         <Route path="/activities" element={<Guarded permission="activities:read"><Activities /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read"><Leads /></Guarded>} />

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 const NAV_ITEMS = [
   { to: '/explore/pipeline', label: 'Pipeline' },
@@ -27,11 +28,10 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
         >
           <Link
             to="/welcome"
-            className="flex items-center gap-2.5 text-[18px] font-bold tracking-tight whitespace-nowrap shrink-0"
-            style={{ fontFamily: 'var(--display)' }}
+            className="flex items-center shrink-0"
+            aria-label="Flo360 home"
           >
-            <span className="brand-mark" aria-hidden="true">F</span>
-            Flo360
+            <BrandLogo height={32} />
           </Link>
 
           <nav
@@ -71,8 +71,9 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
       {/* Quiet Footer */}
       <footer className="max-w-[1520px] w-full mx-auto px-3 sm:px-5 py-6 mt-4" style={{ borderTop: '1px solid var(--line)' }}>
         <div className="flex items-center justify-between gap-4 flex-wrap text-[12.5px]" style={{ color: 'var(--ink-muted)' }}>
-          <Link to="/welcome" className="flex items-center gap-2 font-semibold" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
-            Flo360 · Enterprise Sales &amp; Commercial Operations
+          <Link to="/welcome" className="flex items-center gap-2.5 font-semibold" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
+            <BrandLogo height={22} />
+            <span className="muted font-normal">· Enterprise Sales &amp; Commercial Operations</span>
           </Link>
           <div className="flex items-center gap-6 flex-wrap">
             <Link to="/explore/pipeline" className="hover:underline">Pipeline</Link>

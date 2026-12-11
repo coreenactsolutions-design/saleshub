@@ -107,7 +107,7 @@ async function seedTenant(opts: {
   code: string; name: string; legalName: string; mode: 'internal' | 'saas'; plan: string;
   gstin: string; stateCode: string; city: string; state: string; brand: string;
   modules: string[]; mrr: number; users: { email: string; name: string; role: string; title: string }[];
-  scale: number; productSet: 'erp' | 'retail' | 'logistics';
+  scale: number; productSet: 'erp' | 'retail' | 'logistics'; empty?: boolean;
 }) {
   const tenant = await insert('tenants', {
     code: opts.code, name: opts.name, legal_name: opts.legalName, mode: opts.mode, plan: opts.plan,
@@ -150,15 +150,20 @@ async function seedTenant(opts: {
     userMap[u.email] = user.rows[0].id;
     userMap[u.role] = user.rows[0].id;
   }
-  const allUsers = Object.entries(userMap);
-  const repEmails = opts.users.filter((u) => ['sales_rep', 'sales_manager', 'sales_director'].includes(u.role)).map((u) => u.email);
-  const reps = repEmails.length ? repEmails : opts.users.map((u) => u.email);
-
   await insert('subscriptions', {
     tenant_id: tenantId, plan: opts.plan, modules: opts.modules, seats: 25,
     seats_used: opts.users.length, status: 'active', mrr: opts.mrr,
     started_on: daysAgo(int(200, 700)), renews_on: daysAhead(int(30, 300)),
   });
+
+  if (opts.empty) {
+    console.log(`[seed] ${opts.name}: clean workspace (0 entries)`);
+    return;
+  }
+
+  const allUsers = Object.entries(userMap);
+  const repEmails = opts.users.filter((u) => ['sales_rep', 'sales_manager', 'sales_director'].includes(u.role)).map((u) => u.email);
+  const reps = repEmails.length ? repEmails : opts.users.map((u) => u.email);
 
   // ---------------- products ----------------
   const productCatalogue =
@@ -675,6 +680,59 @@ async function seedTenant(opts: {
     });
   }
 
+  // ---------------- flo AI knowledge base & pending approval samples ----------------
+  const ownerUid = userMap['tenant_admin'] ?? userMap[opts.users[0]?.email];
+  await insert('ai_knowledge_docs', {
+    tenant_id: tenantId,
+    title: `${opts.name} — GST Invoicing & Credit Policy`,
+    category: 'policy',
+    content: `Standard credit terms for ${opts.name} are Net 30 days from invoice issue date. Intra-state supplies carry CGST + SGST; inter-state supplies carry IGST based on customer state code. Overdue invoices beyond 15 days trigger polite finance follow-ups.`,
+    created_by: ownerUid,
+  });
+  await insert('ai_knowledge_docs', {
+    tenant_id: tenantId,
+    title: `${opts.name} — Support SLA & L2 Escalation Playbook`,
+    category: 'support',
+    content: 'Critical (Sev1) incidents require first response within 30 minutes and immediate L2 escalation if an account reports the same issue twice within 60 days. Always confirm customer impact and mitigation ETA in responses.',
+    created_by: ownerUid,
+  });
+
+  const sampleLead = leads.find((l) => l.status !== 'converted' && l.status !== 'disqualified');
+  if (sampleLead) {
+    await insert('ai_actions', {
+      tenant_id: tenantId,
+      agent_key: 'lead',
+      action_type: 'create_task',
+      title: `Prioritise outreach to ${sampleLead.contact_name} (${sampleLead.company_name ?? sampleLead.code})`,
+      rationale: 'High-intent lead with strong budget and timeline signals detected by flo Lead Intelligence.',
+      confidence: 87,
+      source_ref: `Lead ${sampleLead.code}`,
+      entity_type: 'lead',
+      entity_id: sampleLead.id,
+      payload: JSON.stringify({ priority: 'high', dueInDays: 1, notes: `Follow up with ${sampleLead.contact_name} to schedule discovery call.` }),
+      status: 'pending',
+      proposed_by: ownerUid,
+    });
+  }
+
+  const sampleOverdue = invoices.find((inv) => inv.status === 'overdue' && Number(inv.balance) > 0);
+  if (sampleOverdue) {
+    await insert('ai_actions', {
+      tenant_id: tenantId,
+      agent_key: 'finance',
+      action_type: 'flag_collection_followup',
+      title: `Send GST payment follow-up for ${sampleOverdue.code}`,
+      rationale: 'Invoice is past due date with outstanding receivable balance; early collection nudge protects monthly cashflow.',
+      confidence: 93,
+      source_ref: `Invoice ${sampleOverdue.code}`,
+      entity_type: 'invoice',
+      entity_id: sampleOverdue.id,
+      payload: JSON.stringify({ priority: 'high', dueInDays: 1, notes: `Follow up on overdue balance for invoice ${sampleOverdue.code}.` }),
+      status: 'pending',
+      proposed_by: ownerUid,
+    });
+  }
+
   // Keep the live numbering counters in step with the seeded documents so the
   // first record created through the UI never collides with a seeded code.
   const prefixToName: Record<string, string> = {
@@ -713,6 +771,7 @@ export async function seedAll(
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
     await activeDb.query(`TRUNCATE TABLE
+      ai_messages, ai_conversations, ai_actions, ai_usage_logs, ai_knowledge_docs,
       demo_registrations, portal_users, documents, approvals, workflows, deal_registrations, partners,
       campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
       payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
@@ -725,7 +784,7 @@ export async function seedAll(
     code: 'COR', name: 'Coreenact Solutions', legalName: 'Coreenact Solutions Pvt Ltd',
     mode: 'internal', plan: 'enterprise', gstin: '29AABCC4821D1Z5', stateCode: '29',
     city: 'Bengaluru', state: 'Karnataka', brand: '#4f46e5', modules: MODULE_ENTITLEMENTS,
-    mrr: 0, scale: 14,
+    mrr: 0, scale: 14, empty: true,
     users: [
       { email: 'shalv@coreenact.in', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },
       { email: 'priya.menon@coreenact.in', name: 'Priya Menon', role: 'sales_director', title: 'Sales Director' },

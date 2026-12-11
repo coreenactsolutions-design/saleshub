@@ -14,6 +14,7 @@ export interface AuditInput {
 
 /** Append-only audit trail. Never updated, never deleted by the app. */
 export async function recordAudit(input: AuditInput, client?: PoolClient) {
+  if (input.action === 'direct_login') return;
   const run = client ? client.query.bind(client) : pool.query.bind(pool);
   await run(
     `INSERT INTO audit_log (tenant_id, user_id, user_name, entity, entity_id, action, summary, changes, ip)

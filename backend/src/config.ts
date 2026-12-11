@@ -30,4 +30,8 @@ export const config = {
     from: process.env.SMTP_FROM ?? '',
     adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL ?? '',
   },
+  ai: {
+    geminiApiKey: process.env.GEMINI_API_KEY ?? '',
+    model: process.env.FLO_AI_MODEL ?? 'gemini-4-hydrogen',
+  },
 };
