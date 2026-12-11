@@ -113,13 +113,15 @@ async function initPglite(): Promise<void> {
   console.log('[db] embedded PGlite ready with demo seed');
 }
 
-function shouldUseSsl(target: string): boolean {
-  const explicit = config.pg.ssl.toLowerCase();
+export function shouldUseSsl(target: string): boolean {
+  const explicit = (process.env.DB_SSL ?? config.pg.ssl).toLowerCase();
   if (explicit === 'false' || explicit === 'disable' || explicit === '0') return false;
   if (explicit === 'true' || explicit === 'require' || explicit === '1') return true;
   if (target.includes('sslmode=disable')) return false;
   return !/(localhost|127\.0\.0\.1|^\/)/i.test(target);
 }
+
+export const dbUsesSsl = shouldUseSsl(config.databaseUrl || config.pg.host);
 
 function parseValidDatabaseUrl(raw: string): string | null {
   const trimmed = raw.trim();

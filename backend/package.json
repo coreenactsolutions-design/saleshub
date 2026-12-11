@@ -12,6 +12,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:reset": "tsx src/db/migrate.ts --reset && tsx src/db/seed.ts",
+    "doctor": "tsx src/db/doctor.ts",
     "test": "vitest run"
   },
   "dependencies": {

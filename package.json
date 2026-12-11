@@ -25,6 +25,7 @@
     "db:migrate": "npm run db:migrate -w backend",
     "db:seed": "npm run db:seed -w backend",
     "db:reset": "npm run db:reset -w backend",
+    "db:doctor": "npm run doctor -w backend",
     "clean": "node -e \"['backend/dist','frontend/dist','frontend/tsconfig.tsbuildinfo'].forEach(p=>require('fs').rmSync(p,{recursive:true,force:true}))\""
   }
 }
