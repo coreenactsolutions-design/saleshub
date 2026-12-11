@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  ArrowRight, Check, FileSpreadsheet, Layers,
-  ShieldCheck, SlidersHorizontal,
-} from 'lucide-react';
+import { ArrowRight, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
 import { HeroLifecycleBlueprint } from '@/components/marketing/HeroLifecycleBlueprint';
+import {
+  ActCircuitRail,
+  CaseInflectionGraphic,
+  DeliveryOrbitalSchematic,
+  ExcelIngestionSchematic,
+  GstTaxPrismSchematic,
+  LaunchTimelineGraphic,
+  PipelineGeometrySchematic,
+  ProofGlyph,
+  RoiTrajectoryGraphic,
+  TeamCadenceBlueprintGraphic,
+} from '@/components/marketing/LandingBlueprintGraphics';
 import { inr, inrShort } from '@/lib/format';
 
 type FlowActKey = 'excel' | 'pipeline' | 'gst' | 'delivery';
@@ -118,11 +127,11 @@ export default function Landing() {
     };
   }, []);
 
-  const currentAct = FLOW_ACTS.find((a) => a.key === flowAct) ?? FLOW_ACTS[0];
+  const currentActIdx = Math.max(0, FLOW_ACTS.findIndex((a) => a.key === flowAct));
+  const currentAct = FLOW_ACTS[currentActIdx] ?? FLOW_ACTS[0];
   const currentPipelineRevenue = Math.round(monthlyLeads * 0.18 * avgDealValue);
   const projectedLiftRevenue = Math.round(monthlyLeads * 0.25 * avgDealValue);
   const annualGain = (projectedLiftRevenue - currentPipelineRevenue) * 12;
-  const baselineRatio = Math.max(0.45, Math.min(0.85, currentPipelineRevenue / Math.max(1, projectedLiftRevenue)));
 
   const handleDemoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +178,7 @@ export default function Landing() {
         metrics={liveMetrics}
       />
 
-      {/* Full-Width 4-Column Kinetic Proof Strip */}
+      {/* Full-Width 4-Column Geometric Proof Strip */}
       <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-2 pb-6">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 flo-enter-delay-2">
           <div className="card card-pad flex items-center justify-between gap-3">
@@ -177,10 +186,7 @@ export default function Landing() {
               <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
               <div className="text-[12px] muted mt-0.5">Per Excel upload batch</div>
             </div>
-            <svg width="40" height="40" viewBox="0 0 40 40" className="shrink-0 flo-spin-slow" aria-hidden="true">
-              <circle cx="20" cy="20" r="15" fill="none" stroke="var(--line-strong)" strokeWidth="3" />
-              <circle cx="20" cy="20" r="15" fill="none" stroke="#b9e458" strokeWidth="3.5" strokeDasharray="58 36" strokeLinecap="round" />
-            </svg>
+            <ProofGlyph kind="batch" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
@@ -188,15 +194,7 @@ export default function Landing() {
               <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>38% faster</div>
               <div className="text-[12px] muted mt-0.5">Lead-to-invoice cycle</div>
             </div>
-            <div className="flex items-end gap-1 h-9 shrink-0" aria-hidden="true">
-              {[55, 80, 100].map((h, i) => (
-                <span
-                  key={i}
-                  className="w-2 rounded-sm flo-wave-bar"
-                  style={{ height: `${h * 0.34}px`, background: i === 2 ? '#b9e458' : '#4e80e6', animationDelay: `${i * 220}ms` }}
-                />
-              ))}
-            </div>
+            <ProofGlyph kind="velocity" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
@@ -204,11 +202,7 @@ export default function Landing() {
               <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>100% GST</div>
               <div className="text-[12px] muted mt-0.5">CGST, SGST &amp; IGST splits</div>
             </div>
-            <div className="w-12 h-4 rounded-md overflow-hidden flex gap-0.5 shrink-0" aria-hidden="true">
-              <span className="h-full flex-[3]" style={{ background: '#212327' }} />
-              <span className="h-full flex-1" style={{ background: '#8ab4f8' }} />
-              <span className="h-full flex-1" style={{ background: '#b9e458' }} />
-            </div>
+            <ProofGlyph kind="gst" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
@@ -216,7 +210,7 @@ export default function Landing() {
               <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>{liveMetrics.slaAdherencePct}% SLA</div>
               <div className="text-[12px] muted mt-0.5">Zero sales-to-delivery loss</div>
             </div>
-            <ShieldCheck size={28} style={{ color: 'var(--success)' }} className="shrink-0" />
+            <ProofGlyph kind="sla" isDark={theme === 'dark'} />
           </div>
         </div>
       </section>
@@ -240,14 +234,7 @@ export default function Landing() {
 
         {/* Continuous Circuit Flow Track + Selectable 4 Acts */}
         <div className="card card-pad">
-          <div className="relative mb-5 px-2 hidden lg:block">
-            <div className="h-2 rounded-full overflow-hidden relative" style={{ background: 'var(--surface-3)' }}>
-              <div
-                className="flo-rail-travel absolute top-0 left-0 h-full w-1/4 rounded-full"
-                style={{ background: 'linear-gradient(90deg, #8ab4f8, #b9e458)' }}
-              />
-            </div>
-          </div>
+          <ActCircuitRail activeIndex={currentActIdx} isDark={theme === 'dark'} />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {FLOW_ACTS.map((act) => {
@@ -278,10 +265,10 @@ export default function Landing() {
             })}
           </div>
 
-          {/* Active Stage Animated Canvas */}
+          {/* Active Stage Animated Blueprint Canvas */}
           <div
             key={flowAct}
-            className="mt-5 rounded-2xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[1fr_1.08fr] gap-6 items-center flo-enter"
+            className="mt-5 rounded-2xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[0.94fr_1.14fr] gap-6 items-center flo-enter"
             style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
           >
             <div>
@@ -302,201 +289,50 @@ export default function Landing() {
               </div>
             </div>
 
-            {/* Dynamic Live Animated Graphic per Act */}
+            {/* Dynamic Architectural Geometric Graphic per Act */}
             {flowAct === 'excel' ? (
-              <div className="rounded-2xl p-4" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                <div className="flex items-center justify-between text-[12px] pb-3 mb-3" style={{ borderBottom: '1px solid var(--line)' }}>
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <FileSpreadsheet size={15} style={{ color: 'var(--success)' }} /> q2_inbound_prospects.xlsx
-                  </span>
-                  <span className="delta-pill">Auto-mapped</span>
-                </div>
-                <div className="space-y-2.5">
-                  {[
-                    { name: 'Vanguard Infra · Pune', score: 92, color: '#b9e458' },
-                    { name: 'Kaveri MedTech · Bengaluru', score: 85, color: '#8ab4f8' },
-                    { name: 'Indus ColdChain · Ahmedabad', score: 94, color: '#b9e458' },
-                  ].map((r, i) => (
-                    <div key={r.name} className="p-2.5 rounded-xl" style={{ background: 'var(--surface-3)' }}>
-                      <div className="flex justify-between text-[12px] font-medium mb-1.5">
-                        <span>{r.name}</span>
-                        <span className="mono font-bold">BANT {r.score}/100</span>
-                      </div>
-                      <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface)' }}>
-                        <div
-                          className="h-full rounded-full flo-bar-grow"
-                          style={{
-                            width: `${r.score}%`,
-                            background: r.color,
-                            transformOrigin: 'left center',
-                            animationDelay: `${i * 110}ms`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <ExcelIngestionSchematic isDark={theme === 'dark'} />
             ) : flowAct === 'pipeline' ? (
-              <div className="rounded-2xl p-4" style={{ background: 'var(--accent-sky-card)' }}>
-                <div className="flex items-center justify-between text-[12.5px] font-semibold mb-4">
-                  <span className="inline-flex items-center gap-1.5"><Layers size={15} /> Stage-by-Stage Conversion Momentum</span>
-                  <span className="mono">42 active deals</span>
-                </div>
-                <div className="grid grid-cols-4 gap-3 items-end h-36 px-2">
-                  {[
-                    { label: 'Contacted', pct: 88, bg: '#ffffff' },
-                    { label: 'Proposal', pct: 68, bg: '#dce8fd' },
-                    { label: 'Negotiate', pct: 54, bg: '#212327' },
-                    { label: 'Closed', pct: 42, bg: '#b9e458' },
-                  ].map((col, idx) => (
-                    <div key={col.label} className="flex flex-col items-center gap-1.5 h-full justify-end">
-                      <span className="mono text-[11px] font-semibold">{col.pct}%</span>
-                      <div className="w-full h-24 rounded-xl flex items-end p-1" style={{ background: 'rgba(255,255,255,0.45)' }}>
-                        <div
-                          className="w-full rounded-lg flo-bar-grow"
-                          style={{ height: `${col.pct}%`, background: col.bg, animationDelay: `${idx * 80}ms` }}
-                        />
-                      </div>
-                      <span className="text-[11px] font-medium">{col.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <PipelineGeometrySchematic activeDeals={liveMetrics.activeDeals} isDark={theme === 'dark'} />
             ) : flowAct === 'gst' ? (
-              <div className="rounded-2xl p-5" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
-                  <span className="text-[13px] font-semibold">Live Tax Split Preview</span>
-                  <div className="flex items-center gap-1 p-1 rounded-lg" style={{ background: 'var(--surface-3)' }}>
-                    <button
-                      type="button"
-                      onClick={() => setGstMode('intra')}
-                      className="px-2.5 py-1 rounded text-[11.5px] font-semibold"
-                      style={{ background: gstMode === 'intra' ? '#212327' : 'transparent', color: gstMode === 'intra' ? '#fff' : 'var(--ink-soft)' }}
-                    >
-                      CGST + SGST
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGstMode('inter')}
-                      className="px-2.5 py-1 rounded text-[11.5px] font-semibold"
-                      style={{ background: gstMode === 'inter' ? '#212327' : 'transparent', color: gstMode === 'inter' ? '#fff' : 'var(--ink-soft)' }}
-                    >
-                      IGST 18%
-                    </button>
-                  </div>
-                </div>
-                <div className="h-8 rounded-xl overflow-hidden flex gap-1 p-1 mb-4" style={{ background: 'var(--surface-3)' }}>
-                  <div className="h-full rounded-lg flex items-center px-3 text-[11px] font-semibold text-white" style={{ width: '84.7%', background: '#212327' }}>
-                    Taxable ₹4,20,000
-                  </div>
-                  {gstMode === 'intra' ? (
-                    <>
-                      <div className="h-full rounded-lg flex-1 grid place-items-center text-[10px] font-bold" style={{ background: '#8ab4f8' }}>9%</div>
-                      <div className="h-full rounded-lg flex-1 grid place-items-center text-[10px] font-bold" style={{ background: '#b9e458' }}>9%</div>
-                    </>
-                  ) : (
-                    <div className="h-full rounded-lg flex-1 grid place-items-center text-[10.5px] font-bold" style={{ background: '#f6cc46' }}>IGST 18%</div>
-                  )}
-                </div>
-                <div className="flex items-center justify-between text-[13px] pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-                  <span className="muted">INV-2026-0412 · HSN 998314</span>
-                  <span className="mono font-bold">₹4,95,600</span>
-                </div>
-              </div>
+              <GstTaxPrismSchematic gstMode={gstMode} onChangeMode={setGstMode} isDark={theme === 'dark'} />
             ) : (
-              <div className="rounded-2xl p-5" style={{ background: '#212327', color: '#f8fafc' }}>
-                <div className="flex items-center justify-between mb-4">
-                  <span className="inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: '#b9e458' }}>
-                    <ShieldCheck size={16} /> Milestone &amp; SLA Sync
-                  </span>
-                  <span className="mono text-[12px]" style={{ color: '#9ca3af' }}>98.4% on time</span>
-                </div>
-                <div className="space-y-2.5">
-                  {[
-                    { step: '01. Kick-off & Account Handoff', status: 'Done', pct: 100 },
-                    { step: '02. Master Rate Card & UAT', status: 'Active', pct: 82 },
-                    { step: '03. Portal SLA Go-Live', status: 'Queued', pct: 48 },
-                  ].map((m, i) => (
-                    <div key={m.step} className="p-2.5 rounded-xl" style={{ background: 'rgba(255,255,255,0.07)' }}>
-                      <div className="flex justify-between text-[12px] mb-1.5">
-                        <span>{m.step}</span>
-                        <span className="mono" style={{ color: '#b9e458' }}>{m.status}</span>
-                      </div>
-                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}>
-                        <div
-                          className="h-full rounded-full flo-bar-grow"
-                          style={{ width: `${m.pct}%`, background: '#b9e458', transformOrigin: 'left center', animationDelay: `${i * 120}ms` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <DeliveryOrbitalSchematic slaPct={liveMetrics.slaAdherencePct} />
             )}
           </div>
         </div>
       </section>
 
-      {/* Living Activity Heatmap + Proof + Interactive ROI Calculator */}
+      {/* Living Activity Blueprint Matrix + Proof + Interactive ROI Calculator */}
       <section id="impact" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.05fr] gap-6 items-stretch">
-          {/* Left: Live Breathing Activity Matrix + Customer Case Proof */}
-          <div className="space-y-4 flex flex-col justify-between">
-            <div className="card card-pad">
-              <div className="flex items-start justify-between gap-4 mb-4">
-                <div>
-                  <h3 className="text-[18px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                    Live Team Activity Cadence
-                  </h3>
-                  <p className="text-[12.5px] muted">Hover or tap any cell to inspect rep outreach volume</p>
-                </div>
-                <div className="text-right">
-                  <div className="text-[11.5px] muted">Selected Window</div>
-                  <div className="text-[15px] font-bold mono">
-                    {HEATMAP_ROWS[activeHeatCell.r][activeHeatCell.c] * 7} touchpoints
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                {HEATMAP_ROWS.map((row, rIdx) => (
-                  <div key={rIdx} className="grid grid-cols-10 gap-1.5">
-                    {row.map((val, cIdx) => {
-                      const sel = activeHeatCell.r === rIdx && activeHeatCell.c === cIdx;
-                      const bg =
-                        val === 5 ? '#4e80e6' :
-                        val === 4 ? '#b9e458' :
-                        val === 3 ? '#8ab4f8' :
-                        val === 2 ? '#dce8fd' : '#ecece8';
-                      return (
-                        <button
-                          key={cIdx}
-                          type="button"
-                          onMouseEnter={() => setActiveHeatCell({ r: rIdx, c: cIdx })}
-                          onClick={() => setActiveHeatCell({ r: rIdx, c: cIdx })}
-                          aria-label={`Activity window row ${rIdx + 1} col ${cIdx + 1}: ${val * 7} touchpoints`}
-                          className="h-6 rounded-md flo-heatmap-cell"
-                          style={{
-                            background: bg,
-                            animationDelay: `${(rIdx * 10 + cIdx) * 45}ms`,
-                            outline: sel ? '2px solid #212327' : 'none',
-                            outlineOffset: '1px',
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
+          {/* Left: Hex-Grid Team Activity Cadence + 90-Day Case Inflection Proof */}
+          <div className="flex flex-col gap-5">
+            <div className="card card-pad flex-1 flex flex-col justify-between">
+              <TeamCadenceBlueprintGraphic
+                rows={HEATMAP_ROWS}
+                activeCell={activeHeatCell}
+                onSelectCell={setActiveHeatCell}
+                isDark={theme === 'dark'}
+              />
             </div>
 
             <div className="card card-pad">
-              <div className="text-[12px] muted mb-1">Manufacturing · Pune · 65 Sales Reps</div>
-              <h3 className="text-[18px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                +142% Qualified Pipeline in 90 Days
-              </h3>
-              <p className="mt-2 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="text-[12px] muted mb-1">Manufacturing · Pune · 65 Sales Reps</div>
+                  <h3 className="text-[18px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                    +142% Qualified Pipeline in 90 Days
+                  </h3>
+                </div>
+                <span className="mono text-[12px] font-bold" style={{ color: 'var(--success)' }}>
+                  42 → 102 deals
+                </span>
+              </div>
+
+              <CaseInflectionGraphic isDark={theme === 'dark'} />
+
+              <p className="mt-3 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 “Before Flo360, regional managers consolidated Excel lead sheets every Friday. Now spreadsheets upload in seconds and quotations go out the same afternoon.”
               </p>
               <div className="mt-4 pt-3 flex items-center justify-between gap-3 flex-wrap text-[12px] font-medium" style={{ borderTop: '1px solid var(--line)' }}>
@@ -508,7 +344,7 @@ export default function Landing() {
             </div>
           </div>
 
-          {/* Right: Interactive ROI Calculator with Animated Comparison Bars */}
+          {/* Right: Interactive ROI Calculator with Live Geometric Trajectory Chart */}
           <div
             className="card card-pad flex flex-col justify-between"
             style={{ background: '#212327', color: '#f8fafc', borderColor: '#212327' }}
@@ -558,33 +394,10 @@ export default function Landing() {
                 </div>
               </div>
 
-              {/* Animated ScaleX Comparison Bars */}
-              <div className="mt-6 space-y-2.5 text-[12px]">
-                <div className="flex justify-between">
-                  <span style={{ color: '#9ca3af' }}>Current monthly revenue (18%)</span>
-                  <span className="mono">{inrShort(currentPipelineRevenue)}</span>
-                </div>
-                <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: '100%',
-                      background: '#8ab4f8',
-                      transform: `scaleX(${baselineRatio})`,
-                      transformOrigin: 'left center',
-                      transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
-                    }}
-                  />
-                </div>
-
-                <div className="flex justify-between pt-1">
-                  <span style={{ color: '#b9e458' }}>Projected with Flo360 (25%)</span>
-                  <span className="mono font-semibold" style={{ color: '#b9e458' }}>{inrShort(projectedLiftRevenue)}</span>
-                </div>
-                <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                  <div className="h-full rounded-full w-full" style={{ background: '#b9e458' }} />
-                </div>
-              </div>
+              <RoiTrajectoryGraphic
+                currentMonthly={currentPipelineRevenue}
+                projectedMonthly={projectedLiftRevenue}
+              />
             </div>
 
             <div className="mt-8 pt-6 grid grid-cols-2 gap-4" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
@@ -622,11 +435,7 @@ export default function Landing() {
             <p className="mt-3 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
               Submit your company details below. Your request goes straight to our Super Admin for approval and workspace role setup.
             </p>
-            <div className="mt-5 space-y-2 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
-              <div className="flex items-center gap-2"><Check size={15} style={{ color: 'var(--success)' }} /> Day 1: Excel lead &amp; customer master migration</div>
-              <div className="flex items-center gap-2"><Check size={15} style={{ color: 'var(--success)' }} /> Day 3: GST tax rules, discounts &amp; approval matrix</div>
-              <div className="flex items-center gap-2"><Check size={15} style={{ color: 'var(--success)' }} /> Day 7: Live team launch with role-based workspaces</div>
-            </div>
+            <LaunchTimelineGraphic isDark={theme === 'dark'} />
           </div>
 
           {submitted ? (
