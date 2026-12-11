@@ -32,16 +32,30 @@ CREATE TABLE IF NOT EXISTS tenants (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  email             text NOT NULL UNIQUE,
-  full_name         text NOT NULL,
-  password_hash     text NOT NULL,
-  phone             text,
-  avatar_initials   text,
-  is_platform_admin boolean NOT NULL DEFAULT false,
-  status            text NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
-  last_login_at     timestamptz,
-  created_at        timestamptz NOT NULL DEFAULT now()
+  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email                  text NOT NULL UNIQUE,
+  full_name              text NOT NULL,
+  password_hash          text NOT NULL,
+  phone                  text,
+  mobile                 text,
+  address                text,
+  date_of_birth          date,
+  bio                    text,
+  avatar_initials        text,
+  avatar_url             text,
+  mfa_enabled            boolean NOT NULL DEFAULT false,
+  mfa_method             text NOT NULL DEFAULT 'totp',
+  mfa_secret             text,
+  mfa_backup_codes_hash  jsonb NOT NULL DEFAULT '[]'::jsonb,
+  recovery_email         text,
+  recovery_phone         text,
+  password_changed_at    timestamptz,
+  token_version          int NOT NULL DEFAULT 1,
+  preferences            jsonb NOT NULL DEFAULT '{}'::jsonb,
+  is_platform_admin      boolean NOT NULL DEFAULT false,
+  status                 text NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  last_login_at          timestamptz,
+  created_at             timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS roles (
@@ -57,16 +71,81 @@ CREATE TABLE IF NOT EXISTS roles (
 );
 
 CREATE TABLE IF NOT EXISTS tenant_users (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role_id     uuid NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-  title       text,
-  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','invited','disabled')),
-  created_at  timestamptz NOT NULL DEFAULT now(),
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id              uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_id              uuid NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  title                text,
+  employee_code        text,
+  department           text,
+  reporting_manager_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  joining_date         date,
+  employment_status    text NOT NULL DEFAULT 'active' CHECK (employment_status IN ('active','probation','on_leave','notice','inactive')),
+  status               text NOT NULL DEFAULT 'active' CHECK (status IN ('active','invited','disabled')),
+  created_at           timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant ON tenant_users(tenant_id);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id    uuid REFERENCES tenants(id) ON DELETE SET NULL,
+  device_name  text NOT NULL DEFAULT 'Web Browser',
+  browser      text,
+  os           text,
+  user_agent   text,
+  ip_address   text,
+  is_revoked   boolean NOT NULL DEFAULT false,
+  revoked_at   timestamptz,
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  expires_at   timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, is_revoked, last_seen_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_api_tokens (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id    uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name         text NOT NULL,
+  token_prefix text NOT NULL,
+  token_hash   text NOT NULL,
+  scopes       text[] NOT NULL DEFAULT '{}',
+  last_used_at timestamptz,
+  expires_at   timestamptz,
+  revoked_at   timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_user_api_tokens_user ON user_api_tokens(tenant_id, user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_connected_apps (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider       text NOT NULL,
+  account_hint   text,
+  status         text NOT NULL DEFAULT 'disconnected' CHECK (status IN ('connected','disconnected','error')),
+  scopes         text[] NOT NULL DEFAULT '{}',
+  config         jsonb NOT NULL DEFAULT '{}'::jsonb,
+  last_synced_at timestamptz,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, user_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS user_support_requests (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  subject     text NOT NULL,
+  category    text NOT NULL DEFAULT 'account',
+  priority    text NOT NULL DEFAULT 'normal',
+  description text NOT NULL,
+  status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_review','resolved','closed')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_user_support_requests_user ON user_support_requests(tenant_id, user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS subscriptions (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -133,22 +133,69 @@ async function seedTenant(opts: {
   // users
   const userMap: Record<string, string> = {};
   const passwordHash = sharedPasswordHash ?? (await bcrypt.hash('Flo360@123', 10));
+  const deptByRole: Record<string, string> = {
+    platform_admin: 'Executive Leadership',
+    tenant_admin: 'Executive Leadership',
+    sales_director: 'Enterprise Sales',
+    sales_manager: 'Regional Sales',
+    sales_rep: 'Field Sales',
+    finance_manager: 'Finance & Compliance',
+    project_manager: 'Delivery & Implementation',
+    support_agent: 'Customer Support',
+    marketing_manager: 'Growth Marketing',
+    partner_manager: 'Alliances & Channels',
+    analyst: 'Business Operations',
+  };
+  let empIdx = 101;
+  let topLeaderId: string | null = null;
+  let salesDirectorId: string | null = null;
+  let salesManagerId: string | null = null;
   for (const u of opts.users) {
     let user = await activeDb.query('SELECT id FROM users WHERE lower(email) = lower($1)', [u.email]);
+    const genPhone = `+91 9${int(100000000, 899999999)}`;
     if (!user.rows[0]) {
       user = await activeDb.query(
-        `INSERT INTO users (email, full_name, password_hash, phone, avatar_initials)
-         VALUES (lower($1), $2, $3, $4, $5) RETURNING id`,
-        [u.email, u.name, passwordHash, `+91 9${int(100000000, 899999999)}`,
-         u.name.split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase()],
+        `INSERT INTO users (email, full_name, password_hash, phone, mobile, avatar_initials, address, password_changed_at)
+         VALUES (lower($1), $2, $3, $4, $4, $5, $6, now() - interval '14 days') RETURNING id`,
+        [
+          u.email,
+          u.name,
+          passwordHash,
+          genPhone,
+          u.name.split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase(),
+          `${opts.city}, ${opts.state}, India`,
+        ],
       );
     }
+    const uid = user.rows[0].id as string;
+    let managerId: string | null = null;
+    if (u.role === 'platform_admin' || u.role === 'tenant_admin') {
+      topLeaderId = uid;
+    } else if (u.role === 'sales_director') {
+      salesDirectorId = uid;
+      managerId = topLeaderId;
+    } else if (u.role === 'sales_manager') {
+      salesManagerId = uid;
+      managerId = salesDirectorId ?? topLeaderId;
+    } else if (u.role === 'sales_rep') {
+      managerId = salesManagerId ?? salesDirectorId ?? topLeaderId;
+    } else {
+      managerId = topLeaderId;
+    }
     await insert('tenant_users', {
-      tenant_id: tenantId, user_id: user.rows[0].id, role_id: roleIds[u.role],
-      title: u.title, status: 'active',
+      tenant_id: tenantId,
+      user_id: uid,
+      role_id: roleIds[u.role],
+      title: u.title,
+      employee_code: `${opts.code}-EMP-${empIdx++}`,
+      department: deptByRole[u.role] ?? 'Operations',
+      reporting_manager_id: managerId !== uid ? managerId : null,
+      joining_date: daysAgo(int(120, 900)),
+      employment_status: 'active',
+      status: 'active',
     });
-    userMap[u.email] = user.rows[0].id;
-    userMap[u.role] = user.rows[0].id;
+    userMap[u.email] = uid;
+    userMap[u.role] = uid;
   }
   await insert('subscriptions', {
     tenant_id: tenantId, plan: opts.plan, modules: opts.modules, seats: 25,
@@ -1076,6 +1123,7 @@ export async function seedAll(
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
     await activeDb.query(`TRUNCATE TABLE
+      user_support_requests, user_connected_apps, user_api_tokens, user_sessions,
       productivity_automation_runs, productivity_settings,
       lead_allocation_logs, lead_ownership_history, lead_transfer_requests, lead_assignments,
       lead_allocation_batch_items, lead_allocation_batches, lead_allocation_weights, lead_allocation_rules,

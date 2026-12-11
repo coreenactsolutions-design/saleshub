@@ -5,12 +5,12 @@ import {
   Activity, ArrowLeftRight, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
   Building2, Calendar, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
   ClipboardList, CreditCard, FileStack, FileText, FolderKanban, Globe, Handshake,
-  Headphones, History, Kanban, KeyRound, Layers, LayoutGrid, LayoutList, ListChecks,
-  LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, PhoneCall, Plus,
-  RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles, StickyNote,
-  Sun, Target, TrendingUp, UserCheck, UserPlus, Users, Video, Workflow, X,
+  Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
+  Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
+  PhoneCall, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
+  Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, tokenStore } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
@@ -498,11 +498,12 @@ function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => 
 
   const submit = useMutation({
     mutationFn: () =>
-      api('/auth/change-password', {
+      api<{ data: { ok: boolean; token?: string } }>('/auth/change-password', {
         method: 'POST',
         body: { currentPassword, newPassword },
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.data?.token) tokenStore.set(res.data.token);
       push('Password updated');
       setCurrentPassword('');
       setNewPassword('');
@@ -551,9 +552,11 @@ function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => 
 export function AppShell() {
   const { me, theme, toggleTheme, logout, switchTenant } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const syncedCollapseRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
+  const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
   const [tenantMenu, setTenantMenu] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -568,6 +571,15 @@ export function AppShell() {
   const team = teamRes?.data ?? [];
 
   useEffect(() => {
+    if (!syncedCollapseRef.current && me?.user) {
+      syncedCollapseRef.current = true;
+      if (me.user.preferences?.appearance?.sidebar_collapsed_default) {
+        setCollapsed(true);
+      }
+    }
+  }, [me?.user]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -578,7 +590,12 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  useEffect(() => { setNotifOpen(false); setUserMenu(false); setTenantMenu(false); }, [location.pathname]);
+  useEffect(() => {
+    setNotifOpen(false);
+    setUserMenu(false);
+    setSidebarProfileOpen(false);
+    setTenantMenu(false);
+  }, [location.pathname]);
 
   const hasEntitlement = (moduleKey?: string) => {
     if (!moduleKey) return true;
@@ -640,10 +657,11 @@ export function AppShell() {
   };
 
   const currentFull = `${location.pathname}${location.search}`;
-  const pageName =
-    NAV.flatMap((g) => flattenGroupItems(g)).find(
-      (i) => i.to === currentFull || i.to === location.pathname,
-    )?.label ?? 'Flo360';
+  const pageName = location.pathname.startsWith('/profile')
+    ? 'User Profile'
+    : NAV.flatMap((g) => flattenGroupItems(g)).find(
+        (i) => i.to === currentFull || i.to === location.pathname,
+      )?.label ?? 'Flo360';
 
   return (
     <div className="shell" data-collapsed={collapsed}>
@@ -807,22 +825,108 @@ export function AppShell() {
           ) : null}
         </nav>
 
-        <div className="sidebar-footer space-y-2">
-          <div className="sidebar-callout">
-            <div className="text-[14px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)' }}>
-              Priority deal
+        <div className="sidebar-footer space-y-2.5 relative">
+          {!collapsed ? (
+            <div className="sidebar-callout">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)' }}>
+                  Priority deal
+                </div>
+                <button
+                  type="button"
+                  className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-opacity hover:opacity-90"
+                  style={{ background: '#ffffff', color: '#181a1e' }}
+                  onClick={() => setAssignOpen(true)}
+                >
+                  Assign
+                </button>
+              </div>
+              <p className="text-[11.5px] mt-1 leading-snug" style={{ color: '#b4b8c2' }}>
+                Assign a manager to active pipeline deals.
+              </p>
             </div>
-            <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: '#b4b8c2' }}>
-              Active pipeline deals are ready for review. Assign a manager and continue.
-            </p>
-            <button
-              className="mt-3 w-full h-9 rounded-xl text-[12.5px] font-semibold transition-opacity hover:opacity-90"
-              style={{ background: '#ffffff', color: '#181a1e' }}
-              onClick={() => setAssignOpen(true)}
-            >
-              Assign
-            </button>
-          </div>
+          ) : null}
+
+          {sidebarProfileOpen && !collapsed ? (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setSidebarProfileOpen(false)} />
+              <div
+                className="card absolute left-3 right-3 z-50 p-1.5"
+                style={{ bottom: 'calc(100% + 4px)', boxShadow: 'var(--shadow-lg)', maxHeight: '72vh', overflowY: 'auto' }}
+              >
+                <div className="px-2.5 py-2 mb-1" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div className="flex items-center gap-2.5">
+                    <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={32} />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold truncate">{me?.user?.name}</div>
+                      <div className="text-[11px] muted truncate">{me?.user?.role_name} · {me?.tenant?.name}</div>
+                    </div>
+                  </div>
+                </div>
+                {[
+                  { label: 'My Profile', to: '/profile', icon: <User size={14} /> },
+                  { label: 'Personal Information', to: '/profile/personal', icon: <Mail size={14} /> },
+                  { label: 'Work Information', to: '/profile/work', icon: <Briefcase size={14} /> },
+                  { label: 'Security & Password', to: '/profile/security', icon: <Shield size={14} /> },
+                  { label: 'Devices & Sessions', to: '/profile/sessions', icon: <Laptop size={14} /> },
+                  { label: 'Notification Preferences', to: '/profile/notifications', icon: <Bell size={14} /> },
+                  { label: 'Appearance & Preferences', to: '/profile/appearance', icon: <Palette size={14} /> },
+                  { label: 'Language & Time Zone', to: '/profile/locale', icon: <Globe size={14} /> },
+                  { label: 'Workspace & Organization', to: '/profile/workspace', icon: <Building2 size={14} /> },
+                  { label: 'Connected Applications', to: '/profile/integrations', icon: <Link2 size={14} /> },
+                  { label: 'Login & Activity History', to: '/profile/activity', icon: <Activity size={14} /> },
+                  { label: 'Help & Support', to: '/profile/support', icon: <HelpCircle size={14} /> },
+                ].map((link) => (
+                  <button
+                    key={link.to}
+                    type="button"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] flex items-center gap-2 hover:bg-black/5"
+                    onClick={() => {
+                      setSidebarProfileOpen(false);
+                      navigate(link.to);
+                    }}
+                  >
+                    <span style={{ color: 'var(--ink-muted)' }}>{link.icon}</span>
+                    <span className="truncate">{link.label}</span>
+                  </button>
+                ))}
+                <div className="mt-1 pt-1" style={{ borderTop: '1px solid var(--line)' }}>
+                  <button
+                    type="button"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] flex items-center gap-2 hover:bg-black/5"
+                    style={{ color: 'var(--danger)' }}
+                    onClick={logout}
+                  >
+                    <LogOut size={14} /> Sign Out
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          <button
+            type="button"
+            className={`sidebar-profile-trigger ${location.pathname.startsWith('/profile') ? 'active' : ''}`}
+            onClick={() => {
+              if (collapsed) {
+                navigate('/profile');
+              } else {
+                setSidebarProfileOpen((v) => !v);
+              }
+            }}
+            title="User Profile · Account & preferences"
+          >
+            <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={34} />
+            {!collapsed ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-semibold truncate">{me?.user?.name ?? 'User Profile'}</div>
+                  <div className="text-[11px] muted truncate">Account &amp; preferences</div>
+                </div>
+                <ChevronsUpDown size={14} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+              </>
+            ) : null}
+          </button>
         </div>
       </aside>
 
@@ -878,7 +982,7 @@ export function AppShell() {
 
               <div className="relative">
                 <button className="flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-xl hover:bg-black/5" onClick={() => setUserMenu((s) => !s)}>
-                  <Avatar name={me?.user?.name} size={28} />
+                  <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={28} />
                   <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} />
                 </button>
                 {userMenu ? (
@@ -896,6 +1000,18 @@ export function AppShell() {
                       <div className="px-3 py-2 text-[11.5px] muted">
                         Workspace · {me?.tenant?.name}
                       </div>
+                      <button
+                        className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
+                        onClick={() => { setUserMenu(false); navigate('/profile'); }}
+                      >
+                        <User size={14} /> My Profile &amp; Account
+                      </button>
+                      <button
+                        className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
+                        onClick={() => { setUserMenu(false); navigate('/profile/security'); }}
+                      >
+                        <Shield size={14} /> Security &amp; Sessions
+                      </button>
                       <button
                         className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
                         onClick={() => { setUserMenu(false); setPasswordOpen(true); }}

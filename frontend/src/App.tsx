@@ -60,6 +60,7 @@ import AdminRoles from '@/pages/admin/AdminRoles';
 import AdminTenants from '@/pages/admin/AdminTenants';
 import AdminAudit from '@/pages/admin/AdminAudit';
 import AdminSettings from '@/pages/admin/AdminSettings';
+import UserProfile from '@/pages/profile/UserProfile';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
@@ -184,6 +185,9 @@ export default function App() {
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />
         <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />
         <Route path="/admin/settings" element={<Guarded permission="tenants:write"><AdminSettings /></Guarded>} />
+
+        <Route path="/profile" element={<UserProfile />} />
+        <Route path="/profile/:section" element={<UserProfile />} />
 
         <Route path="*" element={<div className="card empty"><div className="serif text-[22px]">Page not found</div></div>} />
       </Route>

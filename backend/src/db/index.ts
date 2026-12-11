@@ -798,6 +798,88 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         model text,
         created_at timestamptz NOT NULL DEFAULT now()
       );
+
+      -- Flo360 Global User Profile, Sessions, Security, Work Info & Integrations
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS address text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth date;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_method text NOT NULL DEFAULT 'totp';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_backup_codes_hash jsonb NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_email text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_phone text;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 1;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+      ALTER TABLE tenant_users ADD COLUMN IF NOT EXISTS employee_code text;
+      ALTER TABLE tenant_users ADD COLUMN IF NOT EXISTS department text;
+      ALTER TABLE tenant_users ADD COLUMN IF NOT EXISTS reporting_manager_id uuid REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE tenant_users ADD COLUMN IF NOT EXISTS joining_date date;
+      ALTER TABLE tenant_users ADD COLUMN IF NOT EXISTS employment_status text NOT NULL DEFAULT 'active';
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tenant_id uuid REFERENCES tenants(id) ON DELETE SET NULL,
+        device_name text NOT NULL DEFAULT 'Web Browser',
+        browser text,
+        os text,
+        user_agent text,
+        ip_address text,
+        is_revoked boolean NOT NULL DEFAULT false,
+        revoked_at timestamptz,
+        last_seen_at timestamptz NOT NULL DEFAULT now(),
+        expires_at timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, is_revoked, last_seen_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_api_tokens (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        token_prefix text NOT NULL,
+        token_hash text NOT NULL,
+        scopes text[] NOT NULL DEFAULT '{}',
+        last_used_at timestamptz,
+        expires_at timestamptz,
+        revoked_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_api_tokens_user ON user_api_tokens(tenant_id, user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_connected_apps (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider text NOT NULL,
+        account_hint text,
+        status text NOT NULL DEFAULT 'disconnected',
+        scopes text[] NOT NULL DEFAULT '{}',
+        config jsonb NOT NULL DEFAULT '{}'::jsonb,
+        last_synced_at timestamptz,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, user_id, provider)
+      );
+
+      CREATE TABLE IF NOT EXISTS user_support_requests (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        subject text NOT NULL,
+        category text NOT NULL DEFAULT 'account',
+        priority text NOT NULL DEFAULT 'normal',
+        description text NOT NULL,
+        status text NOT NULL DEFAULT 'open',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_support_requests_user ON user_support_requests(tenant_id, user_id, created_at DESC);
     `);
 }
 

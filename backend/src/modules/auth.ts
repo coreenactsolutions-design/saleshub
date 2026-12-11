@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Request, Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { one, query, withTransaction } from '../db';
@@ -10,6 +10,44 @@ import { sendAdminApprovalRequestEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
+
+function parseUserAgent(uaRaw?: string | string[]) {
+  const ua = Array.isArray(uaRaw) ? uaRaw[0] ?? '' : uaRaw ?? '';
+  let browser = 'Browser';
+  if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Google Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Mozilla Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Apple Safari';
+  else if (/curl\//i.test(ua)) browser = 'CLI / API Client';
+
+  let os = 'Desktop';
+  if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  const deviceName = `${browser} on ${os}`;
+  return { deviceName, browser, os, userAgent: ua.slice(0, 300) };
+}
+
+function clientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd?.split(',')[0];
+  return (raw ?? req.ip ?? '127.0.0.1').trim().slice(0, 64);
+}
+
+async function createUserSession(userId: string, tenantId: string, req: Request): Promise<string> {
+  const ua = parseUserAgent(req.headers['user-agent']);
+  const ip = clientIp(req);
+  const sess = await one<{ id: string }>(
+    `INSERT INTO user_sessions (user_id, tenant_id, device_name, browser, os, user_agent, ip_address)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     RETURNING id`,
+    [userId, tenantId, ua.deviceName, ua.browser, ua.os, ua.userAgent, ip],
+  );
+  return sess!.id;
+}
 
 async function memberships(userId: string) {
   return query<{
@@ -51,8 +89,10 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password, tenantId } = req.body ?? {};
     if (!email || !password) throw badRequest('Email and password are required');
-    const user = await one<{ id: string; password_hash: string; status: string; full_name: string; is_platform_admin: boolean }>(
-      'SELECT id, password_hash, status, full_name, is_platform_admin FROM users WHERE lower(email) = lower($1)',
+    const user = await one<{
+      id: string; password_hash: string; status: string; full_name: string; is_platform_admin: boolean; token_version: number;
+    }>(
+      'SELECT id, password_hash, status, full_name, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
       [email],
     );
     let passwordOk = user ? await bcrypt.compare(String(password), user.password_hash) : false;
@@ -87,7 +127,18 @@ router.post(
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const token = signToken({ sub: user.id, tenantId: chosen.id });
+    const sid = await createUserSession(user.id, chosen.id, req);
+    await recordAudit({
+      tenantId: chosen.id,
+      userId: user.id,
+      userName: user.full_name,
+      entity: 'auth',
+      entityId: sid,
+      action: 'login',
+      summary: `Signed in to ${chosen.name} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      ip: clientIp(req),
+    });
+    const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
     res.json({
       data: {
         token,
@@ -261,8 +312,10 @@ router.post(
   asyncHandler(async (req, res) => {
     if (!config.demoMode) throw unauthorized('Demo sign-in is disabled');
     const { email } = req.body ?? {};
-    const user = await one<{ id: string; full_name: string; email: string; is_platform_admin: boolean }>(
-      'SELECT id, full_name, email, is_platform_admin FROM users WHERE lower(email) = lower($1)',
+    const user = await one<{
+      id: string; full_name: string; email: string; is_platform_admin: boolean; token_version: number;
+    }>(
+      'SELECT id, full_name, email, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
       [email],
     );
     if (!user) throw unauthorized('Unknown demo account');
@@ -270,9 +323,20 @@ router.post(
     if (!tenants.length) throw unauthorized('No workspace for this demo account');
     const chosen = tenants[0];
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+    const sid = await createUserSession(user.id, chosen.id, req);
+    await recordAudit({
+      tenantId: chosen.id,
+      userId: user.id,
+      userName: user.full_name,
+      entity: 'auth',
+      entityId: sid,
+      action: 'demo_login',
+      summary: `Signed in via demo workspace (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      ip: clientIp(req),
+    });
     res.json({
       data: {
-        token: signToken({ sub: user.id, tenantId: chosen.id }),
+        token: signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version }),
         user: { id: user.id, name: user.full_name, email: user.email },
         tenant: chosen,
         tenants,
@@ -286,29 +350,45 @@ router.get(
   authenticate,
   asyncHandler(async (req, res) => {
     const ctx = req.ctx;
-    const tenant = await one(
-      `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, city, state,
-              logo_initials, brand_color, settings, status, currency, trial_ends_on
-         FROM tenants WHERE id = $1`,
-      [ctx.tenantId],
-    );
-    const subscription = await one(
-      'SELECT plan, modules, seats, seats_used, status, renews_on, mrr FROM subscriptions WHERE tenant_id = $1',
-      [ctx.tenantId],
-    );
-    const unread = await one<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM notifications
-        WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
-      [ctx.tenantId, ctx.userId],
-    );
-    const tenants = await accessibleTenants(ctx.userId, ctx.isPlatformAdmin);
-    const pendingReg = ctx.isPlatformAdmin
-      ? await one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
-      : null;
-    const pendingAi = await one<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
-      [ctx.tenantId],
-    );
+    const [tenant, subscription, unread, tenants, pendingReg, pendingAi, profileRow, workRow] = await Promise.all([
+      one(
+        `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, city, state,
+                logo_initials, brand_color, settings, status, currency, trial_ends_on
+           FROM tenants WHERE id = $1`,
+        [ctx.tenantId],
+      ),
+      one(
+        'SELECT plan, modules, seats, seats_used, status, renews_on, mrr FROM subscriptions WHERE tenant_id = $1',
+        [ctx.tenantId],
+      ),
+      one<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM notifications
+          WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
+        [ctx.tenantId, ctx.userId],
+      ),
+      accessibleTenants(ctx.userId, ctx.isPlatformAdmin),
+      ctx.isPlatformAdmin
+        ? one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
+        : Promise.resolve(null),
+      one<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
+        [ctx.tenantId],
+      ),
+      one<{
+        avatar_url: string | null; avatar_initials: string | null; phone: string | null; mobile: string | null;
+        mfa_enabled: boolean; preferences: Record<string, unknown> | null;
+      }>(
+        `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, preferences
+           FROM users WHERE id = $1`,
+        [ctx.userId],
+      ),
+      one<{ title: string | null; department: string | null; employee_code: string | null }>(
+        `SELECT title, department, employee_code
+           FROM tenant_users WHERE tenant_id = $1 AND user_id = $2`,
+        [ctx.tenantId, ctx.userId],
+      ),
+    ]);
+
     res.json({
       data: {
         user: {
@@ -318,6 +398,15 @@ router.get(
           is_platform_admin: ctx.isPlatformAdmin,
           role_code: ctx.roleCode,
           role_name: ctx.roleName,
+          avatar_url: profileRow?.avatar_url ?? null,
+          avatar_initials: profileRow?.avatar_initials ?? null,
+          phone: profileRow?.phone ?? null,
+          mobile: profileRow?.mobile ?? null,
+          title: workRow?.title ?? ctx.roleName,
+          department: workRow?.department ?? null,
+          employee_code: workRow?.employee_code ?? null,
+          mfa_enabled: Boolean(profileRow?.mfa_enabled),
+          preferences: profileRow?.preferences ?? {},
         },
         tenant,
         subscription,
@@ -341,7 +430,58 @@ router.post(
     if (!tenantId) throw badRequest('tenantId is required');
     const ctx = await loadContext(req.ctx.userId, tenantId);
     if (!ctx) throw unauthorized('You do not have access to that workspace.');
-    res.json({ data: { token: signToken({ sub: ctx.userId, tenantId: ctx.tenantId }), tenant: { id: ctx.tenantId, name: ctx.tenantName, code: ctx.tenantCode } } });
+    const userVer = await one<{ token_version: number }>(
+      'SELECT COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
+      [ctx.userId],
+    );
+    let sid = req.ctx.sessionId;
+    if (sid) {
+      await query('UPDATE user_sessions SET tenant_id = $1, last_seen_at = now() WHERE id = $2 AND user_id = $3', [
+        ctx.tenantId, sid, ctx.userId,
+      ]);
+    } else {
+      sid = await createUserSession(ctx.userId, ctx.tenantId, req);
+    }
+    await recordAudit({
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      userName: ctx.userName,
+      entity: 'auth',
+      entityId: ctx.tenantId,
+      action: 'switch_workspace',
+      summary: `Switched workspace to ${ctx.tenantName}`,
+      ip: clientIp(req),
+    });
+    res.json({
+      data: {
+        token: signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid, tv: userVer?.token_version ?? 1 }),
+        tenant: { id: ctx.tenantId, name: ctx.tenantName, code: ctx.tenantCode },
+      },
+    });
+  }),
+);
+
+router.post(
+  '/logout',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    if (req.ctx.sessionId) {
+      await query(
+        'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+        [req.ctx.sessionId, req.ctx.userId],
+      );
+    }
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'auth',
+      entityId: req.ctx.sessionId ?? req.ctx.userId,
+      action: 'logout',
+      summary: 'Signed out of active session',
+      ip: clientIp(req),
+    });
+    res.json({ data: { ok: true } });
   }),
 );
 
@@ -349,18 +489,63 @@ router.post(
   '/change-password',
   authenticate,
   asyncHandler(async (req, res) => {
-    const { currentPassword, newPassword } = req.body ?? {};
+    const { currentPassword, newPassword, revokeOtherSessions } = req.body ?? {};
     if (!currentPassword || !newPassword) throw badRequest('Current and new password are required');
     if (String(newPassword).length < 8) throw badRequest('New password must be at least 8 characters');
-    const user = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [
-      req.ctx.userId,
-    ]);
+    const user = await one<{ password_hash: string; token_version: number }>(
+      'SELECT password_hash, COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
+      [req.ctx.userId],
+    );
     if (!user || !(await bcrypt.compare(String(currentPassword), user.password_hash))) {
-      throw unauthorized('Current password is incorrect');
+      throw badRequest('Current password is incorrect');
     }
     const hash = await bcrypt.hash(String(newPassword), 10);
-    await query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.ctx.userId]);
-    res.json({ data: { ok: true } });
+    const updated = await one<{ token_version: number }>(
+      `UPDATE users
+          SET password_hash = $1,
+              password_changed_at = now(),
+              token_version = COALESCE(token_version, 1) + 1
+        WHERE id = $2
+        RETURNING token_version`,
+      [hash, req.ctx.userId],
+    );
+    let sid = req.ctx.sessionId;
+    if (revokeOtherSessions !== false) {
+      if (sid) {
+        await query(
+          'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND id <> $2 AND is_revoked = false',
+          [req.ctx.userId, sid],
+        );
+      } else {
+        await query(
+          'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND is_revoked = false',
+          [req.ctx.userId],
+        );
+        sid = await createUserSession(req.ctx.userId, req.ctx.tenantId, req);
+      }
+    } else if (!sid) {
+      sid = await createUserSession(req.ctx.userId, req.ctx.tenantId, req);
+    }
+
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'profile_security',
+      entityId: req.ctx.userId,
+      action: 'password_changed',
+      summary: 'Updated account password and rotated session version',
+      ip: clientIp(req),
+    });
+
+    const freshToken = signToken({
+      sub: req.ctx.userId,
+      tenantId: req.ctx.tenantId,
+      sid,
+      tv: updated?.token_version ?? (user.token_version + 1),
+    });
+
+    res.json({ data: { ok: true, token: freshToken } });
   }),
 );
 

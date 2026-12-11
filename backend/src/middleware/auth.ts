@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
-import { one } from '../db';
+import { one, query } from '../db';
 import { can } from '../core/permissions';
 import { forbidden, unauthorized } from '../core/http';
 
@@ -19,6 +19,7 @@ export interface AuthContext {
   permissions: string[];
   isPlatformAdmin: boolean;
   entitlements: string[];
+  sessionId?: string;
 }
 
 declare global {
@@ -33,6 +34,8 @@ declare global {
 export interface TokenPayload {
   sub: string;
   tenantId: string;
+  sid?: string;
+  tv?: number;
 }
 
 export function signToken(payload: TokenPayload) {
@@ -119,6 +122,34 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     } catch {
       throw unauthorized('Your session has expired. Please sign in again.');
     }
+
+    if (decoded.tv !== undefined) {
+      const userVer = await one<{ token_version: number }>(
+        'SELECT token_version FROM users WHERE id = $1 AND status = \'active\'',
+        [decoded.sub],
+      );
+      if (!userVer || Number(userVer.token_version ?? 1) !== Number(decoded.tv)) {
+        throw unauthorized('Your session is no longer valid. Please sign in again.');
+      }
+    }
+
+    if (decoded.sid) {
+      const sess = await one<{ id: string; is_revoked: boolean; expired: boolean }>(
+        `SELECT id, is_revoked, (expires_at <= now()) AS expired
+           FROM user_sessions
+          WHERE id = $1 AND user_id = $2`,
+        [decoded.sid, decoded.sub],
+      );
+      if (!sess || sess.is_revoked || sess.expired) {
+        throw unauthorized('Your session has been signed out or expired. Please sign in again.');
+      }
+      await query(
+        `UPDATE user_sessions SET last_seen_at = now()
+          WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'`,
+        [decoded.sid],
+      ).catch(() => undefined);
+    }
+
     let tenantId = decoded.tenantId;
     // Platform administrators may inspect another tenant by passing the header.
     const override = req.headers['x-tenant-id'];
@@ -131,6 +162,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     }
     const ctx = await loadContext(decoded.sub, tenantId);
     if (!ctx) throw unauthorized('Your access to this workspace has been removed.');
+    ctx.sessionId = decoded.sid;
     req.ctx = ctx;
     next();
   } catch (err) {

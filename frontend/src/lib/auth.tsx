@@ -3,6 +3,44 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, themeStore, tokenStore } from './api';
 
+export interface UserPreferencesState {
+  notifications?: {
+    channels?: { in_app?: boolean; email?: boolean; whatsapp?: boolean };
+    digest_frequency?: 'instant' | 'daily' | 'weekly';
+    events?: Record<string, string[]>;
+  };
+  appearance?: {
+    theme?: 'light' | 'dark';
+    sidebar_collapsed_default?: boolean;
+    dashboard_layout?: 'comfortable' | 'compact';
+    dashboard_widgets?: {
+      kpis?: boolean;
+      ai_recommendations?: boolean;
+      priority_tasks?: boolean;
+      commitments?: boolean;
+      role_pulse?: boolean;
+      top_leads_deals?: boolean;
+    };
+  };
+  locale?: {
+    language?: string;
+    date_format?: string;
+    time_format?: '12h' | '24h';
+    timezone?: string;
+    currency?: string;
+  };
+  availability?: {
+    working_hours_start?: string;
+    working_hours_end?: string;
+    working_days?: string[];
+    ooo_enabled?: boolean;
+    ooo_start?: string | null;
+    ooo_end?: string | null;
+    ooo_message?: string;
+    default_calendar_view?: 'day' | 'week' | 'month';
+  };
+}
+
 export interface SessionUser {
   id: string;
   name: string;
@@ -10,6 +48,15 @@ export interface SessionUser {
   role_code: string;
   role_name: string;
   is_platform_admin: boolean;
+  avatar_url?: string | null;
+  avatar_initials?: string | null;
+  phone?: string | null;
+  mobile?: string | null;
+  title?: string | null;
+  department?: string | null;
+  employee_code?: string | null;
+  mfa_enabled?: boolean;
+  preferences?: UserPreferencesState;
 }
 export interface TenantSummary {
   id: string; code: string; name: string; mode: string; plan: string;
@@ -50,6 +97,7 @@ interface AuthState {
   directLoginTenant: (tenantId: string) => Promise<void>;
   refresh: () => Promise<void>;
   toggleTheme: () => void;
+  applyTheme: (next: 'light' | 'dark') => void;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -72,6 +120,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  const applyTheme = useCallback((next: 'light' | 'dark') => {
+    themeStore.set(next);
+    setTheme(next);
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!tokenStore.get()) {
       setMe(null);
@@ -81,6 +134,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api<{ data: Me }>('/auth/me');
       setMe(res.data);
+      const savedTheme = res.data?.user?.preferences?.appearance?.theme;
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        themeStore.set(savedTheme);
+        setTheme(savedTheme);
+      }
     } catch {
       setMe(null);
     } finally {
@@ -102,6 +160,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const meRes = await api<{ data: Me }>('/auth/me');
       setMe(meRes.data);
+      const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        themeStore.set(savedTheme);
+        setTheme(savedTheme);
+      }
     } catch (err) {
       tokenStore.clear();
       setMe(null);
@@ -134,6 +197,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const meRes = await api<{ data: Me }>('/auth/me');
       setMe(meRes.data);
+      const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        themeStore.set(savedTheme);
+        setTheme(savedTheme);
+      }
     } catch (err) {
       tokenStore.clear();
       setMe(null);
@@ -144,9 +212,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    tokenStore.clear();
-    setMe(null);
-    location.href = '/login';
+    const currentToken = tokenStore.get();
+    if (currentToken) {
+      void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(() => {
+        tokenStore.clear();
+        setMe(null);
+        location.href = '/login';
+      });
+    } else {
+      tokenStore.clear();
+      setMe(null);
+      location.href = '/login';
+    }
   }, []);
 
   const switchTenant = useCallback(async (tenantId: string) => {
@@ -192,8 +269,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       directLoginTenant,
       refresh,
       toggleTheme,
+      applyTheme,
     }),
-    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, directLoginTenant, refresh, toggleTheme],
+    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, directLoginTenant, refresh, toggleTheme, applyTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

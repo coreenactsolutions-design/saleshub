@@ -328,7 +328,21 @@ router.post(
     const ctx = await loadContext(req.ctx.userId, tenant.id);
     if (!ctx) throw forbidden('Unable to open this workspace.');
 
-    const token = signToken({ sub: ctx.userId, tenantId: ctx.tenantId });
+    const userVer = await one<{ token_version: number }>(
+      'SELECT COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
+      [ctx.userId],
+    );
+    if (req.ctx.sessionId) {
+      await query('UPDATE user_sessions SET tenant_id = $1, last_seen_at = now() WHERE id = $2 AND user_id = $3', [
+        ctx.tenantId, req.ctx.sessionId, ctx.userId,
+      ]);
+    }
+    const token = signToken({
+      sub: ctx.userId,
+      tenantId: ctx.tenantId,
+      sid: req.ctx.sessionId,
+      tv: userVer?.token_version ?? 1,
+    });
 
     res.json({
       data: {

@@ -352,6 +352,8 @@ export default function Dashboard() {
   };
 
   const firstName = (me?.user?.name ?? 'there').split(' ')[0];
+  const widgetPrefs = me?.user?.preferences?.appearance?.dashboard_widgets;
+  const showWidget = (key: keyof NonNullable<typeof widgetPrefs>) => widgetPrefs?.[key] !== false;
 
   return (
     <div className="space-y-5">
@@ -486,36 +488,39 @@ export default function Dashboard() {
             </div>
 
             {/* 4 Core Personal Workday KPIs */}
-            <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))' }}>
-              <KpiCard
-                label="My tasks"
-                value={wd?.workday?.myTasks ?? 0}
-                sub={`${wd?.workday?.taskBreakdown?.ai ?? 0} AI · ${wd?.workday?.taskBreakdown?.system ?? 0} System`}
-                onClick={() => navigate('/tasks/my')}
-              />
-              <KpiCard
-                label="Overdue"
-                value={wd?.workday?.overdueTasks ?? 0}
-                sub={Number(wd?.workday?.overdueTasks ?? 0) > 0 ? 'Needs immediate attention' : 'All tasks on schedule'}
-                onClick={() => navigate('/tasks/my')}
-              />
-              <KpiCard
-                label="My leads"
-                value={wd?.workday?.myLeads ?? 0}
-                sub={`${wd?.workday?.highIntentLeads ?? 0} high-intent`}
-                onClick={() => navigate('/leads?mine=1')}
-              />
-              <KpiCard
-                label="My opportunities"
-                value={wd?.workday?.myOpportunities ?? 0}
-                sub={`${inrShort(wd?.workday?.myPipelineValue ?? 0)} · ${wd?.workday?.atRiskDeals ?? 0} at risk`}
-                onClick={() => navigate('/opportunities?mine=1')}
-              />
-            </div>
+            {showWidget('kpis') ? (
+              <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))' }}>
+                <KpiCard
+                  label="My tasks"
+                  value={wd?.workday?.myTasks ?? 0}
+                  sub={`${wd?.workday?.taskBreakdown?.ai ?? 0} AI · ${wd?.workday?.taskBreakdown?.system ?? 0} System`}
+                  onClick={() => navigate('/tasks/my')}
+                />
+                <KpiCard
+                  label="Overdue"
+                  value={wd?.workday?.overdueTasks ?? 0}
+                  sub={Number(wd?.workday?.overdueTasks ?? 0) > 0 ? 'Needs immediate attention' : 'All tasks on schedule'}
+                  onClick={() => navigate('/tasks/my')}
+                />
+                <KpiCard
+                  label="My leads"
+                  value={wd?.workday?.myLeads ?? 0}
+                  sub={`${wd?.workday?.highIntentLeads ?? 0} high-intent`}
+                  onClick={() => navigate('/leads?mine=1')}
+                />
+                <KpiCard
+                  label="My opportunities"
+                  value={wd?.workday?.myOpportunities ?? 0}
+                  sub={`${inrShort(wd?.workday?.myPipelineValue ?? 0)} · ${wd?.workday?.atRiskDeals ?? 0} at risk`}
+                  onClick={() => navigate('/opportunities?mine=1')}
+                />
+              </div>
+            ) : null}
 
             {/* Main 2-Column Workday Layout: AI Recommended Actions + Tasks/Commitments/Role Pulse */}
             <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-4 items-start">
               {/* AI Recommended Actions Queue */}
+              {showWidget('ai_recommendations') ? (
               <div className="card">
                 <div className="px-5 py-3.5 flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--line)' }}>
                   <div>
@@ -607,10 +612,12 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
+              ) : <div />}
 
               {/* Right Column: My Tasks + Pending Commitments + Role Pulse */}
               <div className="space-y-4">
                 {/* My Tasks */}
+                {showWidget('priority_tasks') ? (
                 <div className="card">
                   <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
                     <span className="text-[14.5px] font-semibold">My priority tasks</span>
@@ -654,8 +661,10 @@ export default function Dashboard() {
                     </div>
                   )}
                 </div>
+                ) : null}
 
                 {/* Pending Commitments */}
+                {showWidget('commitments') ? (
                 <div className="card">
                   <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
                     <span className="text-[14.5px] font-semibold">Pending commitments</span>
@@ -694,9 +703,10 @@ export default function Dashboard() {
                     </div>
                   )}
                 </div>
+                ) : null}
 
                 {/* Role-Based Operational Pulse */}
-                {wd?.rolePulse ? (
+                {showWidget('role_pulse') && wd?.rolePulse ? (
                   <div className="card card-pad">
                     <div className="text-[14px] font-semibold mb-3">Role & operations pulse</div>
                     <div className="grid grid-cols-2 gap-3 text-[12.5px]">
@@ -737,7 +747,7 @@ export default function Dashboard() {
             </div>
 
             {/* My Leads & My Opportunities Snapshot Strip */}
-            {(wd?.leads?.length > 0 || wd?.opportunities?.length > 0) ? (
+            {showWidget('top_leads_deals') && (wd?.leads?.length > 0 || wd?.opportunities?.length > 0) ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="card">
                   <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>

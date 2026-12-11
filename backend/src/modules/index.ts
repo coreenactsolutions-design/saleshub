@@ -18,11 +18,13 @@ import tasksRoutes from './tasks';
 import activitiesRoutes from './activities';
 import leadAllocationRoutes from './leadAllocation';
 import productivityRoutes from './productivity';
+import profileRoutes from './profile';
 
 export const apiRouter = Router();
 
 apiRouter.use('/public', publicRoutes);
 apiRouter.use('/auth', authRoutes);
+apiRouter.use('/profile', profileRoutes);
 apiRouter.use('/dashboard', dashboardRoutes);
 apiRouter.use('/ai', aiRoutes);
 apiRouter.use('/admin', adminRoutes);

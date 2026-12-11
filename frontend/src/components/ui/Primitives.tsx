@@ -19,11 +19,27 @@ const AVATAR_TONES = [
   { bg: '#fae8ff', fg: '#86198f' },
 ];
 
-export function Avatar({ name, size = 32 }: { name?: string | null; size?: number }) {
+export function Avatar({ name, src, size = 32 }: { name?: string | null; src?: string | null; size?: number }) {
+  const [imgError, setImgError] = useState(false);
+  useEffect(() => { setImgError(false); }, [src]);
+
   const str = name ?? '?';
   let hash = 0;
   for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) | 0;
   const tone = AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={str}
+        onError={() => setImgError(true)}
+        className="rounded-full object-cover shrink-0 border"
+        style={{ width: size, height: size, borderColor: 'var(--line)' }}
+      />
+    );
+  }
+
   return (
     <span
       className="inline-flex items-center justify-center rounded-full font-semibold shrink-0"
