@@ -7,7 +7,7 @@ import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('automation'));
+router.use(['/workflows', '/approvals'], requireModule('automation'));
 
 router.use(
   '/workflows',

@@ -76,13 +76,28 @@ function Protected({ children }: { children: React.ReactNode }) {
 function Guarded({
   permission,
   anyPermissions,
+  module: moduleKey,
   children,
 }: {
   permission: string;
   anyPermissions?: string[];
+  module?: string;
   children: React.ReactNode;
 }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const hasModule =
+    !moduleKey ||
+    me?.tenant?.mode === 'internal' ||
+    !me?.entitlements?.length ||
+    me.entitlements.includes(moduleKey);
+  if (!hasModule) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Module not enabled on current plan</div>
+        <div className="text-[13px] mt-1">Ask your workspace administrator to upgrade your plan to unlock the {moduleKey} module.</div>
+      </div>
+    );
+  }
   const allowed = anyPermissions?.length
     ? can(permission) && anyPermissions.some((p) => can(p))
     : can(permission);
@@ -142,42 +157,42 @@ export default function App() {
         <Route path="/activities/notes-documents" element={<Guarded permission="activities:read"><ActivityHub key="act-notes" initialGroup="notes_documents" /></Guarded>} />
         <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls-meetings" initialGroup="calls_meetings" /></Guarded>} />
 
-        <Route path="/leads" element={<Guarded permission="leads:read"><Leads /></Guarded>} />
-        <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']}><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
-        <Route path="/leads/transfer" element={<Guarded permission="leads:read" anyPermissions={['leads:transfer', 'leads:bulk_transfer']}><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
-        <Route path="/leads/allocation-rules" element={<Guarded permission="tenants:write"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
-        <Route path="/leads/allocation-history" element={<Guarded permission="leads:read" anyPermissions={['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules']}><LeadAllocationHub key="lead-history" initialTab="batches" /></Guarded>} />
-        <Route path="/accounts" element={<Guarded permission="accounts:read"><Accounts /></Guarded>} />
-        <Route path="/accounts/:id" element={<Guarded permission="accounts:read"><AccountDetail /></Guarded>} />
-        <Route path="/contacts" element={<Guarded permission="contacts:read"><Contacts /></Guarded>} />
-        <Route path="/opportunities" element={<Guarded permission="opportunities:read"><Opportunities /></Guarded>} />
+        <Route path="/leads" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
+        <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']} module="sales"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
+        <Route path="/leads/transfer" element={<Guarded permission="leads:read" anyPermissions={['leads:transfer', 'leads:bulk_transfer']} module="sales"><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
+        <Route path="/leads/allocation-rules" element={<Guarded permission="tenants:write" module="sales"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
+        <Route path="/leads/allocation-history" element={<Guarded permission="leads:read" anyPermissions={['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules']} module="sales"><LeadAllocationHub key="lead-history" initialTab="batches" /></Guarded>} />
+        <Route path="/accounts" element={<Guarded permission="accounts:read" module="sales"><Accounts /></Guarded>} />
+        <Route path="/accounts/:id" element={<Guarded permission="accounts:read" module="sales"><AccountDetail /></Guarded>} />
+        <Route path="/contacts" element={<Guarded permission="contacts:read" module="sales"><Contacts /></Guarded>} />
+        <Route path="/opportunities" element={<Guarded permission="opportunities:read" module="sales"><Opportunities /></Guarded>} />
 
-        <Route path="/products" element={<Guarded permission="products:read"><Products /></Guarded>} />
-        <Route path="/quotations" element={<Guarded permission="quotations:read"><Quotations /></Guarded>} />
-        <Route path="/quotations/:id" element={<Guarded permission="quotations:read"><QuotationDetail /></Guarded>} />
-        <Route path="/sales-orders" element={<Guarded permission="orders:read"><SalesOrders /></Guarded>} />
-        <Route path="/contracts" element={<Guarded permission="contracts:read"><Contracts /></Guarded>} />
+        <Route path="/products" element={<Guarded permission="products:read" module="commercial"><Products /></Guarded>} />
+        <Route path="/quotations" element={<Guarded permission="quotations:read" module="commercial"><Quotations /></Guarded>} />
+        <Route path="/quotations/:id" element={<Guarded permission="quotations:read" module="commercial"><QuotationDetail /></Guarded>} />
+        <Route path="/sales-orders" element={<Guarded permission="orders:read" module="commercial"><SalesOrders /></Guarded>} />
+        <Route path="/contracts" element={<Guarded permission="contracts:read" module="commercial"><Contracts /></Guarded>} />
 
-        <Route path="/invoices" element={<Guarded permission="invoices:read"><Invoices /></Guarded>} />
-        <Route path="/invoices/:id" element={<Guarded permission="invoices:read"><InvoiceDetail /></Guarded>} />
-        <Route path="/payments" element={<Guarded permission="payments:read"><Payments /></Guarded>} />
-        <Route path="/finance" element={<Guarded permission="invoices:read"><Finance /></Guarded>} />
+        <Route path="/invoices" element={<Guarded permission="invoices:read" module="finance"><Invoices /></Guarded>} />
+        <Route path="/invoices/:id" element={<Guarded permission="invoices:read" module="finance"><InvoiceDetail /></Guarded>} />
+        <Route path="/payments" element={<Guarded permission="payments:read" module="finance"><Payments /></Guarded>} />
+        <Route path="/finance" element={<Guarded permission="invoices:read" module="finance"><Finance /></Guarded>} />
 
-        <Route path="/projects" element={<Guarded permission="projects:read"><Projects /></Guarded>} />
-        <Route path="/projects/:id" element={<Guarded permission="projects:read"><ProjectDetail /></Guarded>} />
+        <Route path="/projects" element={<Guarded permission="projects:read" module="delivery"><Projects /></Guarded>} />
+        <Route path="/projects/:id" element={<Guarded permission="projects:read" module="delivery"><ProjectDetail /></Guarded>} />
 
-        <Route path="/tickets" element={<Guarded permission="tickets:read"><Tickets /></Guarded>} />
-        <Route path="/tickets/:id" element={<Guarded permission="tickets:read"><TicketDetail /></Guarded>} />
+        <Route path="/tickets" element={<Guarded permission="tickets:read" module="support"><Tickets /></Guarded>} />
+        <Route path="/tickets/:id" element={<Guarded permission="tickets:read" module="support"><TicketDetail /></Guarded>} />
 
-        <Route path="/campaigns" element={<Guarded permission="campaigns:read"><Campaigns /></Guarded>} />
-        <Route path="/partners" element={<Guarded permission="partners:read"><Partners /></Guarded>} />
-        <Route path="/deal-registrations" element={<Guarded permission="partners:read"><DealRegistrations /></Guarded>} />
+        <Route path="/campaigns" element={<Guarded permission="campaigns:read" module="marketing"><Campaigns /></Guarded>} />
+        <Route path="/partners" element={<Guarded permission="partners:read" module="partners"><Partners /></Guarded>} />
+        <Route path="/deal-registrations" element={<Guarded permission="partners:read" module="partners"><DealRegistrations /></Guarded>} />
 
-        <Route path="/approvals" element={<Guarded permission="approvals:read"><Approvals /></Guarded>} />
-        <Route path="/workflows" element={<Guarded permission="workflows:read"><Workflows /></Guarded>} />
+        <Route path="/approvals" element={<Guarded permission="approvals:read" module="automation"><Approvals /></Guarded>} />
+        <Route path="/workflows" element={<Guarded permission="workflows:read" module="automation"><Workflows /></Guarded>} />
 
-        <Route path="/reports" element={<Guarded permission="reports:read"><Reports /></Guarded>} />
-        <Route path="/portal" element={<Guarded permission="portal:read"><Portal /></Guarded>} />
+        <Route path="/reports" element={<Guarded permission="reports:read" module="analytics"><Reports /></Guarded>} />
+        <Route path="/portal" element={<Guarded permission="portal:read" module="portal"><Portal /></Guarded>} />
 
         <Route path="/admin/registrations" element={<Guarded permission="tenants:read"><AdminRegistrations /></Guarded>} />
         <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />

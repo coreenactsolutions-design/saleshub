@@ -7,7 +7,7 @@ import { recordAudit } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('partners'));
+router.use(['/partners', '/deal-registrations'], requireModule('partners'));
 
 router.use(
   '/partners',

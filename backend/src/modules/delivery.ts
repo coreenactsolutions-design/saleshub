@@ -8,7 +8,7 @@ import { recordAudit } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('delivery'));
+router.use(['/projects'], requireModule('delivery'));
 
 router.use(
   '/projects',

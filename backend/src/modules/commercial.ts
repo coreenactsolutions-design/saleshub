@@ -9,7 +9,7 @@ import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('commercial'));
+router.use(['/products', '/price-lists', '/quotations', '/sales-orders', '/contracts'], requireModule('commercial'));
 
 /* ------------------------------ PRODUCTS ----------------------------- */
 router.use(

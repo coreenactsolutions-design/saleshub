@@ -6,7 +6,7 @@ import { createResourceRouter } from '../core/resource';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('marketing'));
+router.use(['/campaigns'], requireModule('marketing'));
 
 router.use(
   '/campaigns',

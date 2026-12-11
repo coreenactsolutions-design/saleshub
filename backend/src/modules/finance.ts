@@ -8,7 +8,7 @@ import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('finance'));
+router.use(['/invoices', '/payments', '/finance'], requireModule('finance'));
 
 async function recalcInvoice(tenantId: string, invoiceId: string, client: any) {
   const items = await client.query(

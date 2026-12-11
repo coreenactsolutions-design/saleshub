@@ -8,7 +8,7 @@ import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireModule('support'));
+router.use(['/tickets', '/support'], requireModule('support'));
 
 const SLA_MINUTES: Record<string, { response: number; resolve: number }> = {
   critical: { response: 30, resolve: 240 },

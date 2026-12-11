@@ -258,14 +258,26 @@ function isNavItemActive(itemTo: string, pathname: string, search: string): bool
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [cursor, setCursor] = useState(0);
+  const { me } = useAuth();
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const navMatches = useMemo(() => {
-    const all = NAV.flatMap((g) => flattenGroupItems(g));
-    if (!q) return all.slice(0, 6);
-    return all.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
-  }, [q]);
+    const allowed = NAV.flatMap((g) => flattenGroupItems(g)).filter((i) => {
+      const hasPerm =
+        canWith(me?.permissions ?? [], i.permission) &&
+        (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p)));
+      const hasMod =
+        !i.module ||
+        me?.tenant?.mode === 'internal' ||
+        !me?.entitlements?.length ||
+        me.entitlements.includes(i.module);
+      const isAdminOk = !i.superAdminOnly || Boolean(me?.user?.is_platform_admin);
+      return hasPerm && hasMod && isAdminOk;
+    });
+    if (!q) return allowed.slice(0, 6);
+    return allowed.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
+  }, [q, me]);
 
   const { data: records } = useQuery({
     queryKey: ['global-search', q],
