@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import publicRoutes from './public';
 import authRoutes from './auth';
 import dashboardRoutes from './dashboard';
 import crmRoutes from './crm';
@@ -15,6 +16,7 @@ import portalRoutes from './portal';
 
 export const apiRouter = Router();
 
+apiRouter.use('/public', publicRoutes);
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/dashboard', dashboardRoutes);
 apiRouter.use('/', crmRoutes);

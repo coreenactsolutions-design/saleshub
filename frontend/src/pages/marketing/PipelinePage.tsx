@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Calendar, MessageSquare, Paperclip, RotateCcw,
 } from 'lucide-react';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
 import { Avatar } from '@/components/ui/Primitives';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { inr, inrShort } from '@/lib/format';
 
@@ -64,8 +65,65 @@ export default function PipelinePage() {
   const [featuredStageIdx, setFeaturedStageIdx] = useState<number>(2);
   const [quarter, setQuarter] = useState<string>('Q4');
   const [selectedCell, setSelectedCell] = useState<{ dayIdx: number; hourIdx: number }>({ dayIdx: 3, hourIdx: 2 });
+  const [stages, setStages] = useState(STAGES);
+  const [liveDeals, setLiveDeals] = useState<Array<{
+    company: string;
+    value: number;
+    owner: string;
+    date: string;
+    tag: string;
+    tagCls: string;
+  }>>([
+    { company: 'Aster Manufacturing', value: 1450000, owner: 'Priya Menon', date: '18 May', tag: 'New lead', tagCls: 'kanban-tag kanban-tag-lime' },
+    { company: 'BrightPath Logistics', value: 920000, owner: 'Arjun Nair', date: '24 May', tag: 'Returning', tagCls: 'kanban-tag kanban-tag-sky' },
+    { company: 'NorthPeak Systems', value: 1180000, owner: 'Rohit Verma', date: '27 May', tag: 'Follow-up', tagCls: 'kanban-tag kanban-tag-amber' },
+    { company: 'Greenline Retail', value: 1840000, owner: 'Kavita Iyer', date: '02 Jun', tag: 'Won deal', tagCls: 'kanban-tag kanban-tag-lime' },
+  ]);
 
-  const activeStage = STAGES[featuredStageIdx];
+  useEffect(() => {
+    let active = true;
+    api<{
+      data: {
+        stages: Array<{
+          stage: string;
+          dealCount: number;
+          company: string;
+          value: number;
+          owner: string;
+          date: string;
+          tag: string;
+          tagCls: string;
+        }>;
+      };
+    }>('/public/showcase')
+      .then((res) => {
+        if (!active || !res?.data?.stages || res.data.stages.length !== 4) return;
+        setStages((prev) =>
+          prev.map((s, idx) => ({
+            ...s,
+            count: res.data.stages[idx]?.dealCount ?? s.count,
+          })),
+        );
+        setLiveDeals(
+          res.data.stages.map((d) => ({
+            company: d.company,
+            value: d.value,
+            owner: d.owner,
+            date: d.date,
+            tag: d.tag,
+            tagCls: d.tagCls,
+          })),
+        );
+      })
+      .catch(() => {
+        // Keep initial defaults if API is still warming
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeStage = stages[featuredStageIdx] ?? stages[0];
   const featuredValue = 2680000;
   const weightedValue = Math.round(featuredValue * activeStage.prob);
   const qData = QUARTER_FUNNELS[quarter];
@@ -145,8 +203,8 @@ export default function PipelinePage() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={featuredStageIdx === STAGES.length - 1}
-                onClick={() => setFeaturedStageIdx((i) => Math.min(STAGES.length - 1, i + 1))}
+                disabled={featuredStageIdx === stages.length - 1}
+                onClick={() => setFeaturedStageIdx((i) => Math.min(stages.length - 1, i + 1))}
               >
                 Advance Stage <ArrowRight size={13} />
               </button>
@@ -182,7 +240,7 @@ export default function PipelinePage() {
                 />
               </svg>
 
-              {STAGES.map((stage, idx) => {
+              {stages.map((stage, idx) => {
                 const reached = idx <= featuredStageIdx;
                 const isCurrent = idx === featuredStageIdx;
                 return (
@@ -218,14 +276,17 @@ export default function PipelinePage() {
 
           {/* 4-Column Interactive Board */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 mt-4">
-            {STAGES.map((stage, idx) => {
+            {stages.map((stage, idx) => {
               const hasFeatured = idx === featuredStageIdx;
-              const staticDeal = [
-                { title: 'Aster Manufacturing', val: 1450000, owner: 'Priya Menon', date: '18 May', tag: 'New lead', tagCls: 'kanban-tag kanban-tag-lime' },
-                { title: 'BrightPath Logistics', val: 920000, owner: 'Arjun Nair', date: '24 May', tag: 'Returning', tagCls: 'kanban-tag kanban-tag-sky' },
-                { title: 'NorthPeak Systems', val: 1180000, owner: 'Rohit Verma', date: '27 May', tag: 'Follow-up', tagCls: 'kanban-tag kanban-tag-amber' },
-                { title: 'Greenline Retail', val: 1840000, owner: 'Kavita Iyer', date: '02 Jun', tag: 'Won deal', tagCls: 'kanban-tag kanban-tag-lime' },
-              ][idx];
+              const live = liveDeals[idx] ?? liveDeals[0];
+              const staticDeal = {
+                title: live.company,
+                val: live.value,
+                owner: live.owner,
+                date: live.date,
+                tag: live.tag,
+                tagCls: live.tagCls,
+              };
 
               return (
                 <div
