@@ -1,9 +1,15 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Primitives';
 
+import Landing from '@/pages/marketing/Landing';
+import PipelinePage from '@/pages/marketing/PipelinePage';
+import CapabilitiesPage from '@/pages/marketing/CapabilitiesPage';
+import ImpactPage from '@/pages/marketing/ImpactPage';
+import DemoPage from '@/pages/marketing/DemoPage';
 import Login from '@/pages/auth/Login';
+import Register from '@/pages/auth/Register';
 import Dashboard from '@/pages/workspace/Dashboard';
 import Activities from '@/pages/workspace/Activities';
 
@@ -41,6 +47,7 @@ import Reports from '@/pages/insights/Reports';
 import Portal from '@/pages/insights/Portal';
 
 import AdminUsers from '@/pages/admin/AdminUsers';
+import AdminRegistrations from '@/pages/admin/AdminRegistrations';
 import AdminRoles from '@/pages/admin/AdminRoles';
 import AdminTenants from '@/pages/admin/AdminTenants';
 import AdminAudit from '@/pages/admin/AdminAudit';
@@ -48,8 +55,12 @@ import AdminSettings from '@/pages/admin/AdminSettings';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <div className="p-10"><Spinner label="Loading workspace" /></div>;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) {
+    if (location.pathname === '/') return <Landing />;
+    return <Navigate to="/login" replace />;
+  }
   return <>{children}</>;
 }
 
@@ -69,7 +80,13 @@ function Guarded({ permission, children }: { permission: string; children: React
 export default function App() {
   return (
     <Routes>
+      <Route path="/welcome" element={<Landing />} />
+      <Route path="/explore/pipeline" element={<PipelinePage />} />
+      <Route path="/explore/capabilities" element={<CapabilitiesPage />} />
+      <Route path="/explore/impact" element={<ImpactPage />} />
+      <Route path="/explore/demo" element={<DemoPage />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
       <Route
         element={
           <Protected>
@@ -113,6 +130,7 @@ export default function App() {
         <Route path="/reports" element={<Guarded permission="reports:read"><Reports /></Guarded>} />
         <Route path="/portal" element={<Guarded permission="portal:read"><Portal /></Guarded>} />
 
+        <Route path="/admin/registrations" element={<Guarded permission="tenants:read"><AdminRegistrations /></Guarded>} />
         <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
         <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />

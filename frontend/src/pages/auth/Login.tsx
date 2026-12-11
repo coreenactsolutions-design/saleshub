@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Lock, Mail, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Lock, Mail, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 
@@ -116,6 +116,10 @@ export default function Login() {
 
           <ApiBanner />
 
+          <Link to="/welcome" className="inline-flex items-center gap-1.5 text-[12.5px] muted hover:underline mb-4">
+            <ArrowLeft size={13} /> Back to Flo360 overview
+          </Link>
+
           <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in</h2>
           <p className="text-[13px] muted mt-1">Use your workspace credentials, or jump in with a demo persona.</p>
 
@@ -188,6 +192,12 @@ export default function Login() {
           <p className="text-[11.5px] muted mt-5">
             Demo accounts share the password <span className="mono">Flo360@123</span>.
           </p>
+          <div className="mt-3 pt-3 text-[12.5px] flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+            <span className="muted">Need your own demo access?</span>
+            <Link to="/register" className="font-semibold hover:underline" style={{ color: 'var(--accent-sky-strong)' }}>
+              Register for approval →
+            </Link>
+          </div>
         </div>
       </div>
     </div>

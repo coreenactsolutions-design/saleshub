@@ -14,7 +14,7 @@ import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
-interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; }
+interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; superAdminOnly?: boolean; badgeKey?: 'pending_registrations'; }
 interface NavGroup { label: string; items: NavItem[]; }
 
 const NAV: NavGroup[] = [
@@ -72,6 +72,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={16} />, permission: 'reports:read' },
       { to: '/portal', label: 'Customer portal', icon: <Globe size={16} />, permission: 'portal:read' },
+      { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={16} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={16} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={16} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={16} />, permission: 'tenants:read' },
@@ -359,7 +360,9 @@ export function AppShell() {
 
   const groups = NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => canWith(me?.permissions ?? [], i.permission)),
+    items: g.items.filter(
+      (i) => canWith(me?.permissions ?? [], i.permission) && (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin)),
+    ),
   })).filter((g) => g.items.length);
 
   const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Flo360';
@@ -413,17 +416,21 @@ export function AppShell() {
           {groups.map((group) => (
             <div className="nav-group" key={group.label}>
               <div className="nav-label">{group.label}</div>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </NavLink>
-              ))}
+              {group.items.map((item) => {
+                const badgeCount = item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/'}
+                    className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  >
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                    {badgeCount > 0 ? <span className="count">{badgeCount}</span> : null}
+                  </NavLink>
+                );
+              })}
             </div>
           ))}
 

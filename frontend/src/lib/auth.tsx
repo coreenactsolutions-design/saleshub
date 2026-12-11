@@ -21,6 +21,7 @@ export interface Me {
   permissions: string[];
   entitlements: string[];
   unread_notifications: number;
+  pending_registrations?: number;
   tenants: TenantSummary[];
 }
 

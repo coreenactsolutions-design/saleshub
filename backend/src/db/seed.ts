@@ -713,7 +713,7 @@ export async function seedAll(
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
     await activeDb.query(`TRUNCATE TABLE
-      portal_users, documents, approvals, workflows, deal_registrations, partners,
+      demo_registrations, portal_users, documents, approvals, workflows, deal_registrations, partners,
       campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
       payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
       price_list_items, price_lists, products, activities, opportunities, leads, contacts, accounts,
@@ -771,6 +771,34 @@ export async function seedAll(
 
   // The internal workspace owner is also the platform administrator.
   await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
+
+  const existingRegs = await activeDb.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM demo_registrations');
+  if ((existingRegs.rows[0]?.c ?? 0) === 0) {
+    await activeDb.query(
+      `INSERT INTO demo_registrations
+         (full_name, email, phone, company_name, team_size, focus_area, notes, password_hash, status)
+       VALUES
+         ($1, $2, $3, $4, $5, $6, $7, $8, 'pending'),
+         ($9, $10, $11, $12, $13, $14, $15, $8, 'pending')`,
+      [
+        'Rohan Deshmukh',
+        'rohan.deshmukh@horizonpack.in',
+        '+91 98204 51209',
+        'Horizon Packaging Pvt Ltd',
+        '25-100',
+        'Pipeline & Excel Import',
+        'Migrating 4 regional Excel prospect sheets and quarterly Kanban forecasting.',
+        sharedPasswordHash,
+        'Meenakshi Sundaram',
+        'meenakshi@kaverimedical.in',
+        '+91 98401 77312',
+        'Kaveri MedTech Systems',
+        '100-500',
+        'GST Quotes & Invoices',
+        'Looking to streamline IGST/CGST invoicing across 3 warehouse branches.',
+      ],
+    );
+  }
 
   console.log('[seed] complete');
   console.log('[seed] demo sign-ins (password Flo360@123):');

@@ -146,6 +146,29 @@ async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
   if (!check.rows[0]?.tbl) {
     console.log('[db] initializing Flo360 schema on external PostgreSQL...');
     await candidate.query(loadSchemaSql());
+  } else {
+    await candidate.query(`
+      CREATE TABLE IF NOT EXISTS demo_registrations (
+        id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        full_name          text NOT NULL,
+        email              text NOT NULL,
+        phone              text,
+        company_name       text NOT NULL,
+        team_size          text NOT NULL DEFAULT '25-100',
+        focus_area         text,
+        notes              text,
+        password_hash      text NOT NULL,
+        status             text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        assigned_tenant_id uuid REFERENCES tenants(id) ON DELETE SET NULL,
+        assigned_role_id   uuid REFERENCES roles(id) ON DELETE SET NULL,
+        reviewed_by        uuid REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at        timestamptz,
+        rejection_reason   text,
+        created_user_id    uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at         timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_demo_registrations_status ON demo_registrations(status, created_at DESC);
+    `);
   }
   const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
   if ((count.rows[0]?.c ?? 0) === 0) {
