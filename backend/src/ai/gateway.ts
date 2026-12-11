@@ -1,9 +1,9 @@
-import { GoogleGenAI, ThinkingLevel, type Schema } from '@google/genai';
 import { config } from '../config';
 import { one, query } from '../db';
 import { ApiError } from '../core/http';
 import { getPlanSpec } from '../core/plans';
 import type { AuthContext } from '../middleware/auth';
+import type { Schema } from './schema';
 
 export interface AiGatewayUsage {
   model: string;
@@ -33,38 +33,21 @@ export interface TenantAiQuota {
   tokensUsedThisMonth: number;
   remainingTokens: number;
   utilizationPct: number;
-  geminiConfigured: boolean;
+  provider: 'groq';
+  configured: boolean;
   model: string;
 }
 
-let cachedClient: GoogleGenAI | null = null;
-let cachedApiKey = '';
-
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = (process.env.GEMINI_API_KEY || config.ai.geminiApiKey || '').trim();
-  if (!apiKey) {
-    throw new ApiError(
-      503,
-      'flo AI is not connected to a Gemini API key yet. Add GEMINI_API_KEY in server environment secrets to enable live AI generation.',
-      'ai_not_configured',
-    );
-  }
-  if (!cachedClient || cachedApiKey !== apiKey) {
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-    cachedApiKey = apiKey;
-  }
-  return cachedClient;
+function getGroqApiKey(): string {
+  return (process.env.GROQ_API_KEY || config.ai.groqApiKey || '').trim();
 }
 
-export function isGeminiConfigured(): boolean {
-  return Boolean((process.env.GEMINI_API_KEY || config.ai.geminiApiKey || '').trim());
+function getGroqModel(): string {
+  return (process.env.GROQ_MODEL || config.ai.groqModel || 'openai/gpt-oss-120b').trim();
+}
+
+export function isAiConfigured(): boolean {
+  return Boolean(getGroqApiKey());
 }
 
 export async function getTenantAiQuota(ctx: AuthContext): Promise<TenantAiQuota> {
@@ -95,13 +78,13 @@ export async function getTenantAiQuota(ctx: AuthContext): Promise<TenantAiQuota>
     tokensUsedThisMonth: used,
     remainingTokens: remaining,
     utilizationPct,
-    geminiConfigured: isGeminiConfigured(),
-    model: config.ai.model,
+    provider: 'groq',
+    configured: isAiConfigured(),
+    model: getGroqModel(),
   };
 }
 
 function estimateCostInr(promptTokens: number, completionTokens: number): number {
-  // Approximate blended token cost in INR for usage metering & tenant budgeting
   const usdCost = (promptTokens * 0.15 + completionTokens * 0.6) / 1_000_000;
   return Number((usdCost * 85).toFixed(4));
 }
@@ -150,6 +133,50 @@ async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function callGroqChat(params: {
+  model: string;
+  systemInstruction: string;
+  userPrompt: string;
+  responseSchema?: Schema;
+}): Promise<{ text: string; promptTokens: number; completionTokens: number; totalTokens: number }> {
+  const apiKey = getGroqApiKey();
+  const sysContent = params.responseSchema
+    ? `${params.systemInstruction}\n\nRespond ONLY with valid JSON matching this schema:\n${JSON.stringify(params.responseSchema)}`
+    : params.systemInstruction;
+
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: params.model,
+      messages: [
+        { role: 'system', content: sysContent },
+        { role: 'user', content: params.userPrompt },
+      ],
+      temperature: 0.2,
+      ...(params.responseSchema ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const err: any = new Error(errText || `Groq API HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const json: any = await res.json();
+  const text = String(json?.choices?.[0]?.message?.content ?? '').trim();
+  const usage = json?.usage ?? {};
+  const promptTokens = Number(usage.prompt_tokens ?? 0);
+  const completionTokens = Number(usage.completion_tokens ?? 0);
+  const totalTokens = Number(usage.total_tokens ?? promptTokens + completionTokens);
+  return { text, promptTokens, completionTokens, totalTokens };
+}
+
 async function invokeModel(params: {
   ctx: AuthContext;
   feature: string;
@@ -157,9 +184,8 @@ async function invokeModel(params: {
   systemInstruction: string;
   userPrompt: string;
   responseSchema?: Schema;
-  thinkingLevel?: ThinkingLevel;
 }): Promise<{ text: string; usage: AiGatewayUsage }> {
-  const model = config.ai.model;
+  const model = getGroqModel();
   const quota = await getTenantAiQuota(params.ctx);
   if (quota.remainingTokens <= 0) {
     await logUsage({
@@ -183,33 +209,27 @@ async function invokeModel(params: {
     );
   }
 
-  const ai = getGeminiClient();
+  if (!isAiConfigured()) {
+    throw new ApiError(
+      503,
+      'flo AI is not connected yet. Add GROQ_API_KEY in .env (model: openai/gpt-oss-120b) to enable live AI generation.',
+      'ai_not_configured',
+    );
+  }
+
   const started = Date.now();
   let lastErr: any = null;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const response = await ai.models.generateContent({
+      const { text, promptTokens, completionTokens, totalTokens } = await callGroqChat({
         model,
-        contents: params.userPrompt,
-        config: {
-          systemInstruction: params.systemInstruction,
-          thinkingConfig: { thinkingLevel: params.thinkingLevel ?? ThinkingLevel.LOW },
-          ...(params.responseSchema
-            ? {
-                responseMimeType: 'application/json',
-                responseSchema: params.responseSchema,
-              }
-            : {}),
-        },
+        systemInstruction: params.systemInstruction,
+        userPrompt: params.userPrompt,
+        responseSchema: params.responseSchema,
       });
 
-      const text = (response.text ?? '').trim();
       const latencyMs = Date.now() - started;
-      const meta = response.usageMetadata;
-      const promptTokens = Number(meta?.promptTokenCount ?? 0);
-      const completionTokens = Number(meta?.candidatesTokenCount ?? 0);
-      const totalTokens = Number(meta?.totalTokenCount ?? promptTokens + completionTokens);
       const estimatedCostInr = estimateCostInr(promptTokens, completionTokens);
 
       await logUsage({
@@ -248,7 +268,7 @@ async function invokeModel(params: {
   }
 
   const latencyMs = Date.now() - started;
-  const errMsg = lastErr?.message ? String(lastErr.message) : 'flo AI upstream request failed';
+  const errMsg = lastErr?.message ? String(lastErr.message) : 'flo AI Groq request failed';
   await logUsage({
     tenantId: params.ctx.tenantId,
     userId: params.ctx.userId,
@@ -278,7 +298,6 @@ export async function generateAiText(params: {
   agentKey?: string;
   systemInstruction: string;
   userPrompt: string;
-  thinkingLevel?: ThinkingLevel;
 }): Promise<AiTextResult> {
   return invokeModel(params);
 }
@@ -290,11 +309,14 @@ export async function generateAiJson<T>(params: {
   systemInstruction: string;
   userPrompt: string;
   responseSchema: Schema;
-  thinkingLevel?: ThinkingLevel;
 }): Promise<AiJsonResult<T>> {
   const result = await invokeModel(params);
   try {
-    const parsed = JSON.parse(result.text) as T;
+    const cleaned = result.text
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned) as T;
     return {
       data: parsed,
       rawText: result.text,

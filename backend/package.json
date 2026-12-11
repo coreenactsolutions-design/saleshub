@@ -5,7 +5,7 @@
   "type": "commonjs",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "nodemon",
     "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.writeFileSync('dist/db/schema.json',JSON.stringify({sql:fs.readFileSync('db/schema.sql','utf8')}));\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
-    "@google/genai": "^3.9.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
@@ -37,6 +36,7 @@
     "@types/node": "^20.14.10",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.6",
+    "nodemon": "^3.1.14",
     "tsx": "^4.16.2",
     "typescript": "^5.5.3",
     "vitest": "^2.0.3"

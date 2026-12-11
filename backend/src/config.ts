@@ -31,7 +31,9 @@ export const config = {
     adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL ?? '',
   },
   ai: {
-    geminiApiKey: process.env.GEMINI_API_KEY ?? '',
-    model: process.env.FLO_AI_MODEL ?? 'gemini-4-hydrogen',
+    provider: 'groq',
+    groqApiKey: process.env.GROQ_API_KEY ?? '',
+    groqModel: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
+    model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
   },
 };

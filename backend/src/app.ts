@@ -6,7 +6,7 @@ import { config } from './config';
 import { ApiError } from './core/http';
 import { apiRouter } from './modules';
 import { getDbMode, getDbStatus, pool } from './db';
-import { isGeminiConfigured } from './ai/gateway';
+import { isAiConfigured } from './ai/gateway';
 
 export function createApp() {
   const app = express();
@@ -47,8 +47,9 @@ export function createApp() {
         database: getDbMode(),
         ai: {
           assistant: 'flo',
-          model: config.ai.model,
-          configured: isGeminiConfigured(),
+          provider: 'groq',
+          model: config.ai.groqModel,
+          configured: isAiConfigured(),
         },
         time: new Date().toISOString(),
       });

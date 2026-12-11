@@ -1,4 +1,4 @@
-import { Type, type Schema } from '@google/genai';
+import { Type, type Schema } from './schema';
 import { one, query, withTransaction } from '../db';
 import { can } from '../core/permissions';
 import { badRequest, forbidden, notFound } from '../core/http';

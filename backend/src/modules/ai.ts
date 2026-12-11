@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Type, type Schema } from '@google/genai';
+import { Type, type Schema } from '../ai/schema';
 import { one, query } from '../db';
 import { asyncHandler, badRequest, notFound } from '../core/http';
 import { authenticate, requirePermission } from '../middleware/auth';
