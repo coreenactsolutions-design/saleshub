@@ -11,6 +11,7 @@ import { api } from '../lib/api';
 import { useAuth, canWith } from '../lib/auth';
 import { fmtDateTime, initials, relative } from '../lib/format';
 import { ApiBanner } from './ApiBanner';
+import { ErrorBoundary } from './ErrorBoundary';
 
 interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; }
 interface NavGroup { label: string; items: NavItem[]; }
@@ -414,7 +415,9 @@ export function AppShell() {
 
         <main className="page">
           <ApiBanner compact />
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
 

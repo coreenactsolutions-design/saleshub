@@ -30,6 +30,7 @@ router.use(
              (SELECT COUNT(*)::int FROM project_milestones m WHERE m.project_id = t.id AND m.status = 'done') AS milestones_done,
              (SELECT COUNT(*)::int FROM project_tasks k WHERE k.project_id = t.id AND k.status <> 'done') AS open_tasks`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.manager_id',
+    skipDetail: true,
   }),
 );
 

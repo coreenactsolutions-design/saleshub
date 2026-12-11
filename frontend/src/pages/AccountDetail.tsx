@@ -11,13 +11,31 @@ const TABS = ['Overview', 'Contacts', 'Opportunities', 'Invoices', 'Projects', '
 export default function AccountDetail() {
   const { id } = useParams();
   const [tab, setTab] = useState<(typeof TABS)[number]>('Overview');
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['account-360', id],
     queryFn: () => api<{ data: any }>(`/accounts/${id}/360`),
   });
 
-  if (isLoading || !data) return <Spinner />;
-  const d = data.data;
+  if (isLoading) return <Spinner />;
+  if (error || !data?.data?.account) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Account could not be loaded</div>
+        <div className="text-[13px] muted mt-1">{(error as any)?.message ?? 'This account was not found in the active workspace.'}</div>
+        <div className="mt-4"><Link to="/accounts" className="btn btn-sm"><ArrowLeft size={13} /> Back to accounts</Link></div>
+      </div>
+    );
+  }
+  const d = {
+    ...data.data,
+    contacts: Array.isArray(data.data.contacts) ? data.data.contacts : [],
+    opportunities: Array.isArray(data.data.opportunities) ? data.data.opportunities : [],
+    invoices: Array.isArray(data.data.invoices) ? data.data.invoices : [],
+    projects: Array.isArray(data.data.projects) ? data.data.projects : [],
+    tickets: Array.isArray(data.data.tickets) ? data.data.tickets : [],
+    contracts: Array.isArray(data.data.contracts) ? data.data.contracts : [],
+    activities: Array.isArray(data.data.activities) ? data.data.activities : [],
+  };
   const a = d.account;
   const openBalance = (d.invoices ?? [])
     .filter((i: any) => ['issued', 'partially_paid', 'overdue'].includes(i.status))

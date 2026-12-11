@@ -16,7 +16,7 @@ export default function TicketDetail() {
   const [internal, setInternal] = useState(false);
   const [resolution, setResolution] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['ticket', id],
     queryFn: () => api<{ data: any }>(`/tickets/${id}`),
   });
@@ -38,8 +38,18 @@ export default function TicketDetail() {
     onError: (e: any) => push(e.message, 'error'),
   });
 
-  if (isLoading || !data) return <Spinner />;
+  if (isLoading) return <Spinner />;
+  if (error || !data?.data) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Ticket could not be loaded</div>
+        <div className="text-[13px] muted mt-1">{(error as any)?.message ?? 'This ticket was not found in the active workspace.'}</div>
+        <div className="mt-4"><Link to="/tickets" className="btn btn-sm"><ArrowLeft size={13} /> Back to support</Link></div>
+      </div>
+    );
+  }
   const t = data.data;
+  const comments: any[] = Array.isArray(t.comments) ? t.comments : [];
   const ageHours = Math.round((Date.now() - new Date(t.created_at).getTime()) / 3600000);
 
   return (
@@ -71,10 +81,10 @@ export default function TicketDetail() {
             <div className="flex items-center gap-2 mb-3">
               <MessageSquare size={15} style={{ color: 'var(--ink-muted)' }} />
               <div className="text-[13.5px] font-semibold">Conversation</div>
-              <span className="text-[12px] muted">({t.comments.length})</span>
+              <span className="text-[12px] muted">({comments.length})</span>
             </div>
             <div className="space-y-3">
-              {t.comments.map((c: any) => (
+              {comments.map((c: any) => (
                 <div key={c.id} className="rounded-lg p-3"
                      style={{ background: c.is_internal ? 'var(--warning-soft)' : 'var(--surface-2)', border: '1px solid var(--line)' }}>
                   <div className="flex items-center gap-2 text-[11.5px] muted">
@@ -86,7 +96,7 @@ export default function TicketDetail() {
                   <div className="text-[13px] mt-1.5">{c.body}</div>
                 </div>
               ))}
-              {!t.comments.length ? <div className="text-[13px] muted">No replies yet.</div> : null}
+              {!comments.length ? <div className="text-[13px] muted">No replies yet.</div> : null}
             </div>
 
             {can('tickets:write') ? (

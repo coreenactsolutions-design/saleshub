@@ -14,7 +14,7 @@ export default function ProjectDetail() {
   const qc = useQueryClient();
   const [taskTitle, setTaskTitle] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['project', id],
     queryFn: () => api<{ data: any }>(`/projects/${id}`),
   });
@@ -49,8 +49,23 @@ export default function ProjectDetail() {
     onSuccess: () => refresh(),
   });
 
-  if (isLoading || !data) return <Spinner />;
-  const p = data.data;
+  if (isLoading) return <Spinner />;
+  if (error || !data?.data) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Project could not be loaded</div>
+        <div className="text-[13px] muted mt-1">{(error as any)?.message ?? 'This project was not found in the active workspace.'}</div>
+        <div className="mt-4"><Link to="/projects" className="btn btn-sm"><ArrowLeft size={13} /> Back to projects</Link></div>
+      </div>
+    );
+  }
+  const p = {
+    ...data.data,
+    milestones: Array.isArray(data.data.milestones) ? data.data.milestones : [],
+    tasks: Array.isArray(data.data.tasks) ? data.data.tasks : [],
+    tickets: Array.isArray(data.data.tickets) ? data.data.tickets : [],
+    invoices: Array.isArray(data.data.invoices) ? data.data.invoices : [],
+  };
 
   return (
     <div>

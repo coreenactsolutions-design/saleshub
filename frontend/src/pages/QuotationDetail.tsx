@@ -26,7 +26,7 @@ export default function QuotationDetail() {
   const [items, setItems] = useState<Item[]>([]);
   const [dirty, setDirty] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['quotation', id],
     queryFn: () => api<{ data: any }>(`/quotations/${id}`),
   });
@@ -87,7 +87,16 @@ export default function QuotationDetail() {
     return { subtotal, discount, taxable, cgst, sgst, igst, total, roundOff: total - (taxable + cgst + sgst + igst), interstate };
   }, [items, data]);
 
-  if (isLoading || !data) return <Spinner />;
+  if (isLoading) return <Spinner />;
+  if (error || !data?.data) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Quotation could not be loaded</div>
+        <div className="text-[13px] muted mt-1">{(error as any)?.message ?? 'This quotation was not found in the active workspace.'}</div>
+        <div className="mt-4"><Link to="/quotations" className="btn btn-sm"><ArrowLeft size={13} /> Back to quotations</Link></div>
+      </div>
+    );
+  }
   const q = data.data;
   const locked = q.status === 'approved' || q.status === 'accepted';
 

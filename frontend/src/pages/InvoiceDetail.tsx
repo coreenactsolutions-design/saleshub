@@ -17,7 +17,7 @@ export default function InvoiceDetail() {
   const [mode, setMode] = useState('neft');
   const [reference, setReference] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['invoice', id],
     queryFn: () => api<{ data: any }>(`/invoices/${id}`),
   });
@@ -55,8 +55,21 @@ export default function InvoiceDetail() {
     onError: (e: any) => push(e.message, 'error'),
   });
 
-  if (isLoading || !data) return <Spinner />;
-  const inv = data.data;
+  if (isLoading) return <Spinner />;
+  if (error || !data?.data) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Invoice could not be loaded</div>
+        <div className="text-[13px] muted mt-1">{(error as any)?.message ?? 'This invoice was not found in the active workspace.'}</div>
+        <div className="mt-4"><Link to="/invoices" className="btn btn-sm"><ArrowLeft size={13} /> Back to invoices</Link></div>
+      </div>
+    );
+  }
+  const inv = {
+    ...data.data,
+    items: Array.isArray(data.data.items) ? data.data.items : [],
+    payments: Array.isArray(data.data.payments) ? data.data.payments : [],
+  };
   const supplier = inv.supplier ?? {};
 
   return (

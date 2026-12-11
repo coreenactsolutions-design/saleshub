@@ -114,13 +114,13 @@ export async function ensureDbReady(): Promise<void> {
 
       if (hasUrl || hasPgPassword) {
         const sslTarget = hasUrl ? config.databaseUrl : config.pg.host;
-        const poolConfig = hasUrl
+        const primaryConfig = hasUrl
           ? {
               connectionString: config.databaseUrl,
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: 10,
               idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 3_500,
+              connectionTimeoutMillis: 10_000,
             }
           : {
               host: config.pg.host,
@@ -131,24 +131,71 @@ export async function ensureDbReady(): Promise<void> {
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: 10,
               idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 3_500,
+              connectionTimeoutMillis: 10_000,
             };
 
-        const candidate = new Pool(poolConfig);
-        candidate.on('error', (err) => {
-          console.error('[db] idle client error', err.message);
-        });
-        try {
-          await candidate.query('SELECT 1');
-          await bootstrapExternalPostgres(candidate);
-          pgPool = candidate;
-          dbMode = 'postgres';
-          lastInitError = null;
-          console.log('[db] connected to PostgreSQL');
-          return;
-        } catch (err: any) {
-          console.warn('[db] PostgreSQL connection failed:', err?.message ?? err);
-          await candidate.end().catch(() => undefined);
+        const poolCandidates = [primaryConfig];
+
+        // Supabase direct hosts (db.<ref>.supabase.co) are IPv6-only by default.
+        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Session Pooler.
+        if (hasUrl && config.databaseUrl.includes('db.nqaqptzvbrjvugortgof.supabase.co')) {
+          try {
+            const parsed = new URL(config.databaseUrl);
+            if (parsed.hostname === 'db.nqaqptzvbrjvugortgof.supabase.co') {
+              parsed.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
+              parsed.port = '5432';
+              if (parsed.username === 'postgres') {
+                parsed.username = 'postgres.nqaqptzvbrjvugortgof';
+              }
+              poolCandidates.push({
+                connectionString: parsed.toString(),
+                ssl: { rejectUnauthorized: false },
+                max: 10,
+                idleTimeoutMillis: 30_000,
+                connectionTimeoutMillis: 10_000,
+              });
+            }
+          } catch {
+            // ignore malformed URL fallback
+          }
+        } else if (
+          !hasUrl &&
+          config.pg.host === 'db.nqaqptzvbrjvugortgof.supabase.co' &&
+          hasPgPassword
+        ) {
+          poolCandidates.push({
+            host: 'aws-1-ap-northeast-1.pooler.supabase.com',
+            port: 5432,
+            database: config.pg.database,
+            user:
+              config.pg.user === 'postgres'
+                ? 'postgres.nqaqptzvbrjvugortgof'
+                : config.pg.user,
+            password: config.pg.password,
+            ssl: { rejectUnauthorized: false },
+            max: 10,
+            idleTimeoutMillis: 30_000,
+            connectionTimeoutMillis: 10_000,
+          });
+        }
+
+        for (const poolConfig of poolCandidates) {
+          const candidate = new Pool(poolConfig);
+          candidate.on('error', (err) => {
+            console.error('[db] idle client error', err.message);
+          });
+          try {
+            await candidate.query('SELECT 1');
+            await bootstrapExternalPostgres(candidate);
+            pgPool = candidate;
+            dbMode = 'postgres';
+            lastInitError = null;
+            console.log('[db] connected to PostgreSQL');
+            return;
+          } catch (err: any) {
+            console.warn('[db] PostgreSQL connection failed:', err?.message ?? err);
+            await candidate.end().catch(() => undefined);
+          }
         }
       }
       await initPglite();
