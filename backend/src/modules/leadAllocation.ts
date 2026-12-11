@@ -33,6 +33,16 @@ const filterSchema = z.object({
   q: z.string().optional(),
 });
 
+function isUserOutOfOffice(preferences: any, todayYmd = new Date().toISOString().slice(0, 10)): boolean {
+  const avail = preferences && typeof preferences === 'object' ? preferences.availability : null;
+  if (!avail || avail.ooo_enabled !== true) return false;
+  const start = typeof avail.ooo_start === 'string' && avail.ooo_start ? avail.ooo_start : null;
+  const end = typeof avail.ooo_end === 'string' && avail.ooo_end ? avail.ooo_end : null;
+  if (start && todayYmd < start) return false;
+  if (end && todayYmd > end) return false;
+  return true;
+}
+
 async function loadAssigneeCandidates(tenantId: string, userIds?: string[]): Promise<AssigneeCandidate[]> {
   const params: unknown[] = [tenantId];
   let filterSql = '';
@@ -41,7 +51,7 @@ async function loadAssigneeCandidates(tenantId: string, userIds?: string[]): Pro
     filterSql = `AND u.id = ANY($${params.length}::uuid[])`;
   }
   const rows = await query<any>(
-    `SELECT u.id, u.full_name, (u.status = 'active') AS user_active, tu.status AS membership_status,
+    `SELECT u.id, u.full_name, u.preferences, (u.status = 'active') AS user_active, tu.status AS membership_status,
             COALESCE(w.weight, 10) AS weight,
             COALESCE(w.max_active_leads, 30) AS max_active_leads,
             COALESCE(w.is_available, true) AS is_available,
@@ -59,11 +69,12 @@ async function loadAssigneeCandidates(tenantId: string, userIds?: string[]): Pro
       ORDER BY u.full_name ASC`,
     params,
   );
+  const todayYmd = new Date().toISOString().slice(0, 10);
   return rows.map((r) => ({
     userId: r.id,
     fullName: r.full_name,
     isActive: Boolean(r.user_active) && r.membership_status === 'active',
-    isAvailable: Boolean(r.is_available),
+    isAvailable: Boolean(r.is_available) && !isUserOutOfOffice(r.preferences, todayYmd),
     weight: Number(r.weight) || 10,
     maxActiveLeads: Number(r.max_active_leads) || 30,
     currentActiveLeads: Number(r.active_leads) || 0,
@@ -171,15 +182,15 @@ router.get(
   requirePermission('leads:read'),
   asyncHandler(async (req, res) => {
     const rows = await query<any>(
-      `SELECT u.id AS user_id, u.full_name, u.email, u.avatar_initials,
-              tu.title, tu.status AS membership_status, (u.status = 'active') AS user_active,
+      `SELECT u.id AS user_id, u.full_name, u.email, u.avatar_initials, u.avatar_url, u.preferences,
+              tu.title, tu.department, tu.employee_code, tu.status AS membership_status, (u.status = 'active') AS user_active,
               r.name AS role_name, r.code AS role_code,
               COALESCE(w.weight, 10) AS weight,
               COALESCE(w.max_active_leads, 30) AS max_active_leads,
               COALESCE(w.is_available, true) AS is_available,
               COALESCE(w.skills, '{}') AS skills,
               COALESCE(w.territories, '{}') AS territories,
-              COALESCE(w.team, 'Sales') AS team,
+              COALESCE(w.team, tu.department, 'Sales') AS team,
               COALESCE(w.working_hours_start, '09:30') AS working_hours_start,
               COALESCE(w.working_hours_end, '18:30') AS working_hours_end,
               (SELECT COUNT(*)::int FROM leads l
@@ -196,12 +207,22 @@ router.get(
         ORDER BY (tu.status = 'active' AND u.status = 'active') DESC, u.full_name ASC`,
       [req.ctx.tenantId],
     );
+    const todayYmd = new Date().toISOString().slice(0, 10);
     const enriched = rows.map((r) => {
       const maxCap = Math.max(1, Number(r.max_active_leads) || 30);
       const active = Number(r.active_leads) || 0;
+      const oooActive = isUserOutOfOffice(r.preferences, todayYmd);
+      const availObj = r.preferences && typeof r.preferences === 'object' ? r.preferences.availability : null;
+      const effectiveAvailable = Boolean(r.is_available) && !oooActive;
+      const { preferences: _prefs, ...rest } = r;
       return {
-        ...r,
-        is_eligible: r.membership_status === 'active' && Boolean(r.user_active) && Boolean(r.is_available),
+        ...rest,
+        is_available: effectiveAvailable,
+        ooo_enabled: oooActive,
+        ooo_message: availObj?.ooo_message ?? null,
+        ooo_start: availObj?.ooo_start ?? null,
+        ooo_end: availObj?.ooo_end ?? null,
+        is_eligible: r.membership_status === 'active' && Boolean(r.user_active) && effectiveAvailable,
         remaining_capacity: Math.max(0, maxCap - active),
         utilization_pct: Math.min(100, Math.round((active / maxCap) * 100)),
       };

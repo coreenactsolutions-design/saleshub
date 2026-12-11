@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
@@ -20,6 +21,8 @@ export interface AuthContext {
   isPlatformAdmin: boolean;
   entitlements: string[];
   sessionId?: string;
+  authMethod?: 'session' | 'api_token';
+  tokenId?: string;
 }
 
 declare global {
@@ -40,6 +43,53 @@ export interface TokenPayload {
 
 export function signToken(payload: TokenPayload) {
   return jwt.sign(payload, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+}
+
+const SCOPE_PERMISSION_MAP: Record<string, string[]> = {
+  'read:crm': [
+    'dashboard:read', 'leads:read', 'accounts:read', 'contacts:read', 'opportunities:read',
+    'tasks:read', 'tasks:view_team', 'tasks:view_all', 'activities:read', 'products:read',
+    'quotations:read', 'orders:read', 'invoices:read', 'payments:read', 'projects:read',
+    'tickets:read', 'contracts:read', 'campaigns:read', 'partners:read', 'reports:read',
+  ],
+  'write:tasks': ['tasks:read', 'tasks:write', 'tasks:assign', 'activities:read', 'activities:write'],
+  'write:leads': ['leads:read', 'leads:write', 'leads:assign', 'contacts:read', 'contacts:write', 'accounts:read', 'opportunities:read', 'opportunities:write'],
+  'read:reports': ['dashboard:read', 'reports:read', 'reports:export'],
+  'admin:all': ['*'],
+};
+
+export function narrowPermissionsForTokenScopes(rolePermissions: string[], tokenScopes: string[]): string[] {
+  if (!Array.isArray(tokenScopes) || tokenScopes.length === 0) return [];
+  if (tokenScopes.includes('*') || tokenScopes.includes('admin:all')) {
+    return rolePermissions;
+  }
+
+  const allowedCandidates = new Set<string>();
+  for (const scope of tokenScopes) {
+    if (scope === 'read:*' || scope === 'read:all') {
+      for (const p of rolePermissions) {
+        if (p === '*') allowedCandidates.add('*:read');
+        else if (p.endsWith(':read') || p.endsWith(':*')) {
+          allowedCandidates.add(p.endsWith(':*') ? `${p.split(':')[0]}:read` : p);
+        }
+      }
+      continue;
+    }
+    const mapped = SCOPE_PERMISSION_MAP[scope];
+    if (mapped) {
+      mapped.forEach((p) => allowedCandidates.add(p));
+    } else if (scope.includes(':')) {
+      allowedCandidates.add(scope);
+    }
+  }
+
+  const effective: string[] = [];
+  for (const cand of allowedCandidates) {
+    if (can(rolePermissions, cand)) {
+      effective.push(cand);
+    }
+  }
+  return effective;
 }
 
 export async function loadContext(userId: string, tenantId: string): Promise<AuthContext | null> {
@@ -114,8 +164,41 @@ export async function loadContext(userId: string, tenantId: string): Promise<Aut
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {
     const header = req.headers.authorization ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
     if (!token) throw unauthorized();
+
+    if (token.startsWith('flo_pat_')) {
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      const pat = await one<{
+        id: string; user_id: string; tenant_id: string; scopes: string[];
+        expires_at: string | null; revoked_at: string | null; user_status: string;
+      }>(
+        `SELECT t.id, t.user_id, t.tenant_id, t.scopes, t.expires_at, t.revoked_at, u.status AS user_status
+           FROM user_api_tokens t
+           JOIN users u ON u.id = t.user_id
+          WHERE t.token_hash = $1`,
+        [tokenHash],
+      );
+      if (!pat || pat.revoked_at || pat.user_status !== 'active') {
+        throw unauthorized('API token is invalid or has been revoked.');
+      }
+      if (pat.expires_at && new Date(pat.expires_at).getTime() <= Date.now()) {
+        throw unauthorized('API token has expired.');
+      }
+      const ctx = await loadContext(pat.user_id, pat.tenant_id);
+      if (!ctx) throw unauthorized('Your access to this workspace has been removed.');
+      ctx.permissions = narrowPermissionsForTokenScopes(ctx.permissions, pat.scopes ?? []);
+      ctx.authMethod = 'api_token';
+      ctx.tokenId = pat.id;
+      await query(
+        `UPDATE user_api_tokens SET last_used_at = now()
+          WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')`,
+        [pat.id],
+      ).catch(() => undefined);
+      req.ctx = ctx;
+      return next();
+    }
+
     let decoded: TokenPayload;
     try {
       decoded = jwt.verify(token, config.jwtSecret) as TokenPayload;
@@ -163,6 +246,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     const ctx = await loadContext(decoded.sub, tenantId);
     if (!ctx) throw unauthorized('Your access to this workspace has been removed.');
     ctx.sessionId = decoded.sid;
+    ctx.authMethod = 'session';
     req.ctx = ctx;
     next();
   } catch (err) {

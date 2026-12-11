@@ -5,7 +5,7 @@ import { one, query, withTransaction } from '../db';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { recordAudit, notify } from '../core/audit';
 import { nextCode } from '../core/numbering';
-import { can } from '../core/permissions';
+import { can, canAny } from '../core/permissions';
 import { emitIntelligenceEvent } from '../ai/recommendationEngine';
 
 const router = Router();
@@ -354,10 +354,12 @@ router.get(
     }
 
     const rows = await query(
-      `SELECT u.id, u.full_name, u.email, u.avatar_initials, tu.title, r.name AS role_name, r.code AS role_code,
+      `SELECT u.id, u.full_name, u.email, u.avatar_initials, u.avatar_url, tu.title, tu.department, tu.employee_code,
+              r.name AS role_name, r.code AS role_code,
               COALESCE(law.max_active_leads, 30) AS max_active_leads,
-              COALESCE(law.is_available, true) AS is_available,
-              COALESCE(law.team, 'General') AS team,
+              (COALESCE(law.is_available, true) AND COALESCE(u.preferences->'availability'->>'ooo_enabled', 'false') <> 'true') AS is_available,
+              (COALESCE(u.preferences->'availability'->>'ooo_enabled', 'false') = 'true') AS ooo_enabled,
+              COALESCE(law.team, tu.department, 'General') AS team,
               (SELECT COUNT(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.owner_id = u.id AND t.status IN ('open','in_progress','waiting','blocked') AND t.is_template = false) AS open_tasks,
               (SELECT COUNT(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.owner_id = u.id AND t.status = 'in_progress' AND t.is_template = false) AS in_progress_tasks,
               (SELECT COUNT(*)::int FROM tasks t WHERE t.tenant_id = $1 AND t.owner_id = u.id AND t.status IN ('open','in_progress','waiting','blocked') AND t.due_date < now() AND t.is_template = false) AS overdue_tasks,
@@ -391,10 +393,11 @@ router.get(
     const canSeeTeam = can(req.ctx.permissions, 'tasks:view_all') || can(req.ctx.permissions, 'tasks:view_team');
     const effectiveOwner = scope === 'personal' || !canSeeTeam ? req.ctx.userId : ownerFilter;
 
-    const settings = await one<{ timezone: string }>(
-      'SELECT timezone FROM productivity_settings WHERE tenant_id = $1',
-      [t],
-    );
+    const [settings, userLocale] = await Promise.all([
+      one<{ timezone: string }>('SELECT timezone FROM productivity_settings WHERE tenant_id = $1', [t]),
+      one<{ timezone: string | null }>(`SELECT preferences->'locale'->>'timezone' AS timezone FROM users WHERE id = $1`, [req.ctx.userId]),
+    ]);
+    const effectiveTimezone = userLocale?.timezone || settings?.timezone || 'Asia/Kolkata';
 
     const events: any[] = [];
     if (scope !== 'activities') {
@@ -406,7 +409,7 @@ router.get(
       }
       const taskRows = await query<any>(
         `SELECT tk.id, tk.code, tk.title, tk.category, tk.priority, tk.status,
-                tk.start_date, tk.due_date, tk.owner_id, u.full_name AS owner_name,
+                tk.start_date, tk.due_date, tk.owner_id, u.full_name AS owner_name, u.avatar_url AS owner_avatar_url,
                 a.legal_name AS account_name, l.subject AS lead_subject
            FROM tasks tk
            LEFT JOIN users u ON u.id = tk.owner_id
@@ -432,6 +435,7 @@ router.get(
           end_at: r.due_date,
           owner_id: r.owner_id,
           owner_name: r.owner_name,
+          owner_avatar_url: r.owner_avatar_url,
           account_name: r.account_name,
           lead_subject: r.lead_subject,
         });
@@ -448,7 +452,7 @@ router.get(
       const actRows = await query<any>(
         `SELECT act.id, act.code, act.type, act.channel, act.subject, act.priority, act.status,
                 act.due_at, act.duration_mins, act.location, act.meeting_url, act.owner_id,
-                u.full_name AS owner_name, a.legal_name AS account_name, l.subject AS lead_subject
+                u.full_name AS owner_name, u.avatar_url AS owner_avatar_url, a.legal_name AS account_name, l.subject AS lead_subject
            FROM activities act
            LEFT JOIN users u ON u.id = act.owner_id
            LEFT JOIN accounts a ON a.id = act.account_id
@@ -480,6 +484,7 @@ router.get(
           meeting_url: r.meeting_url,
           owner_id: r.owner_id,
           owner_name: r.owner_name,
+          owner_avatar_url: r.owner_avatar_url,
           account_name: r.account_name,
           lead_subject: r.lead_subject,
         });
@@ -489,7 +494,7 @@ router.get(
     events.sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
     res.json({
       data: {
-        timezone: settings?.timezone ?? 'Asia/Kolkata',
+        timezone: effectiveTimezone,
         from,
         to,
         events,
@@ -543,30 +548,35 @@ router.get(
   requirePermission('tasks:read'),
   asyncHandler(async (req, res) => {
     const t = req.ctx.tenantId;
-    const tasks = await query<any>(
-      `SELECT id, code, title, description, due_date, priority, status
-         FROM tasks
-        WHERE tenant_id = $1 AND is_template = false AND status NOT IN ('cancelled')
-          AND due_date IS NOT NULL
-          AND (owner_id = $2 OR $3 = true)
-        ORDER BY due_date ASC LIMIT 100`,
-      [t, req.ctx.userId, can(req.ctx.permissions, 'tasks:view_all')],
-    );
-    const acts = await query<any>(
-      `SELECT id, code, type, subject, notes, due_at, duration_mins, location, meeting_url
-         FROM activities
-        WHERE tenant_id = $1 AND status <> 'cancelled' AND due_at IS NOT NULL
-          AND (owner_id = $2 OR $3 = true)
-        ORDER BY due_at ASC LIMIT 100`,
-      [t, req.ctx.userId, can(req.ctx.permissions, 'tasks:view_all')],
-    );
+    const [tasks, acts, userLocale, prodSettings] = await Promise.all([
+      query<any>(
+        `SELECT id, code, title, description, due_date, priority, status
+           FROM tasks
+          WHERE tenant_id = $1 AND is_template = false AND status NOT IN ('cancelled')
+            AND due_date IS NOT NULL
+            AND (owner_id = $2 OR $3 = true)
+          ORDER BY due_date ASC LIMIT 100`,
+        [t, req.ctx.userId, can(req.ctx.permissions, 'tasks:view_all')],
+      ),
+      query<any>(
+        `SELECT id, code, type, subject, notes, due_at, duration_mins, location, meeting_url
+           FROM activities
+          WHERE tenant_id = $1 AND status <> 'cancelled' AND due_at IS NOT NULL
+            AND (owner_id = $2 OR $3 = true)
+          ORDER BY due_at ASC LIMIT 100`,
+        [t, req.ctx.userId, can(req.ctx.permissions, 'tasks:view_all')],
+      ),
+      one<{ timezone: string | null }>(`SELECT preferences->'locale'->>'timezone' AS timezone FROM users WHERE id = $1`, [req.ctx.userId]),
+      one<{ timezone: string }>('SELECT timezone FROM productivity_settings WHERE tenant_id = $1', [t]),
+    ]);
+    const icsTimezone = userLocale?.timezone || prodSettings?.timezone || 'Asia/Kolkata';
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//FLO360//Coreenact Productivity Calendar//EN',
       'CALSCALE:GREGORIAN',
       'X-WR-CALNAME:FLO360 CRM Schedule',
-      'X-WR-TIMEZONE:Asia/Kolkata',
+      `X-WR-TIMEZONE:${icsTimezone}`,
     ];
     for (const tk of tasks) {
       const dt = new Date(tk.due_date);
@@ -690,8 +700,8 @@ router.get(
     const rows = await query(
       `SELECT tk.*,
               COALESCE(tk.source_origin, 'user') AS source_origin,
-              u.full_name AS owner_name, u.avatar_initials AS owner_initials,
-              cr.full_name AS creator_name,
+              u.full_name AS owner_name, u.avatar_initials AS owner_initials, u.avatar_url AS owner_avatar_url,
+              cr.full_name AS creator_name, cr.avatar_url AS creator_avatar_url,
               rev.full_name AS reviewer_name,
               a.legal_name AS account_name,
               l.code AS lead_code, l.subject AS lead_subject,
@@ -701,7 +711,7 @@ router.get(
               (SELECT COUNT(*)::int FROM task_checklists tc WHERE tc.task_id = tk.id) AS checklist_total,
               (SELECT COUNT(*)::int FROM task_checklists tc WHERE tc.task_id = tk.id AND tc.is_done = true) AS checklist_done,
               (SELECT COUNT(*)::int FROM task_comments tm WHERE tm.task_id = tk.id) AS comment_count,
-              (SELECT COALESCE(json_agg(json_build_object('user_id', ta.user_id, 'full_name', au.full_name, 'role', ta.role)), '[]'::json)
+              (SELECT COALESCE(json_agg(json_build_object('user_id', ta.user_id, 'full_name', au.full_name, 'avatar_url', au.avatar_url, 'role', ta.role)), '[]'::json)
                  FROM task_assignees ta JOIN users au ON au.id = ta.user_id WHERE ta.task_id = tk.id) AS assignees
          FROM tasks tk
          LEFT JOIN users u ON u.id = tk.owner_id
@@ -750,6 +760,9 @@ router.post(
     const parsed = createTaskSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid task payload');
     const data = parsed.data;
+    if (data.is_template && !canAny(req.ctx.permissions, ['tasks:view_all', 'workflows:write', 'tenants:write'])) {
+      throw forbidden('Manager or Administrator permission is required to create task templates');
+    }
     const ownerId = data.owner_id ?? req.ctx.userId;
     const assigneeList = Array.from(new Set([ownerId, ...(data.assignee_ids ?? [])]));
     const userNames = await assertActiveTenantUsers(req.ctx.tenantId, [
@@ -854,7 +867,7 @@ router.get(
     const task = await one<any>(
       `SELECT tk.*,
               COALESCE(tk.source_origin, 'user') AS source_origin,
-              u.full_name AS owner_name, cr.full_name AS creator_name, rev.full_name AS reviewer_name,
+              u.full_name AS owner_name, u.avatar_url AS owner_avatar_url, cr.full_name AS creator_name, rev.full_name AS reviewer_name,
               a.legal_name AS account_name, l.code AS lead_code, l.subject AS lead_subject,
               o.code AS opportunity_code, o.name AS opportunity_name,
               p.code AS project_code, p.name AS project_name,
@@ -875,7 +888,7 @@ router.get(
 
     const [assignees, checklists, comments, attachments, dependencies, history, reminders] = await Promise.all([
       query<any>(
-        `SELECT ta.*, u.full_name, u.email, u.avatar_initials
+        `SELECT ta.*, u.full_name, u.email, u.avatar_initials, u.avatar_url
            FROM task_assignees ta JOIN users u ON u.id = ta.user_id
           WHERE ta.tenant_id = $1 AND ta.task_id = $2 ORDER BY ta.assigned_at ASC`,
         [t, task.id],
@@ -934,6 +947,9 @@ router.patch(
       req.ctx.tenantId, req.params.id,
     ]);
     if (!existing) throw notFound('Task not found');
+    if ((existing.is_template || d.is_template) && !canAny(req.ctx.permissions, ['tasks:view_all', 'workflows:write', 'tenants:write'])) {
+      throw forbidden('Manager or Administrator permission is required to modify task templates');
+    }
 
     if (d.owner_id) await assertActiveTenantUsers(req.ctx.tenantId, [d.owner_id]);
     if (d.reviewer_id) await assertActiveTenantUsers(req.ctx.tenantId, [d.reviewer_id]);

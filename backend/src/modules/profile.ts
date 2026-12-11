@@ -602,6 +602,11 @@ router.patch(
       [req.ctx.userId],
     );
     const curr = mergePreferences(currentRow?.preferences);
+    const nextAvailability = { ...curr.availability, ...(patch.availability ?? {}) };
+    if (nextAvailability.ooo_start && nextAvailability.ooo_end && nextAvailability.ooo_end < nextAvailability.ooo_start) {
+      throw badRequest('Out-of-office end date cannot be earlier than start date');
+    }
+
     const next: UserPreferences = {
       notifications: {
         ...curr.notifications,
@@ -618,7 +623,7 @@ router.patch(
         },
       },
       locale: { ...curr.locale, ...(patch.locale ?? {}) },
-      availability: { ...curr.availability, ...(patch.availability ?? {}) },
+      availability: nextAvailability,
     };
 
     await query('UPDATE users SET preferences = $2::jsonb WHERE id = $1', [req.ctx.userId, JSON.stringify(next)]);
@@ -1071,6 +1076,24 @@ router.delete(
 router.get(
   '/support',
   asyncHandler(async (req, res) => {
+    const scopeWorkspace = req.query.scope === 'workspace';
+    if (scopeWorkspace) {
+      if (!canAny(req.ctx.permissions, ['users:write', 'tenants:write'])) {
+        throw forbidden('Administrator permission is required to view all workspace support requests.');
+      }
+      const rows = await query(
+        `SELECT sr.id, sr.user_id, u.full_name AS requester_name, u.email AS requester_email,
+                sr.subject, sr.category, sr.priority, sr.description, sr.status, sr.created_at, sr.updated_at
+           FROM user_support_requests sr
+           JOIN users u ON u.id = sr.user_id
+          WHERE sr.tenant_id = $1
+          ORDER BY CASE WHEN sr.status IN ('open','in_review') THEN 0 ELSE 1 END, sr.created_at DESC
+          LIMIT 50`,
+        [req.ctx.tenantId],
+      );
+      return res.json({ data: rows });
+    }
+
     const rows = await query(
       `SELECT id, subject, category, priority, description, status, created_at, updated_at
          FROM user_support_requests
@@ -1134,6 +1157,53 @@ router.post(
     });
 
     res.status(201).json({ data: created });
+  }),
+);
+
+router.patch(
+  '/support/:id',
+  asyncHandler(async (req, res) => {
+    if (!canAny(req.ctx.permissions, ['users:write', 'tenants:write'])) {
+      throw forbidden('Administrator permission is required to update support requests.');
+    }
+    const schema = z.object({
+      status: z.enum(['open', 'in_review', 'resolved', 'closed']),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest('Valid support status is required');
+
+    const updated = await one<{ id: string; user_id: string; subject: string; status: string }>(
+      `UPDATE user_support_requests
+          SET status = $3, updated_at = now()
+        WHERE id = $1 AND tenant_id = $2
+        RETURNING id, user_id, subject, status`,
+      [req.params.id, req.ctx.tenantId, parsed.data.status],
+    );
+    if (!updated) throw notFound('Support request not found');
+
+    if (updated.user_id !== req.ctx.userId) {
+      await notify(
+        req.ctx.tenantId,
+        updated.user_id,
+        `Support request updated: ${updated.subject}`,
+        `Status changed to ${updated.status.replace('_', ' ')} by ${req.ctx.userName}`,
+        '/profile/support',
+        updated.status === 'resolved' ? 'success' : 'info',
+      );
+    }
+
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'profile_support',
+      entityId: updated.id,
+      action: 'update',
+      summary: `Marked support request "${updated.subject}" as ${updated.status}`,
+      ip: clientIp(req),
+    });
+
+    res.json({ data: updated });
   }),
 );
 

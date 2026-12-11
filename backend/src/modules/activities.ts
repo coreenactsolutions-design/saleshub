@@ -169,6 +169,7 @@ router.get(
     const rows = await query(
       `SELECT t.*,
               u.full_name AS owner_name,
+              u.avatar_url AS owner_avatar_url,
               a.legal_name AS account_name,
               l.code AS lead_code, l.subject AS lead_subject,
               o.code AS opportunity_code, o.name AS opportunity_name,

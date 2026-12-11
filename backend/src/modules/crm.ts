@@ -666,7 +666,9 @@ router.get(
   '/team',
   asyncHandler(async (req, res) => {
     const rows = await query(
-      `SELECT u.id, u.full_name, u.email, u.avatar_initials, tu.title, r.name AS role_name
+      `SELECT u.id, u.full_name, u.email, u.avatar_initials, u.avatar_url,
+              tu.title, tu.department, tu.employee_code, r.name AS role_name,
+              (COALESCE(u.preferences->'availability'->>'ooo_enabled', 'false') = 'true') AS ooo_enabled
          FROM tenant_users tu
          JOIN users u ON u.id = tu.user_id
          JOIN roles r ON r.id = tu.role_id

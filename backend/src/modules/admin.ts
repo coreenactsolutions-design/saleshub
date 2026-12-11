@@ -22,12 +22,17 @@ router.get(
   requirePermission('users:read'),
   asyncHandler(async (req, res) => {
     const rows = await query(
-      `SELECT u.id, u.full_name, u.email, u.phone, u.status AS user_status, u.last_login_at,
-              u.avatar_initials, tu.id AS membership_id, tu.title, tu.status,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.mobile, u.status AS user_status, u.last_login_at,
+              u.avatar_initials, u.avatar_url, u.mfa_enabled,
+              tu.id AS membership_id, tu.title, tu.status,
+              tu.employee_code, tu.department, tu.reporting_manager_id,
+              mgr.full_name AS manager_name,
+              tu.joining_date::text AS joining_date, tu.employment_status,
               r.id AS role_id, r.name AS role_name, r.code AS role_code
          FROM tenant_users tu
          JOIN users u ON u.id = tu.user_id
          JOIN roles r ON r.id = tu.role_id
+         LEFT JOIN users mgr ON mgr.id = tu.reporting_manager_id
         WHERE tu.tenant_id = $1 ORDER BY u.full_name`,
       [req.ctx.tenantId],
     );
@@ -39,7 +44,14 @@ router.post(
   '/users',
   requirePermission('users:write'),
   asyncHandler(async (req, res) => {
-    const { email, fullName, roleId, title, password } = req.body ?? {};
+    const body = req.body ?? {};
+    const { email, fullName, roleId, title, password, mobile } = body;
+    const employeeCode = body.employeeCode ?? body.employee_code ?? null;
+    const department = body.department ?? null;
+    const reportingManagerId = body.reportingManagerId ?? body.reporting_manager_id ?? null;
+    const joiningDate = body.joiningDate ?? body.joining_date ?? null;
+    const employmentStatus = body.employmentStatus ?? body.employment_status ?? 'active';
+
     if (!email || !roleId) throw badRequest('Email and role are required');
     const role = await one<{ id: string }>(
       'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
@@ -47,15 +59,30 @@ router.post(
     );
     if (!role) throw badRequest('Role not found in this workspace');
 
+    if (joiningDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(joiningDate))) {
+      throw badRequest('joining_date must be YYYY-MM-DD');
+    }
+    const allowedEmpStatuses = new Set(['active', 'probation', 'on_leave', 'notice', 'inactive']);
+    if (!allowedEmpStatuses.has(String(employmentStatus))) {
+      throw badRequest('Invalid employment_status');
+    }
+    if (reportingManagerId) {
+      const mgr = await one<{ id: string }>(
+        `SELECT user_id AS id FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 AND status <> 'disabled'`,
+        [req.ctx.tenantId, reportingManagerId],
+      );
+      if (!mgr) throw badRequest('Reporting manager must be an active member of this workspace');
+    }
+
     const created = await withTransaction(async (client) => {
       let user = await client.query('SELECT * FROM users WHERE lower(email) = lower($1)', [email]);
       if (!user.rows[0]) {
         const tempPassword = password ?? `Welcome@${Math.random().toString(36).slice(2, 8)}`;
         const hash = await bcrypt.hash(tempPassword, 10);
         user = await client.query(
-          `INSERT INTO users (email, full_name, password_hash, avatar_initials)
-           VALUES (lower($1), $2, $3, $4) RETURNING *`,
-          [email, fullName ?? email.split('@')[0], hash,
+          `INSERT INTO users (email, full_name, password_hash, mobile, avatar_initials)
+           VALUES (lower($1), $2, $3, $4, $5) RETURNING *`,
+          [email, fullName ?? email.split('@')[0], hash, mobile ?? null,
            (fullName ?? email).split(' ').map((s: string) => s[0]).join('').slice(0, 2).toUpperCase()],
         );
       }
@@ -72,9 +99,13 @@ router.post(
         throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${sub.rows[0].seats}). Upgrade your plan or remove inactive members.`);
       }
       const membership = await client.query(
-        `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
-         VALUES ($1,$2,$3,$4,'active') RETURNING *`,
-        [req.ctx.tenantId, user.rows[0].id, roleId, title ?? null],
+        `INSERT INTO tenant_users
+           (tenant_id, user_id, role_id, title, status, employee_code, department, reporting_manager_id, joining_date, employment_status)
+         VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$9) RETURNING *`,
+        [
+          req.ctx.tenantId, user.rows[0].id, roleId, title ?? null,
+          employeeCode, department, reportingManagerId, joiningDate, employmentStatus,
+        ],
       );
       await client.query(
         'UPDATE subscriptions SET seats_used = seats_used + 1 WHERE tenant_id = $1',
@@ -96,7 +127,41 @@ router.patch(
   '/users/:userId',
   requirePermission('users:write'),
   asyncHandler(async (req, res) => {
-    const { roleId, status, title } = req.body ?? {};
+    const body = req.body ?? {};
+    const { roleId, status, title } = body;
+    const employeeCode = body.employeeCode !== undefined ? body.employeeCode : body.employee_code;
+    const department = body.department;
+    const reportingManagerId = body.reportingManagerId !== undefined ? body.reportingManagerId : body.reporting_manager_id;
+    const joiningDate = body.joiningDate !== undefined ? body.joiningDate : body.joining_date;
+    const employmentStatus = body.employmentStatus !== undefined ? body.employmentStatus : body.employment_status;
+
+    if (roleId) {
+      const role = await one<{ id: string }>(
+        'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
+        [roleId, req.ctx.tenantId],
+      );
+      if (!role) throw badRequest('Role not found in this workspace');
+    }
+    if (joiningDate !== undefined && joiningDate !== null && joiningDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(String(joiningDate))) {
+      throw badRequest('joining_date must be YYYY-MM-DD');
+    }
+    if (employmentStatus !== undefined) {
+      const allowedEmpStatuses = new Set(['active', 'probation', 'on_leave', 'notice', 'inactive']);
+      if (!allowedEmpStatuses.has(String(employmentStatus))) {
+        throw badRequest('Invalid employment_status');
+      }
+    }
+    if (reportingManagerId) {
+      if (reportingManagerId === req.params.userId) {
+        throw badRequest('An employee cannot be assigned as their own reporting manager');
+      }
+      const mgr = await one<{ id: string }>(
+        `SELECT user_id AS id FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 AND status <> 'disabled'`,
+        [req.ctx.tenantId, reportingManagerId],
+      );
+      if (!mgr) throw badRequest('Reporting manager must be an active member of this workspace');
+    }
+
     const row = await withTransaction(async (client) => {
       const m = await client.query(
         'SELECT * FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE',
@@ -107,15 +172,46 @@ router.patch(
         throw conflict('You cannot disable your own access');
       }
       const updated = await client.query(
-        `UPDATE tenant_users SET role_id = COALESCE($3, role_id), status = COALESCE($4, status),
-                title = COALESCE($5, title)
-          WHERE tenant_id = $1 AND user_id = $2 RETURNING *`,
-        [req.ctx.tenantId, req.params.userId, roleId ?? null, status ?? null, title ?? null],
+        `UPDATE tenant_users
+            SET role_id = COALESCE($3, role_id),
+                status = COALESCE($4, status),
+                title = CASE WHEN $5::boolean THEN $6 ELSE title END,
+                employee_code = CASE WHEN $7::boolean THEN $8 ELSE employee_code END,
+                department = CASE WHEN $9::boolean THEN $10 ELSE department END,
+                reporting_manager_id = CASE WHEN $11::boolean THEN $12::uuid ELSE reporting_manager_id END,
+                joining_date = CASE WHEN $13::boolean THEN $14::date ELSE joining_date END,
+                employment_status = COALESCE($15, employment_status)
+          WHERE tenant_id = $1 AND user_id = $2
+          RETURNING *`,
+        [
+          req.ctx.tenantId,
+          req.params.userId,
+          roleId ?? null,
+          status ?? null,
+          title !== undefined,
+          title ? title : null,
+          employeeCode !== undefined,
+          employeeCode ? employeeCode : null,
+          department !== undefined,
+          department ? department : null,
+          reportingManagerId !== undefined,
+          reportingManagerId ? reportingManagerId : null,
+          joiningDate !== undefined,
+          joiningDate ? joiningDate : null,
+          employmentStatus ?? null,
+        ],
       );
       await recordAudit(
-        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-          entity: 'users', entityId: req.params.userId, action: 'update',
-          summary: `Updated workspace member`, changes: { roleId, status, title } },
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'users',
+          entityId: req.params.userId,
+          action: 'update',
+          summary: 'Updated workspace member profile & HR attributes',
+          changes: { roleId, status, title, employeeCode, department, reportingManagerId, joiningDate, employmentStatus },
+        },
         client,
       );
       return updated.rows[0];
