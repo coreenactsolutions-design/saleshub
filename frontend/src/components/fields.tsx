@@ -3,14 +3,15 @@ import { api } from '../lib/api';
 import { refSources, type Field } from '../lib/resources';
 
 export function useRefOptions(ref?: string) {
+  const source = ref ? refSources[ref] : undefined;
   return useQuery({
     queryKey: ['ref', ref],
-    enabled: Boolean(ref),
+    enabled: Boolean(source),
     staleTime: 60_000,
-    queryFn: async () => {
-      const source = refSources[ref!];
-      const res = await api<{ data: any[] }>(source.endpoint);
-      return res.data.map((r) => ({ value: r.id, label: source.label(r) }));
+    queryFn: () => api<{ data: any[] }>(source!.endpoint),
+    select: (res) => {
+      const rows = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      return rows.map((r) => ({ value: r.id, label: source!.label(r) }));
     },
   });
 }

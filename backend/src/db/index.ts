@@ -77,22 +77,68 @@ async function initPglite(): Promise<void> {
   console.log('[db] in-memory PGlite ready with demo seed');
 }
 
+function shouldUseSsl(target: string): boolean {
+  const explicit = config.pg.ssl.toLowerCase();
+  if (explicit === 'false' || explicit === 'disable' || explicit === '0') return false;
+  if (explicit === 'true' || explicit === 'require' || explicit === '1') return true;
+  if (target.includes('sslmode=disable')) return false;
+  return !/(localhost|127\.0\.0\.1|^\/)/i.test(target);
+}
+
+async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
+  const check = await candidate.query<{ tbl: string | null }>(
+    "SELECT to_regclass('public.tenants') AS tbl",
+  );
+  if (!check.rows[0]?.tbl) {
+    console.log('[db] initializing Peoplehub schema on external PostgreSQL...');
+    const schemaFile = path.resolve(__dirname, '../../db/schema.sql');
+    const schemaSql = fs.readFileSync(schemaFile, 'utf8');
+    await candidate.query(schemaSql);
+  }
+  const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
+  if ((count.rows[0]?.c ?? 0) === 0) {
+    console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
+    const { seedAll } = await import('./seed');
+    await seedAll(candidate, { truncate: false });
+  }
+}
+
 export async function ensureDbReady(): Promise<void> {
   if (dbMode !== 'uninitialized') return;
   if (!initPromise) {
     initPromise = (async () => {
-      if (config.databaseUrl) {
-        const candidate = new Pool({
-          connectionString: config.databaseUrl,
-          max: 10,
-          idleTimeoutMillis: 30_000,
-          connectionTimeoutMillis: 2_500,
-        });
+      const hasUrl = Boolean(config.databaseUrl);
+      const hasPgPassword = Boolean(config.pg.password);
+
+      if (hasUrl || hasPgPassword) {
+        const sslTarget = hasUrl ? config.databaseUrl : config.pg.host;
+        const poolConfig = hasUrl
+          ? {
+              connectionString: config.databaseUrl,
+              ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
+              max: 10,
+              idleTimeoutMillis: 30_000,
+              connectionTimeoutMillis: 8_000,
+            }
+          : {
+              host: config.pg.host,
+              port: config.pg.port,
+              database: config.pg.database,
+              user: config.pg.user,
+              password: config.pg.password,
+              ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
+              max: 10,
+              idleTimeoutMillis: 30_000,
+              connectionTimeoutMillis: 8_000,
+            };
+
+        const candidate = new Pool(poolConfig);
         candidate.on('error', (err) => {
           console.error('[db] idle client error', err.message);
         });
         try {
           await candidate.query('SELECT 1');
+          await bootstrapExternalPostgres(candidate);
           pgPool = candidate;
           dbMode = 'postgres';
           console.log('[db] connected to PostgreSQL');
