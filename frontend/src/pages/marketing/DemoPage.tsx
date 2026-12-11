@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Calendar, Check } from 'lucide-react';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
+import { LaunchTimelineGraphic } from '@/components/marketing/LandingBlueprintGraphics';
+import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 
 const FOCUS_TRACKS = [
@@ -29,6 +31,7 @@ const FOCUS_TRACKS = [
 ];
 
 export default function DemoPage() {
+  const { theme } = useAuth();
   const [focusId, setFocusId] = useState<string>('pipeline');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -146,34 +149,34 @@ export default function DemoPage() {
                 })}
               </div>
 
-              {/* Animated 3-Step Timeline */}
-              <div key={focusId} className="mt-5 space-y-3 flo-enter">
-                {[
-                  { day: 'Day 1', title: 'Migration & Data Mapping', desc: track.day1, bg: '#b9e458', fg: '#1a2d08' },
-                  { day: 'Day 3', title: 'Workflow & Tax Calibration', desc: track.day3, bg: '#8ab4f8', fg: '#111316' },
-                  { day: 'Day 7', title: 'Live Workspace Launch', desc: track.day7, bg: '#212327', fg: '#ffffff' },
-                ].map((step, i) => (
-                  <div
-                    key={step.day}
-                    className="rounded-2xl p-4 flex items-start gap-3.5 flo-enter"
-                    style={{
-                      background: 'var(--surface-3)',
-                      border: '1px solid var(--line)',
-                      animationDelay: `${i * 75}ms`,
-                    }}
-                  >
-                    <span
-                      className="px-2.5 py-1 rounded-lg text-[11.5px] font-bold mono shrink-0"
-                      style={{ background: step.bg, color: step.fg }}
-                    >
-                      {step.day}
-                    </span>
-                    <div>
-                      <div className="text-[14px] font-semibold" style={{ fontFamily: 'var(--display)' }}>{step.title}</div>
-                      <div className="text-[13px] mt-0.5" style={{ color: 'var(--ink-soft)' }}>{step.desc}</div>
-                    </div>
-                  </div>
-                ))}
+              {/* Interactive 7-Day Geometric Blueprint Schematic */}
+              <div key={focusId} className="flo-enter">
+                <LaunchTimelineGraphic
+                  isDark={theme === 'dark'}
+                  phases={[
+                    {
+                      day: 'Day 01',
+                      span: 'D1 – D2',
+                      title: 'Migration & Mapping',
+                      detail: track.day1,
+                      deliverable: 'Templates imported',
+                    },
+                    {
+                      day: 'Day 03',
+                      span: 'D3 – D5',
+                      title: 'Workflow Calibration',
+                      detail: track.day3,
+                      deliverable: 'Rules verified',
+                    },
+                    {
+                      day: 'Day 07',
+                      span: 'D6 – D7',
+                      title: 'Live Workspace Launch',
+                      detail: track.day7,
+                      deliverable: 'Team active',
+                    },
+                  ]}
+                />
               </div>
             </div>
           </div>

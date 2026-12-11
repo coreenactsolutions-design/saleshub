@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { inrShort } from '@/lib/format';
 
 /* ============================================================================
@@ -1124,49 +1125,337 @@ export function RoiTrajectoryGraphic({
 }
 
 /* ============================================================================
-   10. 7-Day Launch Vertical Geometric Blueprint Timeline
+   10. 7-Day Guided Launch Interactive Geometric Blueprint Schematic
    ============================================================================ */
 
-export function LaunchTimelineGraphic({ isDark }: { isDark: boolean }) {
-  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(30,32,36,0.15)';
-  const nodeFill = isDark ? '#181b20' : '#ffffff';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
+export interface LaunchPhase {
+  day: string;
+  span: string;
+  title: string;
+  detail: string;
+  deliverable: string;
+}
+
+const DEFAULT_LAUNCH_PHASES: LaunchPhase[] = [
+  {
+    day: 'Day 01',
+    span: 'D1 – D2',
+    title: 'Data & Lead Migration',
+    detail: 'Excel lead sheets & customer master imported with deduplication and BANT scoring',
+    deliverable: '500-row sheets mapped',
+  },
+  {
+    day: 'Day 03',
+    span: 'D3 – D5',
+    title: 'GST & Approval Matrix',
+    detail: 'HSN/SAC rate cards, intra/inter-state GST splits & discount approval rules calibrated',
+    deliverable: 'CGST/SGST & IGST live',
+  },
+  {
+    day: 'Day 07',
+    span: 'D6 – D7',
+    title: 'Live Team Launch',
+    detail: 'Role-based workspaces, pipeline Kanban & SLA customer portal activated across branches',
+    deliverable: 'All reps onboarded',
+  },
+];
+
+export function LaunchTimelineGraphic({
+  isDark,
+  phases = DEFAULT_LAUNCH_PHASES,
+}: {
+  isDark: boolean;
+  phases?: LaunchPhase[];
+}) {
+  const [activeIdx, setActiveIdx] = useState<number>(2);
+
+  const bg = isDark ? '#14171c' : '#fafaf8';
+  const grid = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(30,32,36,0.048)';
+  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.13)';
+  const nodeFill = isDark ? '#1c2028' : '#ffffff';
+  const ink = isDark ? '#f1f3f5' : '#1e2024';
+  const muted = isDark ? '#8b919d' : '#6b707a';
   const lime = isDark ? '#b9e458' : '#659418';
+  const sky = isDark ? '#8ab4f8' : '#4e80e6';
   const amber = isDark ? '#f6cc46' : '#c28b00';
 
-  const steps = [
-    { day: 'Day 1', title: 'Excel lead & customer master migration', color: lime, shape: 'hex' as const },
-    { day: 'Day 3', title: 'GST tax rules, discounts & approval matrix', color: sky, shape: 'oct' as const },
-    { day: 'Day 7', title: 'Live team launch with role-based workspaces', color: amber, shape: 'dia' as const },
+  const colors = [lime, sky, amber];
+  const nodeXs = [56, 205, 504];
+  const barSpans = [
+    { x: 36, w: 156, y: 122 },
+    { x: 198, w: 174, y: 90 },
+    { x: 378, w: 158, y: 58 },
+  ];
+  const dayCoords = [
+    { label: 'D1', x: 56 },
+    { label: 'D2', x: 131 },
+    { label: 'D3', x: 205 },
+    { label: 'D4', x: 280 },
+    { label: 'D5', x: 355 },
+    { label: 'D6', x: 429 },
+    { label: 'D7', x: 504 },
   ];
 
+  const safeIdx = Math.min(activeIdx, phases.length - 1);
+  const activePhase = phases[safeIdx] ?? DEFAULT_LAUNCH_PHASES[0];
+  const activeColor = colors[safeIdx] ?? lime;
+  const activeNodeX = nodeXs[safeIdx] ?? nodeXs[0];
+
   return (
-    <div className="mt-6 relative space-y-4">
+    <div className="mt-5">
+      {/* Architectural 7-Day Blueprint Canvas */}
       <div
-        className="pointer-events-none absolute left-[17px] top-5 bottom-5 w-[1.5px]"
-        style={{ background: stroke }}
-        aria-hidden="true"
-      />
-      {steps.map((s) => (
-        <div key={s.day} className="relative flex items-center gap-3.5">
-          <svg width="36" height="36" viewBox="0 0 36 36" className="shrink-0 relative z-10" aria-hidden="true">
-            {s.shape === 'hex' && (
-              <polygon points="18,3 31,10.5 31,25.5 18,33 5,25.5 5,10.5" fill={nodeFill} stroke={s.color} strokeWidth="1.6" />
-            )}
-            {s.shape === 'oct' && (
-              <polygon points="12,4 24,4 32,12 32,24 24,32 12,32 4,24 4,12" fill={nodeFill} stroke={s.color} strokeWidth="1.6" />
-            )}
-            {s.shape === 'dia' && (
-              <polygon points="18,3 33,18 18,33 3,18" fill={nodeFill} stroke={s.color} strokeWidth="1.6" />
-            )}
-            <circle cx="18" cy="18" r="4" fill={s.color} />
-          </svg>
-          <div>
-            <div className="text-[11.5px] font-bold mono" style={{ color: s.color }}>{s.day}</div>
-            <div className="text-[13.5px] font-medium" style={{ color: 'var(--ink-soft)' }}>{s.title}</div>
-          </div>
-        </div>
-      ))}
+        className="rounded-2xl overflow-hidden"
+        style={{ background: bg, border: '1px solid var(--line)' }}
+      >
+        <svg
+          viewBox="0 0 560 210"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Interactive 7-day guided rollout geometric blueprint from Day 1 data migration through Day 3 GST calibration to Day 7 live launch"
+        >
+          <defs>
+            <pattern id="launchBlueprintGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke={grid} strokeWidth="1" />
+            </pattern>
+            <linearGradient id="launchSpineGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={lime} />
+              <stop offset="52%" stopColor={sky} />
+              <stop offset="100%" stopColor={amber} />
+            </linearGradient>
+          </defs>
+
+          <rect width="560" height="210" fill="url(#launchBlueprintGrid)" />
+
+          {/* Header calibration bar */}
+          <text x="24" y="26" fill={muted} fontSize="10" fontWeight="600" fontFamily="JetBrains Mono, monospace">
+            ROLLOUT BLUEPRINT · 7 DAYS
+          </text>
+          <text x="536" y="26" textAnchor="end" fill={activeColor} fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+            {activePhase.span} · {activePhase.deliverable}
+          </text>
+          <line x1="24" y1="36" x2="536" y2="36" stroke={stroke} strokeWidth="1" />
+
+          {/* Vertical day coordinate ticks */}
+          {dayCoords.map((d) => {
+            const isMajor = d.label === 'D1' || d.label === 'D3' || d.label === 'D7';
+            return (
+              <g key={d.label}>
+                <line
+                  x1={d.x}
+                  y1="44"
+                  x2={d.x}
+                  y2="174"
+                  stroke={stroke}
+                  strokeWidth={isMajor ? '1.1' : '0.8'}
+                  strokeDasharray={isMajor ? '3 4' : '2 6'}
+                  opacity={isMajor ? 0.9 : 0.55}
+                />
+                <text
+                  x={d.x}
+                  y="196"
+                  textAnchor="middle"
+                  fill={isMajor ? ink : muted}
+                  fontSize={isMajor ? '10.5' : '9.5'}
+                  fontWeight={isMajor ? '700' : '500'}
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {d.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Stepped Architectural Gantt Elevation Bars */}
+          {phases.slice(0, 3).map((phase, idx) => {
+            const bar = barSpans[idx];
+            const col = colors[idx];
+            const isSel = idx === safeIdx;
+            return (
+              <g
+                key={phase.day}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onClick={() => setActiveIdx(idx)}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={-1}
+              >
+                {/* Connector bridge to next phase step */}
+                {idx < 2 ? (
+                  <path
+                    d={`M ${bar.x + bar.w} ${bar.y + 11} L ${barSpans[idx + 1].x} ${bar.y + 11} L ${barSpans[idx + 1].x} ${barSpans[idx + 1].y + 11}`}
+                    fill="none"
+                    stroke={col}
+                    strokeOpacity="0.45"
+                    strokeWidth="1.2"
+                    strokeDasharray="3 3"
+                  />
+                ) : null}
+
+                <rect
+                  x={bar.x}
+                  y={bar.y}
+                  width={bar.w}
+                  height="22"
+                  rx="6"
+                  fill={col}
+                  fillOpacity={isSel ? (isDark ? 0.28 : 0.22) : isDark ? 0.1 : 0.08}
+                  stroke={col}
+                  strokeWidth={isSel ? '1.7' : '1.15'}
+                  style={{ transition: 'all 180ms ease' }}
+                />
+                {/* Precision corner accent tab */}
+                <rect
+                  x={bar.x + 5}
+                  y={bar.y + 5}
+                  width="4"
+                  height="12"
+                  rx="1.5"
+                  fill={col}
+                />
+                <text
+                  x={bar.x + 15}
+                  y={bar.y + 14.5}
+                  fill={ink}
+                  fontSize="9.5"
+                  fontWeight={isSel ? '700' : '600'}
+                  fontFamily="Plus Jakarta Sans, sans-serif"
+                >
+                  {phase.title}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Active Vertical Lock-On Beam */}
+          <line
+            x1={activeNodeX}
+            y1={barSpans[safeIdx].y + 22}
+            x2={activeNodeX}
+            y2="164"
+            stroke={activeColor}
+            strokeWidth="1.5"
+            strokeDasharray="3 3"
+          />
+
+          {/* Main 7-Day Circuit Spine */}
+          <line x1="36" y1="166" x2="528" y2="166" stroke={stroke} strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="56" y1="166" x2={activeNodeX} y2="166" stroke="url(#launchSpineGrad)" strokeWidth="2.6" strokeLinecap="round" style={{ transition: 'all 220ms ease' }} />
+          <line
+            x1="56"
+            y1="166"
+            x2="504"
+            y2="166"
+            stroke={activeColor}
+            strokeWidth="2.4"
+            strokeDasharray="16 144"
+            strokeLinecap="round"
+            className="flo-geo-flow"
+          />
+
+          {/* 3 Geometric Polyhedron Milestone Nodes on Spine */}
+          {phases.slice(0, 3).map((phase, idx) => {
+            const cx = nodeXs[idx];
+            const cy = 166;
+            const col = colors[idx];
+            const isSel = idx === safeIdx;
+            return (
+              <g
+                key={`node-${phase.day}`}
+                transform={`translate(${cx}, ${cy})`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onClick={() => setActiveIdx(idx)}
+                className="cursor-pointer"
+                role="button"
+                tabIndex={-1}
+              >
+                {isSel ? (
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="21"
+                    fill="none"
+                    stroke={col}
+                    strokeWidth="1.2"
+                    strokeDasharray="4 4"
+                    className="flo-spin-slow"
+                  />
+                ) : null}
+
+                {/* Distinct geometric prism per milestone: Hex -> Oct -> Diamond */}
+                {idx === 0 ? (
+                  <polygon
+                    points="0,-15 13,-7.5 13,7.5 0,15 -13,7.5 -13,-7.5"
+                    fill={isSel ? col : nodeFill}
+                    stroke={col}
+                    strokeWidth="1.8"
+                  />
+                ) : idx === 1 ? (
+                  <polygon
+                    points="-6,-14 6,-14 14,-6 14,6 6,14 -6,14 -14,6 -14,-6"
+                    fill={isSel ? col : nodeFill}
+                    stroke={col}
+                    strokeWidth="1.8"
+                  />
+                ) : (
+                  <polygon
+                    points="0,-16 16,0 0,16 -16,0"
+                    fill={isSel ? col : nodeFill}
+                    stroke={col}
+                    strokeWidth="1.8"
+                  />
+                )}
+
+                <text
+                  x="0"
+                  y="3.5"
+                  textAnchor="middle"
+                  fill={isSel ? (isDark ? '#14171c' : '#ffffff') : col}
+                  fontSize="9"
+                  fontWeight="700"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {idx === 0 ? '01' : idx === 1 ? '03' : '07'}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* Interactive 3-Phase Architectural Selector Strip */}
+      <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {phases.slice(0, 3).map((phase, idx) => {
+          const isSel = idx === safeIdx;
+          const col = colors[idx];
+          return (
+            <button
+              key={phase.day}
+              type="button"
+              onMouseEnter={() => setActiveIdx(idx)}
+              onClick={() => setActiveIdx(idx)}
+              className="text-left rounded-xl p-3 transition-all duration-150"
+              style={{
+                background: isSel ? (isDark ? '#1c2028' : '#ffffff') : 'var(--surface-3)',
+                border: `1px solid ${isSel ? col : 'var(--line)'}`,
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold mono" style={{ color: col }}>
+                  {phase.day}
+                </span>
+                <span className="text-[10.5px] muted mono">{phase.span}</span>
+              </div>
+              <div className="text-[12.5px] font-semibold mt-1 leading-snug" style={{ fontFamily: 'var(--display)' }}>
+                {phase.title}
+              </div>
+              <div className="text-[11.5px] mt-1 leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+                {phase.detail}
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
