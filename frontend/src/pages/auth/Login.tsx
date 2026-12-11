@@ -16,7 +16,7 @@ export default function Login() {
   const { login, demoLogin, me } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('shalv@coreenact.in');
-  const [password, setPassword] = useState('Peoplehub@123');
+  const [password, setPassword] = useState('Flo360@123');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [params] = useSearchParams();
@@ -186,7 +186,7 @@ export default function Login() {
           </div>
 
           <p className="text-[11.5px] muted mt-5">
-            Demo accounts share the password <span className="mono">Peoplehub@123</span>.
+            Demo accounts share the password <span className="mono">Flo360@123</span>.
           </p>
         </div>
       </div>

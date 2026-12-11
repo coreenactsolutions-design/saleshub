@@ -1,11 +1,11 @@
 /**
- * Peoplehub demo seed.
+ * Flo360 demo seed.
  * Creates three workspaces (one internal, two SaaS tenants) with a full
  * year-to-date slice of business data so every screen has something real.
  *
  *   npm run db:seed
  *
- * Every account uses the password  Peoplehub@123
+ * Every account uses the password  Flo360@123
  */
 import bcrypt from 'bcryptjs';
 import { pool, type DbRunner } from './index';
@@ -132,7 +132,7 @@ async function seedTenant(opts: {
 
   // users
   const userMap: Record<string, string> = {};
-  const passwordHash = sharedPasswordHash ?? (await bcrypt.hash('Peoplehub@123', 10));
+  const passwordHash = sharedPasswordHash ?? (await bcrypt.hash('Flo360@123', 10));
   for (const u of opts.users) {
     let user = await activeDb.query('SELECT id FROM users WHERE lower(email) = lower($1)', [u.email]);
     if (!user.rows[0]) {
@@ -708,7 +708,7 @@ export async function seedAll(
   activeDb = db;
   seedState = 20261210;
   counters.clear();
-  sharedPasswordHash = await bcrypt.hash('Peoplehub@123', 10);
+  sharedPasswordHash = await bcrypt.hash('Flo360@123', 10);
 
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
@@ -773,7 +773,7 @@ export async function seedAll(
   await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
 
   console.log('[seed] complete');
-  console.log('[seed] demo sign-ins (password Peoplehub@123):');
+  console.log('[seed] demo sign-ins (password Flo360@123):');
   console.log('  shalv@coreenact.in        platform admin / internal workspace');
   console.log('  priya.menon@coreenact.in  sales director');
   console.log('  kavita.iyer@coreenact.in  finance manager');

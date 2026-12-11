@@ -16,7 +16,7 @@ export const config = {
     password: process.env.PGPASSWORD ?? process.env.SUPABASE_DB_PASSWORD ?? '',
     ssl: process.env.PGSSL ?? process.env.PGSSLMODE ?? '',
   },
-  jwtSecret: process.env.JWT_SECRET ?? 'peoplehub-dev-secret-change-me',
+  jwtSecret: process.env.JWT_SECRET ?? 'flo360-dev-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',

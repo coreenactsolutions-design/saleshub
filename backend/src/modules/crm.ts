@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import * as XLSX from 'xlsx';
 import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, requirePermission } from '../middleware/auth';
@@ -11,11 +12,103 @@ const router = Router();
 router.use(authenticate);
 
 /* ------------------------------- LEADS ------------------------------- */
+const EXCEL_FIELD_ALIASES: Record<string, string[]> = {
+  subject: ['subject', 'lead subject', 'title', 'opportunity', 'deal', 'enquiry'],
+  contact_name: ['contact_name', 'contact name', 'contact', 'full name', 'name', 'person'],
+  company_name: ['company_name', 'company', 'company name', 'organization', 'account', 'firm'],
+  email: ['email', 'email address', 'work email', 'e-mail'],
+  phone: ['phone', 'mobile', 'phone number', 'contact number', 'tel'],
+  designation: ['designation', 'role', 'job title', 'position'],
+  website: ['website', 'url', 'site'],
+  industry: ['industry', 'sector', 'vertical'],
+  company_size: ['company_size', 'company size', 'employees', 'headcount'],
+  source: ['source', 'lead source', 'channel', 'origin'],
+  estimated_value: ['estimated_value', 'estimated value', 'value', 'amount', 'deal value', 'budget'],
+  product_interest: ['product_interest', 'product interest', 'products', 'product', 'interest'],
+  timeline: ['timeline', 'timeframe', 'expected timeline'],
+  budget_confirmed: ['budget_confirmed', 'budget confirmed'],
+  authority: ['authority'],
+  territory: ['territory', 'region', 'state', 'location', 'city'],
+  next_follow_up: ['next_follow_up', 'next follow up', 'next follow-up', 'follow up', 'followup', 'date'],
+  owner_email: ['owner_email', 'owner email', 'owner', 'owner name', 'assigned to', 'assignee'],
+  requirement: ['requirement', 'notes', 'description', 'comments', 'summary'],
+  status: ['status'],
+};
+
+function normalizeExcelDate(val: unknown): string | null {
+  if (!val) return null;
+  if (val instanceof Date && !Number.isNaN(val.getTime())) return val.toISOString().slice(0, 10);
+  if (typeof val === 'number' && val > 25569 && val < 80000) {
+    const d = new Date(Math.floor(val - 25569) * 86400 * 1000);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+
+function parseExcelBase64ToRows(fileBase64: string): Record<string, unknown>[] {
+  const clean = fileBase64.replace(/^data:[^;]+;base64,/, '');
+  const buf = Buffer.from(clean, 'base64');
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+  const firstSheet = wb.SheetNames[0];
+  if (!firstSheet) return [];
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+  return rawRows.map((raw) => {
+    const out: Record<string, unknown> = {};
+    const entries = Object.entries(raw);
+    for (const [field, aliases] of Object.entries(EXCEL_FIELD_ALIASES)) {
+      const match = entries.find(([k]) => {
+        const norm = k.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+        return aliases.includes(norm);
+      });
+      if (match) {
+        out[field] = field === 'next_follow_up' ? normalizeExcelDate(match[1]) : match[1];
+      }
+    }
+    return out;
+  });
+}
+
+router.get(
+  '/leads/template.xlsx',
+  requirePermission('leads:read'),
+  asyncHandler(async (_req, res) => {
+    const sampleRows = [
+      {
+        Subject: 'CRM Suite Rollout - 120 Seats',
+        'Contact Name': 'Rohan Kulkarni',
+        Company: 'Veritas Precision Pvt Ltd',
+        Email: 'rohan.k@veritasprecision.in',
+        Phone: '+91 98201 44510',
+        Designation: 'VP Operations',
+        Industry: 'Manufacturing',
+        Source: 'website',
+        'Estimated Value': 850000,
+        'Product Interest': 'Flo360 Enterprise, Field Service',
+        Timeline: '30_days',
+        Territory: 'Maharashtra',
+        'Next Follow-up': new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10),
+        Requirement: 'Multi-plant sales pipeline + GST billing integration',
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Leads');
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="flo360-leads-template.xlsx"');
+    res.send(buf);
+  }),
+);
+
 router.post(
   '/leads/bulk',
   requirePermission('leads:write'),
   asyncHandler(async (req, res) => {
-    const rawRows = req.body?.rows;
+    const fileBase64 = typeof req.body?.fileBase64 === 'string' ? req.body.fileBase64 : '';
+    const rawRows = fileBase64 ? parseExcelBase64ToRows(fileBase64) : req.body?.rows;
     const defaultOwnerId: string | null = req.body?.defaultOwnerId || null;
     if (!Array.isArray(rawRows) || rawRows.length === 0) {
       throw badRequest('At least one lead row is required for bulk import');

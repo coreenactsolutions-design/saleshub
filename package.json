@@ -2,7 +2,7 @@
   "name": "peoplehub",
   "private": true,
   "version": "1.0.0",
-  "description": "Peoplehub - enterprise CRM and commercial operations platform",
+  "description": "Flo360 - enterprise CRM and commercial operations platform",
   "engines": {
     "node": ">=20.0.0"
   },
