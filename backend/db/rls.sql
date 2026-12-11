@@ -23,7 +23,16 @@ DECLARE
     'projects','project_milestones','project_tasks','tickets','ticket_comments',
     'campaigns','campaign_members','partners','deal_registrations',
     'workflows','approvals','documents','portal_users','notifications','sequences',
-    'ai_conversations','ai_messages','ai_actions','ai_usage_logs','ai_knowledge_docs'
+    'ai_conversations','ai_messages','ai_actions','ai_usage_logs','ai_knowledge_docs',
+    'task_recurrence_rules','tasks','task_assignees','task_checklists','task_comments',
+    'task_attachments','task_dependencies','task_status_history','task_reminders',
+    'activity_participants','activity_attachments','activity_links','activity_comments','activity_outcomes',
+    'lead_allocation_rules','lead_allocation_weights','lead_allocation_batches','lead_allocation_batch_items',
+    'lead_assignments','lead_transfer_requests','lead_ownership_history','lead_allocation_logs',
+    'productivity_settings','productivity_automation_runs',
+    'ai_recommendations','ai_timeline_analysis','ai_customer_insights','ai_extracted_commitments',
+    'ai_lead_scores','ai_opportunity_predictions','ai_recommendation_feedback',
+    'ai_agent_execution_logs','ai_analysis_history'
   ];
 BEGIN
   FOREACH t IN ARRAY tables LOOP

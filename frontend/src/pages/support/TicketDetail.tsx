@@ -5,6 +5,7 @@ import { ArrowLeft, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { fmtDateTime, relative, titleCase } from '@/lib/format';
 
 export default function TicketDetail() {
@@ -158,6 +159,12 @@ export default function TicketDetail() {
           ) : null}
         </div>
       </div>
+
+      {id ? (
+        <div className="mt-4">
+          <RecordTimeline entity="tickets" recordId={id} />
+        </div>
+      ) : null}
     </div>
   );
 }

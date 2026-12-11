@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { config } from '../config';
-import { pool } from './index';
+import { applySchemaUpgrades, pool } from './index';
 
 async function main() {
   const reset = process.argv.includes('--reset');
@@ -13,6 +13,8 @@ async function main() {
   const sql = fs.readFileSync(file, 'utf8');
   console.log('[migrate] applying', file);
   await pool.query(sql);
+  console.log('[migrate] applying idempotent schema & RBAC upgrades');
+  await applySchemaUpgrades(pool);
 
   // Hosted Postgres exposes `public` over its REST API. Lock it down so only
   // this application (which connects as the owner) can read the tables.

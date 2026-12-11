@@ -15,6 +15,26 @@ import {
   runAiAgent,
   type AgentKey,
 } from '../ai/agents';
+import {
+  analyzeEntityTimeline,
+  getStoredTimelineAnalysis,
+  type TimelineEntityType,
+} from '../ai/timelineIntelligence';
+import {
+  analyzeCustomerIntelligence,
+  analyzeLeadIntelligence,
+  analyzeOpportunityIntelligence,
+} from '../ai/entityIntelligence';
+import {
+  acceptOrModifyRecommendation,
+  buildMyAiWorkday,
+  buildTeamAiDashboard,
+  dismissRecommendation,
+  generateWorkspaceRecommendations,
+  listRecommendations,
+  reconcileTenantIntelligence,
+  snoozeRecommendation,
+} from '../ai/recommendationEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -591,6 +611,336 @@ router.delete(
     );
     if (!deleted) throw notFound('Knowledge document not found');
     res.json({ data: { id: deleted.id, deleted: true } });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// GET /api/v1/ai/my-workday — Personalised AI Workday Dashboard
+// ---------------------------------------------------------------------
+router.get(
+  '/my-workday',
+  requirePermission('dashboard:read'),
+  asyncHandler(async (req, res) => {
+    const data = await buildMyAiWorkday(req.ctx);
+    res.json({ data });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// GET /api/v1/ai/team-dashboard — Permission-based Manager / Team AI Dashboard
+// ---------------------------------------------------------------------
+router.get(
+  '/team-dashboard',
+  requirePermission('dashboard:read'),
+  asyncHandler(async (req, res) => {
+    const data = await buildTeamAiDashboard(req.ctx);
+    res.json({ data });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// AI Recommendations Queue & Lifecycle (Accept, Modify, Dismiss, Snooze, Feedback)
+// ---------------------------------------------------------------------
+const modifyRecSchema = z.object({
+  title: z.string().trim().min(2).max(180).optional(),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
+  dueDate: z.string().optional(),
+  assigneeId: z.string().uuid().optional(),
+  notes: z.string().max(600).optional(),
+});
+
+const dismissRecSchema = z.object({
+  reason: z.string().max(400).optional(),
+});
+
+const snoozeRecSchema = z.object({
+  hours: z.number().int().min(1).max(336).default(24),
+});
+
+const feedbackRecSchema = z.object({
+  decision: z.enum(['helpful', 'not_helpful']).default('helpful'),
+  rating: z.number().int().min(1).max(5).optional(),
+  correctionNotes: z.string().max(600).optional(),
+});
+
+router.get(
+  '/recommendations',
+  requirePermission('ai:read'),
+  asyncHandler(async (req, res) => {
+    const rows = await listRecommendations(req.ctx, {
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      priority: typeof req.query.priority === 'string' ? req.query.priority : undefined,
+      module: typeof req.query.module === 'string' ? req.query.module : undefined,
+      type: typeof req.query.type === 'string' ? req.query.type : undefined,
+      period: typeof req.query.period === 'string' ? req.query.period : undefined,
+      assignedUserId: typeof req.query.assignedUserId === 'string' ? req.query.assignedUserId : undefined,
+      scope: req.query.scope === 'mine' || req.query.scope === 'team' || req.query.scope === 'all' ? req.query.scope : undefined,
+    });
+    res.json({ data: rows });
+  }),
+);
+
+router.post(
+  '/recommendations/refresh',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const stats = await generateWorkspaceRecommendations(req.ctx.tenantId, {
+      userId: req.ctx.userId,
+      triggerEvent: 'manual_refresh',
+    });
+    const rows = await listRecommendations(req.ctx, { scope: 'all', status: 'pending' });
+    res.json({ data: { stats, items: rows } });
+  }),
+);
+
+router.post(
+  '/recommendations/:id/accept',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const result = await acceptOrModifyRecommendation(req.ctx, req.params.id, 'accept');
+    res.json({ data: result });
+  }),
+);
+
+router.post(
+  '/recommendations/:id/modify',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const parsed = modifyRecSchema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid modification payload');
+    const result = await acceptOrModifyRecommendation(req.ctx, req.params.id, 'modify', parsed.data);
+    res.json({ data: result });
+  }),
+);
+
+router.post(
+  '/recommendations/:id/dismiss',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const parsed = dismissRecSchema.safeParse(req.body ?? {});
+    const result = await dismissRecommendation(req.ctx, req.params.id, parsed.success ? parsed.data.reason : undefined);
+    res.json({ data: result });
+  }),
+);
+
+router.post(
+  '/recommendations/:id/snooze',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const parsed = snoozeRecSchema.safeParse(req.body ?? {});
+    const hours = parsed.success ? parsed.data.hours : 24;
+    const result = await snoozeRecommendation(req.ctx, req.params.id, hours);
+    res.json({ data: result });
+  }),
+);
+
+router.post(
+  '/recommendations/:id/feedback',
+  requirePermission('ai:read'),
+  asyncHandler(async (req, res) => {
+    const parsed = feedbackRecSchema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest('Invalid feedback payload');
+    const rec = await one<{ id: string }>(
+      'SELECT id FROM ai_recommendations WHERE id = $1 AND tenant_id = $2',
+      [req.params.id, req.ctx.tenantId],
+    );
+    if (!rec) throw notFound('Recommendation not found');
+    const saved = await one<any>(
+      `INSERT INTO ai_recommendation_feedback (tenant_id, recommendation_id, user_id, decision, rating, correction_notes)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [
+        req.ctx.tenantId,
+        rec.id,
+        req.ctx.userId,
+        parsed.data.decision,
+        parsed.data.rating ?? null,
+        parsed.data.correctionNotes ?? null,
+      ],
+    );
+    res.status(201).json({ data: saved });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// Timeline & Remark Intelligence + Lead / Opportunity / Customer 360 Intelligence
+// ---------------------------------------------------------------------
+router.get(
+  '/timeline/:entityType/:entityId',
+  requirePermission('ai:read'),
+  asyncHandler(async (req, res) => {
+    const entityType = req.params.entityType as TimelineEntityType;
+    if (!['lead', 'opportunity', 'account'].includes(entityType)) {
+      throw badRequest('entityType must be lead, opportunity, or account');
+    }
+    const data = await getStoredTimelineAnalysis(req.ctx, entityType, req.params.entityId);
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/timeline/:entityType/:entityId/analyze',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const entityType = req.params.entityType as TimelineEntityType;
+    if (!['lead', 'opportunity', 'account'].includes(entityType)) {
+      throw badRequest('entityType must be lead, opportunity, or account');
+    }
+    const useLlm = Boolean(req.body?.useLlm);
+    const data = await analyzeEntityTimeline(req.ctx, entityType, req.params.entityId, {
+      useLlm,
+      triggerEvent: 'manual_analyze',
+    });
+    res.json({ data });
+  }),
+);
+
+router.get(
+  '/intelligence/lead/:id',
+  requirePermission('leads:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeLeadIntelligence(req.ctx, req.params.id, { triggerEvent: 'panel_view' });
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/intelligence/lead/:id/analyze',
+  requirePermission('leads:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeLeadIntelligence(req.ctx, req.params.id, {
+      useLlm: Boolean(req.body?.useLlm),
+      triggerEvent: 'manual_analyze',
+    });
+    res.json({ data });
+  }),
+);
+
+router.get(
+  '/intelligence/opportunity/:id',
+  requirePermission('opportunities:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeOpportunityIntelligence(req.ctx, req.params.id, { triggerEvent: 'panel_view' });
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/intelligence/opportunity/:id/analyze',
+  requirePermission('opportunities:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeOpportunityIntelligence(req.ctx, req.params.id, {
+      useLlm: Boolean(req.body?.useLlm),
+      triggerEvent: 'manual_analyze',
+    });
+    res.json({ data });
+  }),
+);
+
+router.get(
+  '/intelligence/account/:id',
+  requirePermission('accounts:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeCustomerIntelligence(req.ctx, req.params.id, { triggerEvent: 'panel_view' });
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/intelligence/account/:id/analyze',
+  requirePermission('accounts:read'),
+  asyncHandler(async (req, res) => {
+    const data = await analyzeCustomerIntelligence(req.ctx, req.params.id, {
+      useLlm: Boolean(req.body?.useLlm),
+      triggerEvent: 'manual_analyze',
+    });
+    res.json({ data });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// Extracted Commitments Tracking
+// ---------------------------------------------------------------------
+router.get(
+  '/commitments',
+  requirePermission('ai:read'),
+  asyncHandler(async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : 'open';
+    const params: any[] = [req.ctx.tenantId];
+    let where = 'c.tenant_id = $1';
+    if (status !== 'all') {
+      if (status === 'active') {
+        where += ` AND c.status IN ('open','overdue')`;
+      } else {
+        params.push(status);
+        where += ` AND c.status = $${params.length}`;
+      }
+    }
+    const rows = await query<any>(
+      `SELECT c.*, u.full_name AS owner_name
+         FROM ai_extracted_commitments c
+         LEFT JOIN users u ON u.id = c.owner_id
+        WHERE ${where}
+        ORDER BY (c.status = 'overdue') DESC, c.due_date ASC NULLS LAST
+        LIMIT 60`,
+      params,
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.patch(
+  '/commitments/:id',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const status = String(req.body?.status ?? '');
+    if (!['open', 'fulfilled', 'overdue', 'cancelled'].includes(status)) {
+      throw badRequest('Invalid commitment status');
+    }
+    const updated = await one<any>(
+      `UPDATE ai_extracted_commitments SET status = $1, updated_at = now()
+        WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+      [status, req.params.id, req.ctx.tenantId],
+    );
+    if (!updated) throw notFound('Commitment not found');
+    res.json({ data: updated });
+  }),
+);
+
+// ---------------------------------------------------------------------
+// Reconciliation & Agent Execution Audit Logs
+// ---------------------------------------------------------------------
+router.post(
+  '/reconcile',
+  requirePermission('ai:use'),
+  asyncHandler(async (req, res) => {
+    const stats = await reconcileTenantIntelligence(req.ctx.tenantId);
+    res.json({ data: stats });
+  }),
+);
+
+router.get(
+  '/execution-logs',
+  requirePermission('ai:read'),
+  asyncHandler(async (req, res) => {
+    const [agentLogs, analysisLogs] = await Promise.all([
+      query<any>(
+        `SELECT l.*, u.full_name AS user_name
+           FROM ai_agent_execution_logs l
+           LEFT JOIN users u ON u.id = l.user_id
+          WHERE l.tenant_id = $1
+          ORDER BY l.created_at DESC LIMIT 30`,
+        [req.ctx.tenantId],
+      ),
+      query<any>(
+        `SELECT h.*, u.full_name AS triggered_by_name
+           FROM ai_analysis_history h
+           LEFT JOIN users u ON u.id = h.triggered_by
+          WHERE h.tenant_id = $1
+          ORDER BY h.created_at DESC LIMIT 30`,
+        [req.ctx.tenantId],
+      ),
+    ]);
+    res.json({ data: { agentLogs, analysisLogs } });
   }),
 );
 

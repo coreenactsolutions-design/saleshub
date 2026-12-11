@@ -12,8 +12,14 @@ import Login from '@/pages/auth/Login';
 import Register from '@/pages/auth/Register';
 import Signup from '@/pages/auth/Signup';
 import Dashboard from '@/pages/workspace/Dashboard';
-import Activities from '@/pages/workspace/Activities';
 import FloCommandCentre from '@/pages/ai/FloCommandCentre';
+import AiRecommendationsPage from '@/pages/ai/AiRecommendationsPage';
+import TeamDashboardPage from '@/pages/ai/TeamDashboardPage';
+import TasksHub from '@/pages/productivity/TasksHub';
+import CalendarScheduling from '@/pages/productivity/CalendarScheduling';
+import ActivityHub from '@/pages/productivity/ActivityHub';
+import LeadAllocationHub from '@/pages/productivity/LeadAllocationHub';
+import ProductivityReportsAndSettings from '@/pages/productivity/ProductivityReportsAndSettings';
 
 import Leads from '@/pages/crm/Leads';
 import Accounts from '@/pages/crm/Accounts';
@@ -99,9 +105,25 @@ export default function App() {
       >
         <Route index element={<Dashboard />} />
         <Route path="/flo" element={<Guarded permission="ai:read"><FloCommandCentre /></Guarded>} />
-        <Route path="/activities" element={<Guarded permission="activities:read"><Activities /></Guarded>} />
+        <Route path="/ai/recommendations" element={<Guarded permission="ai:read"><AiRecommendationsPage /></Guarded>} />
+        <Route path="/team-dashboard" element={<Guarded permission="dashboard:read"><TeamDashboardPage /></Guarded>} />
+
+        <Route path="/tasks" element={<Guarded permission="tasks:read"><TasksHub key="tasks-overview" initialMode="overview" /></Guarded>} />
+        <Route path="/tasks/my" element={<Guarded permission="tasks:read"><TasksHub key="tasks-my" initialMode="my" /></Guarded>} />
+        <Route path="/tasks/team" element={<Guarded permission="tasks:read"><TasksHub key="tasks-team" initialMode="team" /></Guarded>} />
+        <Route path="/tasks/board" element={<Guarded permission="tasks:read"><TasksHub key="tasks-board" initialMode="board" /></Guarded>} />
+        <Route path="/tasks/recurring" element={<Guarded permission="tasks:read"><TasksHub key="tasks-recurring" initialMode="recurring" /></Guarded>} />
+        <Route path="/tasks/calendar" element={<Guarded permission="tasks:read"><CalendarScheduling /></Guarded>} />
+        <Route path="/tasks/automation" element={<Guarded permission="workflows:read"><ProductivityReportsAndSettings key="prod-auto" section="automation" /></Guarded>} />
+        <Route path="/tasks/reports" element={<Guarded permission="reports:read"><ProductivityReportsAndSettings key="prod-reports" section="reports" /></Guarded>} />
+        <Route path="/tasks/settings" element={<Guarded permission="tasks:read"><ProductivityReportsAndSettings key="prod-settings" section="settings" /></Guarded>} />
+
+        <Route path="/activities" element={<Guarded permission="activities:read"><ActivityHub key="act-all" initialGroup="all" /></Guarded>} />
+        <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls" initialGroup="calls_meetings" /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read"><Leads /></Guarded>} />
+        <Route path="/leads/allocation" element={<Guarded permission="leads:read"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
+        <Route path="/leads/transfer" element={<Guarded permission="leads:read"><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
         <Route path="/accounts" element={<Guarded permission="accounts:read"><Accounts /></Guarded>} />
         <Route path="/accounts/:id" element={<Guarded permission="accounts:read"><AccountDetail /></Guarded>} />
         <Route path="/contacts" element={<Guarded permission="contacts:read"><Contacts /></Guarded>} />

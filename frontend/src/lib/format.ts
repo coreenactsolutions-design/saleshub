@@ -38,6 +38,9 @@ export const fmtDateTime = (value?: string | null) => {
   });
 };
 
+export const date = fmtDate;
+export const dateTime = fmtDateTime;
+
 export const relative = (value?: string | null) => {
   if (!value) return '—';
   const d = new Date(value).getTime();
@@ -74,8 +77,12 @@ const TONES: Record<string, Tone> = {
   // generic
   active: 'success', inactive: 'neutral', draft: 'neutral', pending: 'warning',
   approved: 'success', rejected: 'danger', sent: 'info', accepted: 'success', expired: 'neutral',
-  // leads
+  // leads & transfers
   new: 'brand', assigned: 'info', contacted: 'info', qualified: 'success', disqualified: 'danger', converted: 'success',
+  partial: 'warning', rolled_back: 'warning', pending_approval: 'warning',
+  available: 'success', busy: 'warning', on_leave: 'danger', offline: 'neutral',
+  // tasks
+  waiting: 'warning', normal: 'info', urgent: 'danger',
   // opportunities
   qualification: 'neutral', discovery: 'info', proposal: 'brand', negotiation: 'warning', won: 'success', lost: 'danger',
   // invoices

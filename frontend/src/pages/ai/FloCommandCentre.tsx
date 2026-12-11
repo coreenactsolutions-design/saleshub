@@ -307,6 +307,14 @@ export default function FloCommandCentre() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <Link to="/ai/recommendations" className="btn btn-sm whitespace-nowrap">
+            AI Recommendations
+          </Link>
+          {(can('tasks:view_team') || can('tasks:view_all') || can('audit:read')) ? (
+            <Link to="/team-dashboard" className="btn btn-sm whitespace-nowrap">
+              Team Dashboard
+            </Link>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm whitespace-nowrap"

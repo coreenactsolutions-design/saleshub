@@ -236,13 +236,15 @@ export async function buildCommandCentreSnapshot(ctx: AuthContext): Promise<Comm
         )
       : Promise.resolve([]),
 
-    allowActivities
+    allowActivities || can(ctx.permissions, 'tasks:read')
       ? one<{ pending_count: number }>(
-          `SELECT COUNT(*)::int AS pending_count
-             FROM activities
-            WHERE tenant_id = $1
-              AND status = 'open'
-              AND (due_at IS NULL OR due_at <= now() + interval '7 days')`,
+          `SELECT (
+             (SELECT COUNT(*)::int FROM activities
+               WHERE tenant_id = $1 AND status = 'open' AND (due_at IS NULL OR due_at <= now() + interval '7 days'))
+             +
+             (SELECT COUNT(*)::int FROM tasks
+               WHERE tenant_id = $1 AND status NOT IN ('completed','cancelled') AND (due_date IS NULL OR due_date <= now() + interval '7 days'))
+           ) AS pending_count`,
           [tid],
         )
       : Promise.resolve(null),
@@ -827,6 +829,28 @@ export async function gatherGroundedCrmContext(
           .join('\n'),
     );
     citations.push({ label: `${snapshot.renewalRisks.length} renewals due`, route: '/contracts', type: 'contracts' });
+  }
+
+  // Standalone Tasks & Lead Allocation queue summary for Ask flo / Copilot
+  if (can(ctx.permissions, 'tasks:read')) {
+    const openTasks = await query<{ code: string; title: string; category: string; priority: string; status: string; due_date: string | null; owner_name: string | null }>(
+      `SELECT tk.code, tk.title, tk.category, tk.priority, tk.status, tk.due_date::text AS due_date, u.full_name AS owner_name
+         FROM tasks tk
+         LEFT JOIN users u ON u.id = tk.owner_id
+        WHERE tk.tenant_id = $1 AND tk.status NOT IN ('completed','cancelled')
+        ORDER BY (tk.due_date < now()) DESC, tk.due_date ASC NULLS LAST
+        LIMIT 8`,
+      [tid],
+    );
+    if (openTasks.length) {
+      blocks.push(
+        'OPEN & OVERDUE TASKS:\n' +
+          openTasks
+            .map((t) => `- [${t.code}] ${t.title} | Category=${t.category} | Priority=${t.priority} | Status=${t.status} | Due=${t.due_date ?? 'N/A'} | Owner=${t.owner_name ?? 'Unassigned'}`)
+            .join('\n'),
+      );
+      citations.push({ label: `${openTasks.length} active tasks`, route: '/tasks', type: 'tasks' });
+    }
   }
 
   // Optional targeted record detail (strictly tenant-scoped and RBAC-checked)

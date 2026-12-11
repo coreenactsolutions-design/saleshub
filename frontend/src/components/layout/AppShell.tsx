@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, BadgeIndianRupee, BarChart3, Bell, Building2, CalendarCheck, CheckSquare,
-  ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Globe, Handshake,
-  Headphones, KeyRound, Layers, LayoutGrid, LogOut, Megaphone, Menu, Moon, Package,
-  Plus, Search, Settings, ShieldCheck, Sparkles, Sun, Target, Users, Workflow, X,
+  Activity, ArrowLeftRight, BadgeIndianRupee, BarChart3, Bell, Building2, Calendar,
+  CheckSquare, ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban,
+  Globe, Handshake, Headphones, Kanban, KeyRound, Layers, LayoutGrid, ListChecks,
+  LogOut, Megaphone, Menu, Moon, Package, Plus, Search, Settings, ShieldCheck,
+  Sparkles, Sun, Target, UserCheck, Users, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
@@ -16,16 +17,47 @@ import { FloCopilotDrawer } from '@/components/ai/FloCopilotDrawer';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
-interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; module?: string; superAdminOnly?: boolean; badgeKey?: 'pending_registrations'; }
+interface NavItem {
+  to: string;
+  label: string;
+  icon: React.ReactNode;
+  permission: string;
+  anyPermissions?: string[];
+  module?: string;
+  superAdminOnly?: boolean;
+  badgeKey?: 'pending_registrations';
+}
 interface NavGroup { label: string; items: NavItem[]; }
 
 const NAV: NavGroup[] = [
   {
-    label: 'Workspace',
+    label: 'My Workspace',
     items: [
-      { to: '/', label: 'Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
-      { to: '/flo', label: 'flo AI', icon: <Sparkles size={16} />, permission: 'ai:read' },
-      { to: '/activities', label: 'Tasks & Activity', icon: <CalendarCheck size={16} />, permission: 'activities:read', module: 'sales' },
+      { to: '/', label: 'My Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
+      { to: '/tasks/my', label: 'My Tasks', icon: <ListChecks size={16} />, permission: 'tasks:read' },
+      { to: '/leads?mine=1', label: 'My Leads', icon: <Target size={16} />, permission: 'leads:read', module: 'sales' },
+      { to: '/opportunities?mine=1', label: 'My Opportunities', icon: <Layers size={16} />, permission: 'opportunities:read', module: 'sales' },
+      { to: '/ai/recommendations', label: 'AI Recommendations', icon: <Sparkles size={16} />, permission: 'ai:read' },
+      { to: '/flo', label: 'AI Command Centre', icon: <Sparkles size={16} />, permission: 'ai:read' },
+      { to: '/tasks/calendar', label: 'My Calendar', icon: <Calendar size={16} />, permission: 'tasks:read' },
+      {
+        to: '/team-dashboard',
+        label: 'Team Dashboard',
+        icon: <Users size={16} />,
+        permission: 'dashboard:read',
+        anyPermissions: ['tasks:view_team', 'tasks:view_all', 'audit:read'],
+      },
+    ],
+  },
+  {
+    label: 'Tasks & Activities',
+    items: [
+      { to: '/tasks', label: 'All Tasks', icon: <ListChecks size={16} />, permission: 'tasks:read' },
+      { to: '/tasks/board', label: 'Task board', icon: <Kanban size={16} />, permission: 'tasks:read' },
+      { to: '/activities', label: 'Activity timeline', icon: <Activity size={16} />, permission: 'activities:read' },
+      { to: '/leads/allocation', label: 'Lead allocation', icon: <UserCheck size={16} />, permission: 'leads:read', module: 'sales' },
+      { to: '/leads/transfer', label: 'Lead transfer', icon: <ArrowLeftRight size={16} />, permission: 'leads:read', module: 'sales' },
+      { to: '/tasks/reports', label: 'Productivity BI', icon: <BarChart3 size={16} />, permission: 'reports:read' },
     ],
   },
   {
@@ -422,12 +454,15 @@ export function AppShell() {
     items: g.items.filter(
       (i) =>
         canWith(me?.permissions ?? [], i.permission) &&
+        (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p))) &&
         hasEntitlement(i.module) &&
         (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin)),
     ),
   })).filter((g) => g.items.length);
 
-  const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Flo360';
+  const currentFull = `${location.pathname}${location.search}`;
+  const pageName =
+    NAV.flatMap((g) => g.items).find((i) => i.to === currentFull || i.to === location.pathname)?.label ?? 'Flo360';
 
   return (
     <div className="shell" data-collapsed={collapsed}>
@@ -479,12 +514,22 @@ export function AppShell() {
               <div className="nav-label">{group.label}</div>
               {group.items.map((item) => {
                 const badgeCount = item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0;
+                const hasQuery = item.to.includes('?');
+                const exactQueryMatch = hasQuery && currentFull === item.to;
+                const basePathMatchWithoutMine = !hasQuery && location.pathname === item.to && !location.search.includes('mine=1');
                 return (
                   <NavLink
                     key={item.to}
                     to={item.to}
-                    end={item.to === '/'}
-                    className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                    end={item.to === '/' || item.to === '/tasks' || item.to === '/leads' || item.to === '/opportunities'}
+                    className={({ isActive }) => {
+                      const active = hasQuery
+                        ? exactQueryMatch
+                        : item.to === '/leads' || item.to === '/opportunities'
+                          ? basePathMatchWithoutMine
+                          : isActive;
+                      return `nav-item ${active ? 'active' : ''}`;
+                    }}
                   >
                     {item.icon}
                     <span className="truncate">{item.label}</span>

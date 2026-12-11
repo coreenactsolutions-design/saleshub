@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Columns3, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { Calendar, Columns3, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
 import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
+import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
+import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { Avatar, Badge, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
 
@@ -24,11 +27,15 @@ const STAGE_TAG: Record<string, string> = {
 };
 
 export default function Opportunities() {
-  const { can } = useAuth();
+  const { me, can } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const isMine = searchParams.get('mine') === '1';
+
   const [view, setView] = useState<'board' | 'table'>('board');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'stage' | 'intelligence' | 'timeline'>('stage');
   const [selected, setSelected] = useState<any | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -40,8 +47,11 @@ export default function Opportunities() {
   });
 
   const table = useQuery({
-    queryKey: ['opportunities', 'table'],
-    queryFn: () => api<{ data: any[]; meta: any }>(`/opportunities${qs({ pageSize: 50, sort: 'amount', dir: 'desc' })}`),
+    queryKey: ['opportunities', 'table', isMine],
+    queryFn: () =>
+      api<{ data: any[]; meta: any }>(
+        `/opportunities${qs({ pageSize: 50, sort: 'amount', dir: 'desc', ...(isMine ? { mine: '1' } : {}) })}`,
+      ),
     enabled: view === 'table',
   });
 
@@ -51,24 +61,42 @@ export default function Opportunities() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
       push('Stage updated');
     },
     onError: (e: any) => push(e.message, 'error'),
   });
 
-  const total = (board.data?.data?.stages ?? []).reduce((s, c) => s + c.value, 0);
-  const featuredId = (board.data?.data?.stages ?? []).find((s) => s.stage === 'negotiation')?.items?.[0]?.id ?? null;
+  const stages = (board.data?.data?.stages ?? []).map((col) => {
+    if (!isMine || !me?.user?.id) return col;
+    const filtered = col.items.filter((o) => o.owner_id === me.user.id);
+    return {
+      ...col,
+      items: filtered,
+      value: filtered.reduce((s, o) => s + Number(o.amount || 0), 0),
+    };
+  });
+
+  const total = stages.reduce((s, c) => s + c.value, 0);
+  const featuredId = stages.find((s) => s.stage === 'negotiation')?.items?.[0]?.id ?? null;
 
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Pipeline</h1>
+          <h1 className="page-title">{isMine ? 'My Opportunities' : 'Pipeline'}</h1>
           <p className="page-sub">
-            {view === 'board' ? `${inrShort(total)} in flight across four stages — drag a card to move it.` : 'Every deal with value, stage and next step.'}
+            {view === 'board'
+              ? `${inrShort(total)} ${isMine ? 'assigned to you ' : ''}in flight across four stages — drag a card to move it.`
+              : 'Every deal with value, stage and next step.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {isMine ? (
+            <Link to="/opportunities" className="btn btn-sm">All Pipeline</Link>
+          ) : (
+            <Link to="/opportunities?mine=1" className="btn btn-sm">My Opportunities</Link>
+          )}
           <div className="flex p-1 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
             <button
               className="btn btn-sm"
@@ -104,7 +132,7 @@ export default function Opportunities() {
       {view === 'board' ? (
         board.isLoading ? <Spinner /> : (
           <div className="kanban">
-            {(board.data?.data?.stages ?? []).map((col) => (
+            {stages.map((col) => (
               <div
                 key={col.stage}
                 className={`kanban-col ${dragOver === col.stage ? 'drag-over' : ''}`}
@@ -200,34 +228,60 @@ export default function Opportunities() {
         config={RESOURCES.opportunities}
         record={selected}
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => { setDrawerOpen(false); setDrawerTab('stage'); }}
         extra={
           selected?.id ? (
-            <div className="card card-pad" style={{ background: 'var(--surface-3)' }}>
-              <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
-              <div className="flex flex-wrap gap-1.5">
-                {['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'].map((s) => (
-                  <button
-                    key={s}
-                    className="btn btn-sm"
-                    disabled={selected.stage === s || !can('opportunities:write')}
-                    onClick={() => {
-                      if (s === 'lost') {
-                        const reason = prompt('Lost reason (mandatory)') ?? '';
-                        if (!reason.trim()) return;
-                        move.mutate({ id: selected.id, stage: s });
-                      } else {
-                        move.mutate({ id: selected.id, stage: s });
-                      }
-                    }}
-                  >
-                    {titleCase(s)}
+            <div className="space-y-3">
+              <div className="tabs">
+                <button type="button" className={`tab ${drawerTab === 'stage' ? 'active' : ''}`} onClick={() => setDrawerTab('stage')}>
+                  Stage & Controls
+                </button>
+                {can('ai:read') ? (
+                  <button type="button" className={`tab ${drawerTab === 'intelligence' ? 'active' : ''}`} onClick={() => setDrawerTab('intelligence')}>
+                    <Sparkles size={12} className="inline mr-1" /> AI Intelligence
                   </button>
-                ))}
+                ) : null}
+                <button type="button" className={`tab ${drawerTab === 'timeline' ? 'active' : ''}`} onClick={() => setDrawerTab('timeline')}>
+                  Timeline
+                </button>
               </div>
-              <div className="mt-3 flex items-center gap-2 text-[12px] muted">
-                Current <Badge value={selected.stage} /> · {inr(selected.amount)} · {selected.probability}% probability
-              </div>
+
+              {drawerTab === 'stage' ? (
+                <div className="card card-pad" style={{ background: 'var(--surface-3)' }}>
+                  <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'].map((s) => (
+                      <button
+                        key={s}
+                        className="btn btn-sm"
+                        disabled={selected.stage === s || !can('opportunities:write')}
+                        onClick={() => {
+                          if (s === 'lost') {
+                            const reason = prompt('Lost reason (mandatory)') ?? '';
+                            if (!reason.trim()) return;
+                            move.mutate({ id: selected.id, stage: s });
+                          } else {
+                            move.mutate({ id: selected.id, stage: s });
+                          }
+                        }}
+                      >
+                        {titleCase(s)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex items-center gap-2 text-[12px] muted">
+                    Current <Badge value={selected.stage} /> · {inr(selected.amount)} · {selected.probability}% probability
+                  </div>
+                </div>
+              ) : null}
+
+              {drawerTab === 'intelligence' ? (
+                <EntityIntelligencePanel entityType="opportunity" entityId={selected.id} />
+              ) : null}
+
+              {drawerTab === 'timeline' ? (
+                <RecordTimeline entity="opportunities" recordId={selected.id} compact />
+              ) : null}
             </div>
           ) : null
         }

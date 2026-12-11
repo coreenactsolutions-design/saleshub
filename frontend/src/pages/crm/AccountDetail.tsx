@@ -4,9 +4,11 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Building2, Mail, Phone, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, Spinner, Avatar, KpiCard } from '@/components/ui/Primitives';
+import { RecordTimeline } from '@/components/productivity/RecordTimeline';
+import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
 import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
 
-const TABS = ['Overview', 'Contacts', 'Opportunities', 'Invoices', 'Projects', 'Support', 'Contracts'] as const;
+const TABS = ['Overview', 'AI Intelligence', 'Contacts', 'Opportunities', 'Invoices', 'Projects', 'Support', 'Contracts'] as const;
 
 export default function AccountDetail() {
   const { id } = useParams();
@@ -96,6 +98,10 @@ export default function AccountDetail() {
                   <dt>Email</dt><dd>{a.email ?? '—'}</dd>
                 </dl>
               </div>
+            ) : null}
+
+            {tab === 'AI Intelligence' && id ? (
+              <EntityIntelligencePanel entityType="account" entityId={id} />
             ) : null}
 
             {tab === 'Contacts' ? (
@@ -206,17 +212,8 @@ export default function AccountDetail() {
           </div>
         </div>
 
-        <div className="card card-pad h-fit">
-          <div className="text-[12px] uppercase tracking-wider muted mb-3">Timeline</div>
-          <div className="timeline">
-            {(d.activities ?? []).map((act: any) => (
-              <div className="timeline-item" key={act.id}>
-                <div className="text-[12.8px]">{act.subject}</div>
-                <div className="text-[11px] muted mt-0.5">{titleCase(act.type)} · {fmtDate(act.due_at ?? act.created_at)}</div>
-              </div>
-            ))}
-            {!d.activities?.length ? <div className="text-[12.5px] muted">No activity logged yet.</div> : null}
-          </div>
+        <div className="h-fit">
+          {id ? <RecordTimeline entity="accounts" recordId={id} compact /> : null}
         </div>
       </div>
     </div>

@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "install:all": "npm install --workspaces --include-workspace-root",
-    "dev": "node -e \"const fs=require('fs');if(!fs.existsSync('frontend/dist/index.html')){require('child_process').execSync('npm run build -w @peoplehub/frontend',{stdio:'inherit'});}\" && npx tsx backend/src/server.ts",
+    "dev": "npx tsx backend/src/server.ts",
     "dev:api": "npm run dev -w @peoplehub/backend",
     "dev:web": "npm run dev -w @peoplehub/frontend",
     "build": "npm run build -w @peoplehub/backend && npm run build -w @peoplehub/frontend",

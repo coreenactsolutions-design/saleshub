@@ -53,4 +53,28 @@ describe('permission engine', () => {
     expect(can(salesManager.permissions, 'ai:approve')).toBe(true);
     expect(can(finance.permissions, 'ai:approve')).toBe(true);
   });
+
+  it('enforces Section 10 RBAC boundaries for tasks and lead allocation/transfer', () => {
+    const salesRep = DEFAULT_ROLES.find((r) => r.code === 'sales_rep')!;
+    const salesManager = DEFAULT_ROLES.find((r) => r.code === 'sales_manager')!;
+    const analyst = DEFAULT_ROLES.find((r) => r.code === 'analyst')!;
+
+    expect(can(salesRep.permissions, 'tasks:write')).toBe(true);
+    expect(can(salesRep.permissions, 'tasks:view_all')).toBe(false);
+    expect(can(salesRep.permissions, 'leads:assign')).toBe(true);
+    expect(can(salesRep.permissions, 'leads:bulk_assign')).toBe(false);
+    expect(can(salesRep.permissions, 'leads:transfer')).toBe(false);
+    expect(can(salesRep.permissions, 'leads:bulk_transfer')).toBe(false);
+    expect(can(salesRep.permissions, 'leads:rules')).toBe(false);
+
+    expect(can(salesManager.permissions, 'tasks:view_all')).toBe(true);
+    expect(can(salesManager.permissions, 'leads:bulk_assign')).toBe(true);
+    expect(can(salesManager.permissions, 'leads:transfer')).toBe(true);
+    expect(can(salesManager.permissions, 'leads:bulk_transfer')).toBe(true);
+    expect(can(salesManager.permissions, 'leads:rules')).toBe(true);
+
+    expect(can(analyst.permissions, 'tasks:read')).toBe(true);
+    expect(can(analyst.permissions, 'tasks:write')).toBe(false);
+    expect(can(analyst.permissions, 'leads:transfer')).toBe(false);
+  });
 });

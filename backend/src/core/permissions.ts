@@ -7,10 +7,11 @@
  */
 export const MODULES = [
   { key: 'dashboard', label: 'Dashboard', actions: ['read'] },
-  { key: 'leads', label: 'Leads', actions: ['read', 'write', 'delete', 'assign'] },
+  { key: 'leads', label: 'Leads', actions: ['read', 'write', 'delete', 'assign', 'bulk_assign', 'transfer', 'bulk_transfer', 'rules'] },
   { key: 'accounts', label: 'Accounts', actions: ['read', 'write', 'delete'] },
   { key: 'contacts', label: 'Contacts', actions: ['read', 'write', 'delete'] },
   { key: 'opportunities', label: 'Opportunities', actions: ['read', 'write', 'delete'] },
+  { key: 'tasks', label: 'Tasks & Scheduling', actions: ['read', 'write', 'assign', 'delete', 'view_team', 'view_all'] },
   { key: 'activities', label: 'Activities', actions: ['read', 'write', 'delete'] },
   { key: 'products', label: 'Products & Pricing', actions: ['read', 'write', 'delete'] },
   { key: 'quotations', label: 'Quotations', actions: ['read', 'write', 'approve', 'delete'] },
@@ -51,49 +52,58 @@ export function canAny(permissions: string[], required: string[]): boolean {
 }
 
 const salesRep = [
-  'dashboard:read', 'leads:*', 'accounts:read', 'accounts:write', 'contacts:*',
-  'opportunities:*', 'activities:*', 'products:read', 'quotations:read',
+  'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
+  'accounts:read', 'accounts:write', 'contacts:*',
+  'opportunities:*', 'tasks:read', 'tasks:write', 'tasks:assign',
+  'activities:*', 'products:read', 'quotations:read',
   'quotations:write', 'orders:read', 'invoices:read', 'projects:read',
   'tickets:read', 'tickets:write', 'campaigns:read', 'reports:read', 'portal:read',
   'ai:read', 'ai:use',
 ];
 
 const salesManager = [
-  ...salesRep, 'quotations:approve', 'orders:write', 'reports:export', 'approvals:*',
-  'partners:read', 'contracts:read', 'ai:approve',
+  ...salesRep, 'leads:*', 'tasks:*', 'quotations:approve', 'orders:write', 'reports:export', 'approvals:*',
+  'partners:read', 'contracts:read', 'workflows:read', 'workflows:write', 'ai:approve',
 ];
 
 const finance = [
   'dashboard:read', 'accounts:read', 'accounts:write', 'contacts:read',
-  'opportunities:read', 'products:*', 'quotations:read', 'quotations:approve',
+  'opportunities:read', 'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
+  'activities:read', 'activities:write', 'products:*', 'quotations:read', 'quotations:approve',
   'orders:*', 'invoices:*', 'payments:*', 'contracts:*', 'reports:*',
   'approvals:*', 'projects:read', 'audit:read', 'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const projectManager = [
   'dashboard:read', 'accounts:read', 'contacts:read', 'opportunities:read',
+  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
   'products:read', 'orders:read', 'invoices:read', 'projects:*', 'tickets:*',
   'contracts:read', 'activities:*', 'reports:read', 'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const supportAgent = [
   'dashboard:read', 'accounts:read', 'contacts:read', 'tickets:*', 'contracts:read',
-  'projects:read', 'activities:*', 'reports:read', 'portal:read', 'ai:read', 'ai:use',
+  'projects:read', 'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
+  'activities:*', 'reports:read', 'portal:read', 'ai:read', 'ai:use',
 ];
 
 const marketing = [
-  'dashboard:read', 'leads:*', 'contacts:read', 'accounts:read', 'campaigns:*',
+  'dashboard:read', 'leads:read', 'leads:write', 'leads:assign', 'leads:bulk_assign',
+  'contacts:read', 'accounts:read', 'campaigns:*',
+  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:*',
   'products:read', 'reports:read', 'reports:export', 'opportunities:read',
   'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const partnerManager = [
   'dashboard:read', 'partners:*', 'leads:read', 'leads:assign', 'opportunities:read',
+  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:read', 'activities:write',
   'accounts:read', 'reports:read', 'approvals:read', 'ai:read', 'ai:use',
 ];
 
 const analyst = [
   'dashboard:read', 'leads:read', 'accounts:read', 'contacts:read', 'opportunities:read',
+  'tasks:read', 'tasks:view_all', 'activities:read',
   'quotations:read', 'orders:read', 'invoices:read', 'payments:read', 'projects:read',
   'tickets:read', 'contracts:read', 'campaigns:read', 'partners:read', 'reports:read',
   'reports:export', 'ai:read', 'ai:use',

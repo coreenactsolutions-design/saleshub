@@ -617,23 +617,328 @@ async function seedTenant(opts: {
     });
   }
 
-  // ---------------- activities ----------------
+  // ---------------- activities (rich CRM interactions) ----------------
+  const activityTypes = ['call', 'meeting', 'email', 'whatsapp', 'demo', 'site_visit', 'follow_up', 'note', 'document_shared'];
+  const activityChannels: Record<string, string> = {
+    call: 'phone', meeting: 'teams', email: 'email', whatsapp: 'whatsapp',
+    demo: 'zoom', site_visit: 'in_person', follow_up: 'phone', note: 'internal', document_shared: 'email',
+  };
   for (let i = 0; i < Math.round(opts.scale * 2.2); i++) {
     const acc = pick(accounts);
     const opp = opportunities.find((o) => o.account_id === acc.id);
-    const done = rnd() > 0.55;
-    await insert('activities', {
-      tenant_id: tenantId, type: pick(['task', 'call', 'meeting', 'email', 'demo', 'follow_up']),
-      subject: pick(['Follow up on proposal', 'Technical demo with IT team', 'Call to confirm budget', 'Send revised pricing', 'Quarterly business review', 'Site visit', 'Contract signature call']),
-      notes: pick(['Customer asked for a phased rollout plan.', 'Budget approved, waiting for board sign-off.', 'Need to include AMC in the quote.', 'Demo went well, next step is a POC.']),
+    const linkedLead = leads[i % leads.length];
+    const done = rnd() > 0.45;
+    const actType = pick(activityTypes);
+    const act = await insert('activities', {
+      tenant_id: tenantId,
+      code: code(opts.code, 'ACT'),
+      type: actType,
+      channel: activityChannels[actType] ?? 'phone',
+      direction: actType === 'note' ? 'internal' : pick(['outgoing', 'outgoing', 'incoming']),
+      subject: pick(['Follow up on proposal', 'Technical demo with IT team', 'Discovery call to confirm budget', 'WhatsApp quotation check-in', 'Quarterly business review', 'Customer plant site visit', 'Shared signed commercial proposal']),
+      notes: pick(['Customer asked for a phased rollout plan across 3 branches.', 'Budget approved, waiting for board sign-off.', 'Need to include AMC in the quote.', 'Demo went well, next step is a technical POC.']),
       due_at: done ? tsAgo(int(1, 20)) : tsAgo(int(-12, 0)),
       completed_at: done ? tsAgo(int(0, 15)) : null,
+      duration_mins: ['call', 'meeting', 'demo', 'site_visit'].includes(actType) ? pick([15, 30, 45, 60]) : 10,
       priority: pick(['low', 'medium', 'high']),
       status: done ? 'done' : 'open',
-      owner_id: acc.owner_id, account_id: acc.id,
+      outcome: done ? pick(['Interested — moving to next step', 'Requested revised pricing', 'Scheduled technical demo', 'Follow-up required next week']) : null,
+      disposition: done ? pick(['connected', 'qualified', 'callback_scheduled', 'proposal_sent']) : null,
+      next_action: pick(['Share revised GST quote', 'Schedule UAT walkthrough', 'Confirm PO dispatch date', 'Send WhatsApp case study']),
+      next_follow_up_at: tsAgo(int(-7, -1)),
+      visibility: pick(['tenant', 'tenant', 'team', 'customer']),
+      location: actType === 'site_visit' ? `${acc.city} Plant` : null,
+      meeting_url: ['meeting', 'demo'].includes(actType) ? 'https://teams.microsoft.com/l/meetup-join/flo360-demo' : null,
+      owner_id: acc.owner_id,
+      created_by: acc.owner_id,
+      account_id: acc.id,
       contact_id: contacts.find((c) => c.account_id === acc.id)?.id ?? null,
+      lead_id: i % 2 === 0 && linkedLead ? linkedLead.id : null,
       opportunity_id: opp?.id ?? null,
     });
+    const matchedContact = contacts.find((c) => c.account_id === acc.id);
+    if (matchedContact && ['meeting', 'demo', 'call'].includes(actType)) {
+      await insert('activity_participants', {
+        tenant_id: tenantId,
+        activity_id: act.id,
+        contact_id: matchedContact.id,
+        name: `${matchedContact.first_name} ${matchedContact.last_name ?? ''}`.trim(),
+        email: matchedContact.email,
+        role: 'customer',
+        rsvp_status: 'accepted',
+      });
+    }
+    if (done && act.outcome) {
+      await insert('activity_outcomes', {
+        tenant_id: tenantId,
+        activity_id: act.id,
+        outcome: act.outcome,
+        disposition: act.disposition,
+        sentiment: pick(['positive', 'positive', 'neutral']),
+        next_action: act.next_action,
+        follow_up_date: act.next_follow_up_at,
+        recorded_by: acc.owner_id,
+      });
+    }
+  }
+
+  // ---------------- tasks, checklists, recurrence & productivity settings ----------------
+  await insert('productivity_settings', {
+    tenant_id: tenantId,
+    timezone: 'Asia/Kolkata',
+    reassign_open_tasks_policy: 'optional',
+    require_transfer_approval: false,
+    allow_rep_single_assign: true,
+    neglected_lead_days: 5,
+    overdue_escalation_hours: 24,
+    updated_by: userMap['tenant_admin'] ?? userMap[opts.users[0]?.email],
+  });
+
+  const allUserIds = opts.users.map((u) => ({ ...u, id: userMap[u.email] }));
+  const territories = ['South', 'West', 'North', 'East'];
+  const skillPool = ['ERP', 'GST Billing', 'POS Retail', 'WMS', 'Enterprise', 'AMC Renewals'];
+  for (let i = 0; i < allUserIds.length; i++) {
+    const u = allUserIds[i];
+    await insert('lead_allocation_weights', {
+      tenant_id: tenantId,
+      user_id: u.id,
+      weight: u.role === 'sales_manager' ? 30 : u.role === 'sales_rep' ? 25 : 15,
+      max_active_leads: u.role === 'sales_manager' ? 35 : 25,
+      is_available: true,
+      skills: [skillPool[i % skillPool.length], skillPool[(i + 2) % skillPool.length]],
+      territories: [territories[i % territories.length]],
+      team: ['sales_manager', 'sales_rep', 'sales_director'].includes(u.role) ? 'Sales' : 'Operations',
+      working_hours_start: '09:30',
+      working_hours_end: '18:30',
+    });
+  }
+
+  const salesUserIds = allUserIds.filter((u) => ['sales_manager', 'sales_rep', 'sales_director', 'tenant_admin'].includes(u.role)).map((u) => u.id);
+  await insert('lead_allocation_rules', {
+    tenant_id: tenantId,
+    name: 'Website & Inbound Round-Robin',
+    description: 'Automatically assign incoming website and inbound call enquiries in round-robin sequence.',
+    priority: 10,
+    is_active: true,
+    allocation_method: 'round_robin',
+    match_sources: ['website', 'inbound_call'],
+    assignee_ids: salesUserIds,
+    respect_capacity: true,
+    create_followup_task: true,
+    followup_sla_hours: 12,
+    created_by: userMap['tenant_admin'] ?? allUserIds[0].id,
+  });
+  await insert('lead_allocation_rules', {
+    tenant_id: tenantId,
+    name: 'Campaign & Partner Capacity Balancer',
+    description: 'Route campaign and partner leads to the rep with the highest remaining lead capacity.',
+    priority: 20,
+    is_active: true,
+    allocation_method: 'capacity',
+    match_sources: ['campaign', 'partner'],
+    assignee_ids: salesUserIds,
+    respect_capacity: true,
+    create_followup_task: true,
+    followup_sla_hours: 24,
+    created_by: userMap['tenant_admin'] ?? allUserIds[0].id,
+  });
+  await insert('lead_allocation_rules', {
+    tenant_id: tenantId,
+    name: 'Default Weighted Distribution',
+    description: 'Fallback rule allocating remaining leads by configured employee weights.',
+    priority: 99,
+    is_active: true,
+    allocation_method: 'weighted',
+    assignee_ids: salesUserIds,
+    respect_capacity: true,
+    create_followup_task: true,
+    followup_sla_hours: 24,
+    created_by: userMap['tenant_admin'] ?? allUserIds[0].id,
+  });
+
+  // Record initial assignment & ownership history for seeded assigned leads
+  const actorAdmin = opts.users.find((u) => u.role === 'tenant_admin') ?? opts.users[0];
+  const actorAdminId = userMap[actorAdmin.email];
+  for (const ld of leads) {
+    if (!ld.owner_id) continue;
+    const ownerObj = opts.users.find((u) => userMap[u.email] === ld.owner_id);
+    await insert('lead_assignments', {
+      tenant_id: tenantId,
+      lead_id: ld.id,
+      owner_id: ld.owner_id,
+      assigned_by: actorAdminId,
+      assigned_by_name: actorAdmin.name,
+      assignment_type: 'round_robin',
+      reason: 'Initial territory routing',
+      follow_up_deadline: tsAgo(-2),
+      is_current: true,
+      assigned_at: ld.created_at ?? tsAgo(int(2, 30)),
+    });
+    await insert('lead_ownership_history', {
+      tenant_id: tenantId,
+      lead_id: ld.id,
+      from_owner_id: null,
+      from_owner_name: null,
+      to_owner_id: ld.owner_id,
+      to_owner_name: ownerObj?.name ?? 'Sales Owner',
+      action: 'assign',
+      method: 'round_robin',
+      reason: 'Initial territory routing',
+      actor_id: actorAdminId,
+      actor_name: actorAdmin.name,
+      created_at: ld.created_at ?? tsAgo(int(2, 30)),
+    });
+  }
+
+  // Seed recurring task rules
+  const recRule1 = await insert('task_recurrence_rules', {
+    tenant_id: tenantId,
+    title: 'Weekly Overdue Receivables & GST Follow-up',
+    description: 'Review overdue invoices >15 days and coordinate collection follow-ups with account owners.',
+    category: 'finance',
+    task_type: 'collection',
+    priority: 'high',
+    frequency: 'weekly',
+    interval_count: 1,
+    day_of_week: 1,
+    timezone: 'Asia/Kolkata',
+    owner_id: userMap['finance_manager'] ?? actorAdminId,
+    reviewer_id: actorAdminId,
+    estimated_hours: 2,
+    checklist_template: JSON.stringify(['Export overdue invoice ageing sheet', 'Send GST payment reminders', 'Escalate >45d accounts to leadership']),
+    next_run_at: tsAgo(-3),
+    is_active: true,
+    created_by: actorAdminId,
+  });
+  await insert('task_recurrence_rules', {
+    tenant_id: tenantId,
+    title: 'Weekly Pipeline Hygiene & Lead SLA Audit',
+    description: 'Verify every assigned lead has a logged follow-up and next action date.',
+    category: 'sales',
+    task_type: 'pipeline_review',
+    priority: 'normal',
+    frequency: 'weekly',
+    interval_count: 1,
+    day_of_week: 5,
+    timezone: 'Asia/Kolkata',
+    owner_id: userMap['sales_manager'] ?? userMap['sales_rep'] ?? actorAdminId,
+    reviewer_id: actorAdminId,
+    estimated_hours: 1.5,
+    checklist_template: JSON.stringify(['Check uncontacted leads >24h', 'Update opportunity close dates', 'Review stalled proposals']),
+    next_run_at: tsAgo(-4),
+    is_active: true,
+    created_by: actorAdminId,
+  });
+
+  // Seed 14 rich standalone Tasks across all 7 categories
+  const taskBlueprints = [
+    { title: 'Conduct discovery call & BANT qualification', category: 'sales', type: 'lead_followup', priority: 'urgent', status: 'open', dueOffset: -2, est: 1.5, checklist: ['Verify budget authority', 'Confirm target go-live quarter', 'Capture product interest'] },
+    { title: 'Prepare GST-compliant commercial proposal', category: 'sales', type: 'proposal', priority: 'high', status: 'in_progress', dueOffset: 0, est: 3, checklist: ['Confirm HSN/SAC tax codes', 'Attach implementation milestones', 'Get manager discount sign-off'] },
+    { title: 'Run executive product demo for procurement team', category: 'sales', type: 'demo', priority: 'high', status: 'open', dueOffset: 1, est: 2, checklist: ['Prepare tenant sandbox data', 'Confirm attendees & meeting link', 'Share recap deck after demo'] },
+    { title: 'Quarterly business review & AMC renewal prep', category: 'customer', type: 'account_review', priority: 'normal', status: 'open', dueOffset: 4, est: 2.5, checklist: ['Compile SLA adherence report', 'Review open support tickets', 'Prepare renewal commercial terms'] },
+    { title: 'Complete UAT sign-off documentation', category: 'project', type: 'uat', priority: 'high', status: 'in_progress', dueOffset: -1, est: 6, checklist: ['Validate master data import', 'Verify GST tax split printouts', 'Collect customer project lead sign-off'] },
+    { title: 'Resolve escalated Sev-2 billing calculation ticket', category: 'support', type: 'ticket_resolution', priority: 'urgent', status: 'waiting', dueOffset: 0, est: 3, checklist: ['Reproduce in staging environment', 'Verify hotfix patch', 'Confirm resolution with customer'] },
+    { title: 'Follow up on overdue Tax Invoice balance', category: 'finance', type: 'collection', priority: 'high', status: 'open', dueOffset: -3, est: 1, checklist: ['Send invoice ledger statement', 'Confirm NEFT/RTGS UTR date'] },
+    { title: 'Launch manufacturing ERP webinar email & WhatsApp sequence', category: 'marketing', type: 'campaign', priority: 'normal', status: 'in_progress', dueOffset: 3, est: 4, checklist: ['Segment high-intent leads', 'Approve WhatsApp template', 'Schedule send window'] },
+    { title: 'Approve Q3 discount threshold & territory matrix', category: 'internal', type: 'approval', priority: 'normal', status: 'blocked', dueOffset: 2, est: 1.5, checklist: ['Review margin impact', 'Align regional sales managers'] },
+    { title: 'Post-demo technical architecture follow-up', category: 'sales', type: 'lead_followup', priority: 'high', status: 'completed', dueOffset: -5, est: 2, checklist: ['Send API security brief', 'Answer hosting compliance queries'] },
+    { title: 'Verify customer onboarding kickoff checklist', category: 'customer', type: 'onboarding', priority: 'normal', status: 'completed', dueOffset: -7, est: 2, checklist: ['Provision portal logins', 'Assign delivery manager'] },
+    { title: 'Reconcile monthly bank receipts against invoices', category: 'finance', type: 'reconciliation', priority: 'normal', status: 'completed', dueOffset: -4, est: 3, checklist: ['Match UTR numbers', 'Close settled invoices'] },
+  ];
+
+  for (let i = 0; i < taskBlueprints.length; i++) {
+    const bp = taskBlueprints[i];
+    const ownerObj = allUserIds[i % allUserIds.length];
+    const acc = accounts[i % accounts.length];
+    const ld = leads[i % leads.length];
+    const opp = opportunities[i % opportunities.length];
+    const prj = projects.length ? projects[i % projects.length] : null;
+    const tkt = tickets.length ? tickets[i % tickets.length] : null;
+    const isDone = bp.status === 'completed';
+    const tsk = await insert('tasks', {
+      tenant_id: tenantId,
+      code: code(opts.code, 'TSK'),
+      title: `${bp.title}${acc ? ` — ${acc.trading_name}` : ''}`,
+      description: `Structured execution task for ${bp.category} operations. Tracked with checklist milestones and SLA visibility.`,
+      category: bp.category,
+      task_type: bp.type,
+      priority: bp.priority,
+      status: bp.status,
+      start_date: tsAgo(Math.max(1, -bp.dueOffset + 3)),
+      due_date: tsAgo(-bp.dueOffset),
+      completed_at: isDone ? tsAgo(Math.max(1, -bp.dueOffset - 1)) : null,
+      created_by: actorAdminId,
+      owner_id: ownerObj.id,
+      reviewer_id: actorAdminId,
+      estimated_hours: bp.est,
+      actual_hours: isDone ? bp.est : bp.status === 'in_progress' ? Number((bp.est * 0.5).toFixed(1)) : 0,
+      progress_pct: isDone ? 100 : bp.status === 'in_progress' ? 50 : 0,
+      completion_notes: isDone ? 'Completed on schedule and documented on the CRM timeline.' : null,
+      outcome: isDone ? 'Completed successfully' : null,
+      recurrence_rule_id: i === 6 ? recRule1.id : null,
+      lead_id: bp.category === 'sales' && ld ? ld.id : null,
+      account_id: acc?.id ?? null,
+      opportunity_id: bp.category === 'sales' && opp ? opp.id : null,
+      project_id: bp.category === 'project' && prj ? prj.id : null,
+      ticket_id: bp.category === 'support' && tkt ? tkt.id : null,
+    });
+    await insert('task_assignees', {
+      tenant_id: tenantId,
+      task_id: tsk.id,
+      user_id: ownerObj.id,
+      role: 'owner',
+      assigned_by: actorAdminId,
+    });
+    if (ownerObj.id !== actorAdminId) {
+      await insert('task_assignees', {
+        tenant_id: tenantId,
+        task_id: tsk.id,
+        user_id: actorAdminId,
+        role: 'reviewer',
+        assigned_by: actorAdminId,
+      });
+    }
+    for (let cIdx = 0; cIdx < bp.checklist.length; cIdx++) {
+      const doneItem = isDone || (bp.status === 'in_progress' && cIdx === 0);
+      await insert('task_checklists', {
+        tenant_id: tenantId,
+        task_id: tsk.id,
+        title: bp.checklist[cIdx],
+        is_done: doneItem,
+        assignee_id: ownerObj.id,
+        sort_order: cIdx + 1,
+        completed_at: doneItem ? tsAgo(1) : null,
+      });
+    }
+    await insert('task_status_history', {
+      tenant_id: tenantId,
+      task_id: tsk.id,
+      from_status: null,
+      to_status: 'open',
+      changed_by: actorAdminId,
+      changed_by_name: actorAdmin.name,
+      note: 'Task created',
+    });
+    if (bp.status !== 'open') {
+      await insert('task_status_history', {
+        tenant_id: tenantId,
+        task_id: tsk.id,
+        from_status: 'open',
+        to_status: bp.status,
+        changed_by: ownerObj.id,
+        changed_by_name: ownerObj.name,
+        note: isDone ? 'Marked completed' : `Moved to ${bp.status}`,
+      });
+    }
+    if (!isDone) {
+      await insert('task_reminders', {
+        tenant_id: tenantId,
+        task_id: tsk.id,
+        user_id: ownerObj.id,
+        remind_at: tsAgo(-bp.dueOffset, 9),
+        channel: 'in_app',
+      });
+    }
   }
 
   // ---------------- notifications ----------------
@@ -739,7 +1044,7 @@ async function seedTenant(opts: {
     LD: 'lead', AC: 'account', CT: 'contact', OP: 'opportunity', QT: 'quotation',
     SO: 'sales_order', INV: 'invoice', PI: 'proforma', RCPT: 'payment', PRJ: 'project',
     TKT: 'ticket', AMC: 'contract', PT: 'partner', DR: 'deal_registration',
-    PRD: 'product', CMP: 'campaign',
+    PRD: 'product', CMP: 'campaign', TSK: 'task', ACT: 'activity', ALB: 'allocation_batch', TRF: 'transfer',
   };
   for (const [key, value] of counters.entries()) {
     const [tenantCode, prefix] = key.split(':');
@@ -771,6 +1076,12 @@ export async function seedAll(
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
     await activeDb.query(`TRUNCATE TABLE
+      productivity_automation_runs, productivity_settings,
+      lead_allocation_logs, lead_ownership_history, lead_transfer_requests, lead_assignments,
+      lead_allocation_batch_items, lead_allocation_batches, lead_allocation_weights, lead_allocation_rules,
+      activity_outcomes, activity_comments, activity_links, activity_attachments, activity_participants,
+      task_reminders, task_status_history, task_dependencies, task_attachments, task_comments,
+      task_checklists, task_assignees, tasks, task_recurrence_rules,
       ai_messages, ai_conversations, ai_actions, ai_usage_logs, ai_knowledge_docs,
       demo_registrations, portal_users, documents, approvals, workflows, deal_registrations, partners,
       campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,

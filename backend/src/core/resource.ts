@@ -141,7 +141,7 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
       clauses.push(`t.${quote(safeDateCol)} <= $${params.length}`);
     }
 
-    if (req.query.owner === 'me') {
+    if (req.query.owner === 'me' || req.query.mine === '1' || req.query.mine === 'true') {
       params.push(req.ctx.userId);
       clauses.push(`t.owner_id = $${params.length}`);
     }

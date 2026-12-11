@@ -3,6 +3,7 @@ import { one, query, withTransaction } from '../db';
 import { can } from '../core/permissions';
 import { badRequest, forbidden, notFound } from '../core/http';
 import { recordAudit } from '../core/audit';
+import { nextCode } from '../core/numbering';
 import type { AuthContext } from '../middleware/auth';
 import { gatherGroundedCrmContext } from './context';
 import { generateAiJson, getTenantAiQuota } from './gateway';
@@ -10,6 +11,8 @@ import { generateAiJson, getTenantAiQuota } from './gateway';
 export type AgentKey =
   | 'lead'
   | 'sales'
+  | 'task'
+  | 'customer'
   | 'marketing'
   | 'support'
   | 'project'
@@ -39,21 +42,39 @@ export interface AgentSpec {
 export const AI_AGENTS: AgentSpec[] = [
   {
     key: 'lead',
-    name: 'Lead Agent',
+    name: 'Lead Intelligence Agent',
     pillar: 'Lead Intelligence',
     requiredReadPermission: 'leads:read',
-    description: 'Scores leads by conversion intent, detects duplicates/missing fields, and proposes territory assignments & outreach tasks.',
-    capabilities: ['Lead conversion scoring', 'Duplicate & incomplete checks', 'Owner assignment proposals'],
+    description: 'Scores leads by conversion intent, detects duplicates/missing BANT fields, and proposes territory assignments & outreach tasks.',
+    capabilities: ['Lead conversion scoring', 'Duplicate & BANT checks', 'Owner assignment proposals'],
     allowedActions: ['assign_lead', 'create_task', 'draft_followup'],
   },
   {
     key: 'sales',
-    name: 'Sales Agent',
+    name: 'Sales Copilot Agent',
     pillar: 'Sales Copilot',
     requiredReadPermission: 'opportunities:read',
-    description: 'Monitors pipeline velocity, detects stalled opportunities, drafts follow-ups, and recommends next actions to protect close dates.',
-    capabilities: ['Stalled deal detection', 'Email & WhatsApp follow-up drafts', 'Next-step task scheduling'],
+    description: 'Analyses opportunity timelines, detects stalled deals and pricing objections, drafts follow-ups, and protects close dates.',
+    capabilities: ['Stalled deal & objection analysis', 'Proposal & follow-up drafts', 'Next-step task scheduling'],
     allowedActions: ['draft_followup', 'create_task'],
+  },
+  {
+    key: 'task',
+    name: 'Task Management Agent',
+    pillar: 'Tasks & Work Management',
+    requiredReadPermission: 'tasks:read',
+    description: 'Audits overdue tasks, workload bottlenecks, customer commitments, and task dependencies to prioritise daily execution.',
+    capabilities: ['Overdue & blocker triage', 'Workload balancing', 'Commitment-to-task scheduling'],
+    allowedActions: ['create_task', 'draft_followup'],
+  },
+  {
+    key: 'customer',
+    name: 'Customer Intelligence Agent',
+    pillar: 'Customer 360 Intelligence',
+    requiredReadPermission: 'accounts:read',
+    description: 'Synthesises consolidated account health, sentiment, support friction, billing exposure, and cross-sell opportunities.',
+    capabilities: ['Account health synthesis', 'Cross-sell & QBR prompts', 'Risk mitigation tasks'],
+    allowedActions: ['create_task', 'draft_followup'],
   },
   {
     key: 'marketing',
@@ -65,6 +86,15 @@ export const AI_AGENTS: AgentSpec[] = [
     allowedActions: ['create_campaign_draft', 'create_task'],
   },
   {
+    key: 'project',
+    name: 'Project Management Agent',
+    pillar: 'Project Delivery',
+    requiredReadPermission: 'projects:read',
+    description: 'Tracks milestone delays, UAT blockers, and delivery dependencies to generate status briefs and mitigation tasks.',
+    capabilities: ['Milestone delay prediction', 'Executive status summaries', 'Risk mitigation tasks'],
+    allowedActions: ['create_task'],
+  },
+  {
     key: 'support',
     name: 'Support Agent',
     pillar: 'Customer Support',
@@ -74,27 +104,18 @@ export const AI_AGENTS: AgentSpec[] = [
     allowedActions: ['escalate_ticket', 'draft_followup', 'create_task'],
   },
   {
-    key: 'project',
-    name: 'Project Agent',
-    pillar: 'Project Delivery',
-    requiredReadPermission: 'projects:read',
-    description: 'Tracks milestone delays, UAT blockers, and budget burn to generate status briefs and mitigation tasks.',
-    capabilities: ['Milestone delay prediction', 'Executive status summaries', 'Risk mitigation tasks'],
-    allowedActions: ['create_task'],
-  },
-  {
     key: 'finance',
-    name: 'Finance Agent',
+    name: 'Finance & Collections Agent',
     pillar: 'Finance & Collections',
     requiredReadPermission: 'invoices:read',
-    description: 'Prioritises overdue GST receivables, flags late-payment risk, and drafts polite payment follow-up reminders.',
+    description: 'Prioritises overdue GST receivables, flags late-payment risk, and drafts courteous payment follow-up reminders.',
     capabilities: ['Overdue collection priority', 'Payment reminder drafts', 'Cashflow risk callouts'],
     allowedActions: ['flag_collection_followup', 'draft_followup', 'create_task'],
   },
   {
     key: 'renewal',
     name: 'Renewal Agent',
-    pillar: 'Customer 360 & Retention',
+    pillar: 'Retention & Renewals',
     requiredReadPermission: 'contracts:read',
     description: 'Monitors upcoming AMC/contract expirations alongside open support tickets and overdue bills to prevent silent churn.',
     capabilities: ['60-day renewal radar', 'Churn risk scoring', 'Renewal outreach reminders'],
@@ -102,10 +123,10 @@ export const AI_AGENTS: AgentSpec[] = [
   },
   {
     key: 'management',
-    name: 'Management Agent',
+    name: 'Management Intelligence Agent',
     pillar: 'Forecasting & BI',
     requiredReadPermission: 'dashboard:read',
-    description: 'Produces leadership summaries combining quarterly revenue forecasts, collection gaps, delivery health, and executive action items.',
+    description: 'Produces leadership summaries combining quarterly revenue forecasts, collection gaps, team workload, and executive action items.',
     capabilities: ['Quarterly forecast briefing', 'Cross-module bottleneck audit', 'Executive follow-up tasks'],
     allowedActions: ['create_task'],
   },
@@ -115,7 +136,7 @@ export const AI_CONTROL_MATRIX = [
   {
     category: 'Read, summarise & analyse',
     autonomy: 'Automatic (RBAC-scoped)',
-    rule: 'Only accesses live records inside the active tenant that the signed-in user has module read permission to view.',
+    rule: 'Only accesses live records inside the active tenant that the signed-in user has module read permission to view. Private remarks of other users are excluded.',
   },
   {
     category: 'Draft emails, proposals & WhatsApp replies',
@@ -128,9 +149,9 @@ export const AI_CONTROL_MATRIX = [
     rule: 'Agents queue proposed mutations in the Approval Queue; execution checks ai:approve and target module write permissions.',
   },
   {
-    category: 'Campaign creation & renewal reminders',
-    autonomy: 'Human approval required',
-    rule: 'Creates draft campaigns or scheduled CRM activities only after explicit reviewer approval, logged to the audit trail.',
+    category: 'Commercial value changes, transfers & financial approvals',
+    autonomy: 'Existing approval workflows enforced',
+    rule: 'Agents cannot silently alter deal amounts, approve invoices, or transfer leads outside authorised workflows.',
   },
   {
     category: 'Deleting customer or financial records',
@@ -140,7 +161,7 @@ export const AI_CONTROL_MATRIX = [
   {
     category: 'Cross-tenant data access',
     autonomy: 'Strictly prohibited',
-    rule: 'Every database query, knowledge document, conversation, and action is locked to the active tenant_id.',
+    rule: 'Every database query, recommendation, timeline analysis, conversation, and action is locked to the active tenant_id.',
   },
 ];
 
@@ -257,6 +278,7 @@ export async function runAiAgent(ctx: AuthContext, agentKey: AgentKey, focusProm
     );
   }
 
+  const started = Date.now();
   const { contextText, citations } = await gatherGroundedCrmContext(ctx, { module: agentKey });
 
   const systemInstruction = [
@@ -279,16 +301,26 @@ export async function runAiAgent(ctx: AuthContext, agentKey: AgentKey, focusProm
     contextText,
   ].join('\n');
 
-  const result = await generateAiJson<AgentAiOutput>({
-    ctx,
-    feature: `agent:${agentKey}`,
-    agentKey,
-    systemInstruction,
-    userPrompt,
-    responseSchema: AGENT_RESPONSE_SCHEMA,
-  });
+  let result;
+  try {
+    result = await generateAiJson<AgentAiOutput>({
+      ctx,
+      feature: `agent:${agentKey}`,
+      agentKey,
+      systemInstruction,
+      userPrompt,
+      responseSchema: AGENT_RESPONSE_SCHEMA,
+    });
+  } catch (err: any) {
+    await query(
+      `INSERT INTO ai_agent_execution_logs
+         (tenant_id, agent_key, user_id, trigger_source, status, focus_prompt, latency_ms, error_message)
+       VALUES ($1,$2,$3,'manual','failed',$4,$5,$6)`,
+      [ctx.tenantId, agentKey, ctx.userId, focusPrompt ?? null, Date.now() - started, String(err?.message ?? 'Agent run failed').slice(0, 400)],
+    ).catch(() => undefined);
+    throw err;
+  }
 
-  // Resolve target entities where possible and persist proposed actions to ai_actions
   const queuedActions: any[] = [];
   const proposals = (result.data.proposedActions ?? []).slice(0, 5);
 
@@ -333,6 +365,26 @@ export async function runAiAgent(ctx: AuthContext, agentKey: AgentKey, focusProm
     );
     if (inserted) queuedActions.push(inserted);
   }
+
+  await query(
+    `INSERT INTO ai_agent_execution_logs
+       (tenant_id, agent_key, user_id, trigger_source, status, focus_prompt, summary,
+        actions_proposed, findings_count, source_refs, model, tokens_used, latency_ms)
+     VALUES ($1,$2,$3,'manual','ok',$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
+    [
+      ctx.tenantId,
+      agentKey,
+      ctx.userId,
+      focusPrompt ?? null,
+      String(result.data.executiveSummary ?? '').slice(0, 800),
+      queuedActions.length,
+      (result.data.findings ?? []).length,
+      JSON.stringify(citations),
+      result.usage.model,
+      result.usage.totalTokens,
+      Date.now() - started,
+    ],
+  ).catch(() => undefined);
 
   return {
     agent: spec,
@@ -387,7 +439,6 @@ async function resolveActionEntity(
     if (contract) return { entityType: 'contract', entityId: contract.id };
   }
 
-  // Fallback lookup across opportunities, leads, accounts by code or name
   if (code) {
     const opp = await one<{ id: string }>('SELECT id FROM opportunities WHERE tenant_id = $1 AND upper(code) = upper($2) LIMIT 1', [tenantId, code]);
     if (opp) return { entityType: 'opportunity', entityId: opp.id };
@@ -410,7 +461,7 @@ async function resolveActionEntity(
 function requiredPermissionForAction(actionType: ActionType): string {
   switch (actionType) {
     case 'assign_lead':
-      return 'leads:write';
+      return 'leads:assign';
     case 'escalate_ticket':
       return 'tickets:write';
     case 'create_campaign_draft':
@@ -420,7 +471,7 @@ function requiredPermissionForAction(actionType: ActionType): string {
     case 'create_renewal_reminder':
     case 'flag_collection_followup':
     default:
-      return 'activities:write';
+      return 'tasks:write';
   }
 }
 
@@ -441,7 +492,8 @@ export async function approveAndExecuteAiAction(ctx: AuthContext, actionId: stri
   const neededPerm = requiredPermissionForAction(action.action_type);
   const hasPerm =
     can(ctx.permissions, neededPerm) ||
-    (action.action_type === 'assign_lead' && can(ctx.permissions, 'leads:assign'));
+    (action.action_type === 'assign_lead' && can(ctx.permissions, 'leads:write')) ||
+    (neededPerm === 'tasks:write' && can(ctx.permissions, 'activities:write'));
   if (!hasPerm) {
     throw forbidden(`Approval blocked: your role lacks ${neededPerm} required to execute this action.`);
   }
@@ -449,50 +501,81 @@ export async function approveAndExecuteAiAction(ctx: AuthContext, actionId: stri
   const payload = (action.payload ?? {}) as Record<string, any>;
   const dueInDays = Math.min(30, Math.max(0, Number(payload.dueInDays ?? 2) || 2));
   const dueAt = new Date(Date.now() + dueInDays * 86_400_000).toISOString();
-  const priority = ['low', 'medium', 'high'].includes(payload.priority) ? payload.priority : 'medium';
+  const priority = payload.priority === 'high' ? 'high' : payload.priority === 'low' ? 'low' : 'normal';
 
   const result = await withTransaction(async (client) => {
     let execSummary: Record<string, any> = {};
 
     if (action.action_type === 'assign_lead' && action.entity_id) {
       let assigneeId: string | null = null;
+      let assigneeName = ctx.userName;
       if (payload.assigneeName) {
         const u = await client.query<{ id: string; full_name: string }>(
           `SELECT u.id, u.full_name
-             FROM tenant_users tu JOIN users u ON u.id = tu.user_id
-            WHERE tu.tenant_id = $1 AND tu.status = 'active' AND lower(u.full_name) LIKE lower($2)
+             FROM tenant_users tu
+             JOIN users u ON u.id = tu.user_id
+             LEFT JOIN lead_allocation_weights w ON w.tenant_id = tu.tenant_id AND w.user_id = u.id
+            WHERE tu.tenant_id = $1 AND tu.status = 'active' AND u.status = 'active'
+              AND COALESCE(w.is_available, true) = true
+              AND lower(u.full_name) LIKE lower($2)
             LIMIT 1`,
           [ctx.tenantId, `%${String(payload.assigneeName).trim()}%`],
         );
         assigneeId = u.rows[0]?.id ?? null;
+        if (u.rows[0]?.full_name) assigneeName = u.rows[0].full_name;
       }
       assigneeId = assigneeId ?? ctx.userId;
 
-      const updated = await client.query<{ id: string; code: string; contact_name: string }>(
-        `UPDATE leads
-            SET owner_id = $1,
-                status = CASE WHEN status = 'new' THEN 'assigned' ELSE status END,
-                updated_at = now()
-          WHERE id = $2 AND tenant_id = $3
-          RETURNING id, code, contact_name`,
-        [assigneeId, action.entity_id, ctx.tenantId],
+      const leadRow = await client.query<{ id: string; code: string; contact_name: string; status: string; owner_id: string | null }>(
+        'SELECT id, code, contact_name, status, owner_id FROM leads WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+        [action.entity_id, ctx.tenantId],
       );
-      if (updated.rows[0]) {
+      const lead = leadRow.rows[0];
+      if (lead && !['converted', 'disqualified'].includes(lead.status)) {
+        const prevOwner = lead.owner_id
+          ? (await client.query<{ full_name: string }>('SELECT full_name FROM users WHERE id = $1', [lead.owner_id])).rows[0]?.full_name ?? null
+          : null;
+
+        await client.query(
+          `UPDATE leads
+              SET owner_id = $1,
+                  status = CASE WHEN status = 'new' THEN 'assigned' ELSE status END,
+                  updated_at = now()
+            WHERE id = $2 AND tenant_id = $3`,
+          [assigneeId, lead.id, ctx.tenantId],
+        );
+
+        await client.query(
+          'UPDATE lead_assignments SET is_current = false WHERE tenant_id = $1 AND lead_id = $2 AND is_current = true',
+          [ctx.tenantId, lead.id],
+        );
+        await client.query(
+          `INSERT INTO lead_assignments
+             (tenant_id, lead_id, owner_id, previous_owner_id, assigned_by, assigned_by_name, assignment_type, reason, is_current)
+           VALUES ($1,$2,$3,$4,$5,$6,'auto_rule',$7,true)`,
+          [ctx.tenantId, lead.id, assigneeId, lead.owner_id, ctx.userId, ctx.userName, `Approved flo AI assignment: ${action.title}`],
+        );
+        await client.query(
+          `INSERT INTO lead_ownership_history
+             (tenant_id, lead_id, from_owner_id, from_owner_name, to_owner_id, to_owner_name, action, method, reason, actor_id, actor_name)
+           VALUES ($1,$2,$3,$4,$5,$6,'assign','ai',$7,$8,$9)`,
+          [ctx.tenantId, lead.id, lead.owner_id, prevOwner, assigneeId, assigneeName, action.rationale.slice(0, 300), ctx.userId, ctx.userName],
+        );
+        await client.query(
+          `INSERT INTO lead_allocation_logs (tenant_id, lead_id, event_type, outcome, actor_id, details)
+           VALUES ($1,$2,'ai_assign','ok',$3,$4::jsonb)`,
+          [ctx.tenantId, lead.id, ctx.userId, JSON.stringify({ actionId, assigneeId, assigneeName })],
+        );
         await client.query(
           `INSERT INTO notifications (tenant_id, user_id, kind, title, body, link)
            VALUES ($1,$2,'info',$3,$4,'/leads')`,
-          [
-            ctx.tenantId,
-            assigneeId,
-            `Lead ${updated.rows[0].code} assigned via flo AI`,
-            action.title,
-          ],
+          [ctx.tenantId, assigneeId, `Lead ${lead.code} assigned via flo AI`, action.title],
         );
         execSummary = {
           createdRecordType: 'lead_assignment',
-          recordId: updated.rows[0].id,
+          recordId: lead.id,
           route: '/leads',
-          message: `Assigned lead ${updated.rows[0].code} (${updated.rows[0].contact_name}).`,
+          message: `Assigned lead ${lead.code} (${lead.contact_name}) to ${assigneeName}.`,
         };
       }
     } else if (action.action_type === 'escalate_ticket' && action.entity_id) {
@@ -548,16 +631,24 @@ export async function approveAndExecuteAiAction(ctx: AuthContext, actionId: stri
       };
     }
 
-    // Default / universal fallback: create an actionable CRM task/follow-up activity
+    // Default: create a standalone CRM task with source_origin = 'ai'
     if (!execSummary.createdRecordType) {
-      const actType =
-        action.action_type === 'draft_followup' || action.action_type === 'flag_collection_followup'
-          ? 'follow_up'
-          : 'task';
+      const code = await nextCode(ctx.tenantId, 'task', client);
       const leadId = action.entity_type === 'lead' ? action.entity_id : null;
       const oppId = action.entity_type === 'opportunity' ? action.entity_id : null;
       const accountId = action.entity_type === 'account' ? action.entity_id : null;
       const ticketId = action.entity_type === 'ticket' ? action.entity_id : null;
+      const categoryMap: Record<string, string> = {
+        lead: 'sales',
+        sales: 'sales',
+        customer: 'customer',
+        project: 'project',
+        support: 'support',
+        finance: 'finance',
+        marketing: 'marketing',
+        renewal: 'customer',
+      };
+      const category = categoryMap[action.agent_key] ?? 'sales';
 
       const noteBody = [
         `Approved flo AI recommendation (${action.agent_key} agent):`,
@@ -568,18 +659,22 @@ export async function approveAndExecuteAiAction(ctx: AuthContext, actionId: stri
         .filter(Boolean)
         .join('\n');
 
-      const act = await client.query<{ id: string; subject: string }>(
-        `INSERT INTO activities
-           (tenant_id, type, subject, notes, due_at, priority, status, owner_id, account_id, lead_id, opportunity_id, ticket_id)
-         VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11)
-         RETURNING id, subject`,
+      const task = await client.query<{ id: string; code: string; title: string }>(
+        `INSERT INTO tasks
+           (tenant_id, code, title, description, category, task_type, priority, status, due_date,
+            created_by, owner_id, account_id, lead_id, opportunity_id, ticket_id, source_origin)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'open',$8,$9,$10,$11,$12,$13,$14,'ai')
+         RETURNING id, code, title`,
         [
           ctx.tenantId,
-          actType,
+          code,
           action.title.slice(0, 180),
           noteBody.slice(0, 3000),
-          dueAt,
+          category,
+          action.action_type,
           priority,
+          dueAt,
+          ctx.userId,
           ctx.userId,
           accountId,
           leadId,
@@ -587,11 +682,26 @@ export async function approveAndExecuteAiAction(ctx: AuthContext, actionId: stri
           ticketId,
         ],
       );
+      const tRow = task.rows[0];
+      if (tRow) {
+        await client.query(
+          `INSERT INTO task_assignees (tenant_id, task_id, user_id, role, assigned_by)
+           VALUES ($1,$2,$3,'owner',$4) ON CONFLICT (task_id, user_id) DO NOTHING`,
+          [ctx.tenantId, tRow.id, ctx.userId, ctx.userId],
+        );
+        await client.query(
+          `INSERT INTO task_status_history (tenant_id, task_id, from_status, to_status, changed_by, changed_by_name, note)
+           VALUES ($1,$2,NULL,'open',$3,$4,$5)`,
+          [ctx.tenantId, tRow.id, ctx.userId, ctx.userName, `Created via approved flo AI ${action.agent_key} agent`],
+        );
+      }
+
       execSummary = {
-        createdRecordType: 'activity',
-        recordId: act.rows[0]?.id,
-        route: '/activities',
-        message: `Created ${actType.replace('_', ' ')} "${act.rows[0]?.subject}" in Tasks & Activity.`,
+        createdRecordType: 'task',
+        recordId: tRow?.id,
+        taskCode: tRow?.code,
+        route: '/tasks',
+        message: `Created AI task ${tRow?.code} "${tRow?.title}" in Tasks.`,
       };
     }
 

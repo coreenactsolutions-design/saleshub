@@ -42,6 +42,10 @@ function defaultPrefix(name: string): string {
     partner: 'PT',
     deal_registration: 'DR',
     campaign: 'CMP',
+    task: 'TSK',
+    activity: 'ACT',
+    allocation_batch: 'ALB',
+    transfer: 'TRF',
   };
   return map[name] ?? name.slice(0, 3).toUpperCase();
 }

@@ -194,3 +194,50 @@ All endpoints require authentication, strict tenant scoping, and `ai:*` permissi
 | GET | `/ai/analytics` | 30-day AI adoption, request/token metering, cost estimate, approval rate & control matrix |
 | GET/POST/DELETE | `/ai/knowledge`, `/ai/knowledge/:id` | tenant-scoped company knowledge base used by flo for support and sales grounding |
 
+## Tasks, Activities & Record Timelines
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET/POST/PATCH/DELETE | `/tasks`, `/tasks/:id` | views: `my`, `assigned_by_me`, `team`, `all`, `today`, `upcoming`, `overdue`, `completed`, `board` |
+| POST | `/tasks/:id/complete`, `/tasks/:id/reopen`, `/tasks/:id/cancel` | completion notes/hours, authorized reopen, mandatory cancel reason |
+| POST | `/tasks/:id/assign` | update primary owner and multi-assignees |
+| POST/PATCH/DELETE | `/tasks/:id/checklists`, `/tasks/:id/checklists/:itemId` | automatically recalculates `progress_pct` |
+| POST | `/tasks/:id/comments`, `/tasks/:id/attachments`, `/tasks/:id/dependencies` | URL scheme validation + dependency cycle prevention |
+| GET | `/tasks/workload` | employee workload distribution (open, overdue, due today, est/actual hours) |
+| GET | `/tasks/calendar`, `/tasks/calendar.ics` | unified calendar feed + RFC-5545 Outlook/M365 `.ics` export |
+| POST | `/tasks/calendar/check-conflicts` | scheduling conflict detection for participants |
+| GET/POST/DELETE | `/tasks/recurring`, `/tasks/recurring/:id`, `POST /tasks/recurring/run` | recurring task templates & idempotent runner |
+| GET/POST/PATCH/DELETE | `/activities`, `/activities/:id` | 10+ activity types, participants, attachments, entity links, visibility, optional auto follow-up task |
+| POST | `/activities/:id/complete`, `/activities/:id/comments` | record outcome, next action & optional follow-up task |
+| GET | `/records/:entity/:id/timeline` | unified chronological timeline for `leads`, `accounts`, `contacts`, `opportunities`, `projects`, `tickets` |
+
+## Lead Allocation & Transfer Management
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/leads/:id/assign` | single assignment (blocks inactive/unavailable employees & converted/disqualified leads) |
+| POST | `/leads/:id/transfer` | single transfer with mandatory reason, policy-based open task handover, immutable history |
+| GET | `/leads/:id/assignment-history` | append-only ownership history & transfer requests |
+| POST | `/leads/allocation/preview` | preview distribution across `manual`, `equal`, `round_robin`, `weighted`, `capacity` |
+| POST | `/leads/bulk-assign`, `/leads/bulk-transfer` | transactional `FOR UPDATE` locking, idempotency key, confirmation count, batch audit |
+| POST | `/leads/auto-allocate` | rule-based auto-allocation across eligible leads |
+| GET | `/leads/allocation-batches`, `/leads/allocation-batches/:batchId`, `.../export.csv` | batch history, item results & CSV audit export |
+| GET | `/leads/transfers` | transfer ledger & pending approvals |
+| POST | `/leads/transfers/:id/decide` | approve/reject pending transfer requests |
+| POST | `/leads/transfers/:id/rollback` | authorized rollback via a NEW ownership transaction (never deletes history) |
+| GET/POST/PATCH/DELETE | `/lead-allocation/rules`, `/lead-allocation/rules/:id` | priority-ordered allocation rules |
+| GET/PATCH | `/lead-allocation/weights`, `GET /lead-allocation/capacity` | employee weights, daily/active caps & availability |
+
+## Productivity Automation, Reports, AI & Settings
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/productivity/automation` | workflows, recent idempotent runs & 13-trigger standard catalog |
+| POST | `/productivity/automation/seed-defaults` | install all 13 standard FLO360 productivity automation rules |
+| POST | `/productivity/automation/run`, `/productivity/automation/escalate-overdue` | run workflow or escalate overdue tasks |
+| GET | `/productivity/reports` | SQL-reconciled task, activity, team workload & lead allocation analytics |
+| GET | `/productivity/ai/briefing` | flo AI daily briefing & workload balance recommendations |
+| POST | `/productivity/ai/meeting-to-tasks` | extract summary & actionable tasks from meeting notes via Gemini |
+| GET/PATCH | `/productivity/settings` | timezone (`Asia/Kolkata`), transfer policy, Outlook/M365 sync & notification preferences |
+
+

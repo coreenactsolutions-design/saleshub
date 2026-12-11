@@ -7,6 +7,7 @@ import { createResourceRouter } from '../core/resource';
 import { recordAudit, notify } from '../core/audit';
 import { nextCode } from '../core/numbering';
 import { can } from '../core/permissions';
+import { emitIntelligenceEvent } from '../ai/recommendationEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -225,7 +226,26 @@ router.post(
             nextFollowUp,
           ],
         );
-        createdIds.push(ins.rows[0].id);
+        const newLeadId = ins.rows[0].id;
+        createdIds.push(newLeadId);
+
+        if (resolvedOwner) {
+          const ownerName = teamRows.find((u) => u.id === resolvedOwner)?.full_name ?? null;
+          await client.query(
+            `INSERT INTO lead_assignments
+               (tenant_id, lead_id, owner_id, previous_owner_id, assigned_by, assigned_by_name,
+                assignment_type, reason, is_current)
+             VALUES ($1,$2,$3,NULL,$4,$5,'manual','Assigned during Excel bulk import',true)`,
+            [req.ctx.tenantId, newLeadId, resolvedOwner, req.ctx.userId, req.ctx.userName],
+          );
+          await client.query(
+            `INSERT INTO lead_ownership_history
+               (tenant_id, lead_id, from_owner_id, from_owner_name, to_owner_id, to_owner_name,
+                action, method, reason, actor_id, actor_name)
+             VALUES ($1,$2,NULL,NULL,$3,$4,'assign','manual','Assigned during Excel bulk import',$5,$6)`,
+            [req.ctx.tenantId, newLeadId, resolvedOwner, ownerName, req.ctx.userId, req.ctx.userName],
+          );
+        }
       }
 
       if (createdIds.length > 0) {
@@ -244,6 +264,16 @@ router.post(
         );
       }
     });
+
+    if (createdIds.length > 0) {
+      emitIntelligenceEvent({
+        tenantId: req.ctx.tenantId,
+        event: 'leads_bulk_imported',
+        entityType: 'lead',
+        entityId: createdIds[0],
+        actorId: req.ctx.userId,
+      });
+    }
 
     res.status(201).json({
       data: {
@@ -286,6 +316,15 @@ router.use(
       if (data.score === undefined) return data;
       return data;
     },
+    afterWrite: async (row, ctx, action) => {
+      emitIntelligenceEvent({
+        tenantId: ctx.tenantId,
+        event: action === 'create' ? 'lead_created' : 'lead_updated',
+        entityType: 'lead',
+        entityId: row.id,
+        actorId: ctx.userId,
+      });
+    },
   }),
 );
 
@@ -302,37 +341,7 @@ function scoreLead(l: Record<string, any>): number {
   return Math.min(100, score);
 }
 
-router.post(
-  '/leads/:id/assign',
-  requirePermission('leads:assign'),
-  asyncHandler(async (req, res) => {
-    const { ownerId } = req.body ?? {};
-    if (!ownerId) throw badRequest('ownerId is required');
-    const lead = await one('SELECT * FROM leads WHERE tenant_id = $1 AND id = $2', [
-      req.ctx.tenantId,
-      req.params.id,
-    ]);
-    if (!lead) throw notFound();
-    const owner = await one<{ id: string; full_name: string }>(
-      'SELECT id, full_name FROM users WHERE id = $1',
-      [ownerId],
-    );
-    if (!owner) throw badRequest('Owner not found');
-    await query(
-      `UPDATE leads SET owner_id = $3, status = CASE WHEN status = 'new' THEN 'assigned' ELSE status END,
-              updated_at = now() WHERE tenant_id = $1 AND id = $2`,
-      [req.ctx.tenantId, req.params.id, ownerId],
-    );
-    await recordAudit({
-      tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-      entity: 'leads', entityId: req.params.id, action: 'assign',
-      summary: `Assigned lead ${lead.code} to ${owner.full_name}`,
-    });
-    await notify(req.ctx.tenantId, ownerId, 'New lead assigned to you',
-      `${lead.subject} (${lead.company_name ?? 'unknown company'})`, `/leads/${lead.id}`);
-    res.json({ data: { ok: true } });
-  }),
-);
+/* Lead assignment & transfer routes are mounted via leadAllocation.ts */
 
 router.post(
   '/leads/:id/disqualify',
@@ -450,6 +459,13 @@ router.post(
         `${lead.subject} is now opportunity ${opp.rows[0].code}`, `/opportunities/${opp.rows[0].id}`, 'success', client);
       return { accountId: accId, contactId: contact.rows[0].id, opportunity: opp.rows[0] };
     });
+    emitIntelligenceEvent({
+      tenantId: req.ctx.tenantId,
+      event: 'lead_converted',
+      entityType: 'opportunity',
+      entityId: result.opportunity?.id,
+      actorId: req.ctx.userId,
+    });
     res.status(201).json({ data: result });
   }),
 );
@@ -491,7 +507,7 @@ router.get(
     const id = req.params.id;
     const account = await one('SELECT * FROM accounts WHERE tenant_id = $1 AND id = $2', [t, id]);
     if (!account) throw notFound();
-    const [contacts, opportunities, invoices, projects, tickets, contracts, activities] = await Promise.all([
+    const [contacts, opportunities, invoices, projects, tickets, contracts, activities, tasks] = await Promise.all([
       query('SELECT * FROM contacts WHERE tenant_id = $1 AND account_id = $2 ORDER BY decision_maker DESC', [t, id]),
       query('SELECT * FROM opportunities WHERE tenant_id = $1 AND account_id = $2 ORDER BY created_at DESC', [t, id]),
       query('SELECT * FROM invoices WHERE tenant_id = $1 AND account_id = $2 ORDER BY invoice_date DESC LIMIT 20', [t, id]),
@@ -499,11 +515,18 @@ router.get(
       query('SELECT * FROM tickets WHERE tenant_id = $1 AND account_id = $2 ORDER BY created_at DESC LIMIT 20', [t, id]),
       query('SELECT * FROM contracts WHERE tenant_id = $1 AND account_id = $2 ORDER BY end_on DESC', [t, id]),
       query('SELECT * FROM activities WHERE tenant_id = $1 AND account_id = $2 ORDER BY created_at DESC LIMIT 15', [t, id]),
+      query(
+        `SELECT tk.*, u.full_name AS owner_name
+           FROM tasks tk LEFT JOIN users u ON u.id = tk.owner_id
+          WHERE tk.tenant_id = $1 AND tk.account_id = $2
+          ORDER BY tk.due_date ASC NULLS LAST LIMIT 20`,
+        [t, id],
+      ),
     ]);
     const revenue = invoices
       .filter((i: any) => i.status !== 'draft' && i.doc_type === 'tax_invoice')
       .reduce((s: number, i: any) => s + Number(i.total), 0);
-    res.json({ data: { account, contacts, opportunities, invoices, projects, tickets, contracts, activities, lifetime_revenue: revenue } });
+    res.json({ data: { account, contacts, opportunities, invoices, projects, tickets, contracts, activities, tasks, lifetime_revenue: revenue } });
   }),
 );
 
@@ -625,68 +648,18 @@ router.patch(
       }
       return res2.rows[0];
     });
+    emitIntelligenceEvent({
+      tenantId: req.ctx.tenantId,
+      event: `opportunity_stage_${stage}`,
+      entityType: 'opportunity',
+      entityId: updated.id,
+      actorId: req.ctx.userId,
+    });
     res.json({ data: updated });
   }),
 );
 
-/* ----------------------------- ACTIVITIES ---------------------------- */
-router.get(
-  '/activities/calendar',
-  requirePermission('activities:read'),
-  asyncHandler(async (req, res) => {
-    const rows = await query(
-      `SELECT t.*, u.full_name AS owner_name, a.legal_name AS account_name
-         FROM activities t
-         LEFT JOIN users u ON u.id = t.owner_id
-         LEFT JOIN accounts a ON a.id = t.account_id
-        WHERE t.tenant_id = $1 AND t.due_at IS NOT NULL
-          AND t.due_at >= $2 AND t.due_at <= $3
-        ORDER BY t.due_at`,
-      [req.ctx.tenantId, req.query.from ?? '2000-01-01', req.query.to ?? '2100-01-01'],
-    );
-    res.json({ data: rows });
-  }),
-);
-
-router.use(
-  '/activities',
-  createResourceRouter({
-    name: 'activities',
-    table: 'activities',
-    permission: 'activities',
-    fields: {
-      type: 'text', subject: 'text', notes: 'text', due_at: 'date', completed_at: 'date',
-      priority: 'text', status: 'text', owner_id: 'uuid', account_id: 'uuid',
-      contact_id: 'uuid', lead_id: 'uuid', opportunity_id: 'uuid', ticket_id: 'uuid',
-    },
-    searchColumns: ['subject', 'notes'],
-    filterColumns: ['type', 'status', 'priority', 'owner_id', 'account_id', 'opportunity_id'],
-    sortable: ['due_at', 'created_at', 'priority'],
-    defaultSort: 'due_at asc',
-    select: `t.*, u.full_name AS owner_name, a.legal_name AS account_name, o.name AS opportunity_name`,
-    joins: `LEFT JOIN users u ON u.id = t.owner_id
-            LEFT JOIN accounts a ON a.id = t.account_id
-            LEFT JOIN opportunities o ON o.id = t.opportunity_id`,
-    beforeCreate: async (data, ctx) => {
-      if (!data.owner_id) data.owner_id = ctx.userId;
-      return data;
-    },
-  }),
-);
-
-router.post(
-  '/activities/:id/complete',
-  requirePermission('activities:write'),
-  asyncHandler(async (req, res) => {
-    const row = await one(
-      `UPDATE activities SET status = 'done', completed_at = now()
-        WHERE tenant_id = $1 AND id = $2 RETURNING *`,
-      [req.ctx.tenantId, req.params.id],
-    );
-    if (!row) throw notFound();
-    res.json({ data: row });
-  }),
-);
+/* Rich activity management & universal timelines are mounted via activities.ts */
 
 /* ----------------------------- TEAM ---------------------------- */
 router.get(
@@ -734,6 +707,12 @@ router.get(
       push('Ticket', await query(`SELECT id, code, subject AS title, status FROM tickets WHERE tenant_id=$1 AND (subject ILIKE $2 OR code ILIKE $2) LIMIT 5`, [t, like]), 'title', 'status', '/tickets');
     if (can(perms, 'projects:read'))
       push('Project', await query(`SELECT id, code, name AS title, status FROM projects WHERE tenant_id=$1 AND (name ILIKE $2 OR code ILIKE $2) LIMIT 5`, [t, like]), 'title', 'status', '/projects');
+    if (can(perms, 'tasks:read')) {
+      const taskRows = await query(`SELECT id, code, title, category FROM tasks WHERE tenant_id=$1 AND (title ILIKE $2 OR code ILIKE $2) LIMIT 5`, [t, like]);
+      taskRows.forEach((r: any) =>
+        results.push({ type: 'Task', id: r.id, title: r.title, subtitle: r.category ?? r.code ?? null, code: r.code ?? null, href: '/tasks' }),
+      );
+    }
     res.json({ data: results });
   }),
 );

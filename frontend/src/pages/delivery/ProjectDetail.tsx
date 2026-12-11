@@ -5,6 +5,7 @@ import { ArrowLeft, CheckCircle2, Circle, Flag, ListChecks, Plus } from 'lucide-
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, KpiCard, Progress, Spinner, useToast } from '@/components/ui/Primitives';
+import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
 
 export default function ProjectDetail() {
@@ -199,6 +200,12 @@ export default function ProjectDetail() {
           )) : <div className="text-[13px] muted">Nothing invoiced yet.</div>}
         </div>
       </div>
+
+      {id ? (
+        <div className="mt-4">
+          <RecordTimeline entity="projects" recordId={id} />
+        </div>
+      ) : null}
     </div>
   );
 }

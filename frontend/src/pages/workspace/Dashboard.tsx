@@ -2,16 +2,17 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowUpRight, Calendar, Filter, MessageSquare,
-  MoreHorizontal, Paperclip, SlidersHorizontal,
+  AlertTriangle, ArrowUpRight, Calendar, Check, Clock, Edit3, Filter,
+  MessageSquare, MoreHorizontal, Paperclip, RefreshCw, SlidersHorizontal,
+  Sparkles, Users, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
-import { Avatar, Badge, KpiCard, Spinner, useToast } from '@/components/ui/Primitives';
+import { Avatar, Badge, KpiCard, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
-import { fmtDate, fmtDateTime, inrShort, relative, titleCase } from '@/lib/format';
+import { fmtDate, inrShort, relative, titleCase } from '@/lib/format';
 
 const HEATMAP_SLOTS = ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
 
@@ -40,6 +41,26 @@ function getTagStyle(stageKey: string, idx: number, isFeatured: boolean) {
       : { label: 'Returning', cls: 'kanban-tag kanban-tag-sky' };
   }
   return { label: 'Won deal', cls: 'kanban-tag kanban-tag-amber' };
+}
+
+function priorityColor(priority: string): string {
+  if (priority === 'urgent') return 'var(--danger)';
+  if (priority === 'high') return 'var(--warning)';
+  if (priority === 'medium') return 'var(--accent-sky-strong)';
+  return 'var(--ink-muted)';
+}
+
+function priorityLabel(priority: string): string {
+  if (priority === 'urgent') return 'Urgent';
+  if (priority === 'high') return 'High priority';
+  if (priority === 'medium') return 'Upcoming';
+  return 'Low';
+}
+
+function originMeta(origin?: string) {
+  if (origin === 'ai') return { label: 'AI task', color: 'var(--accent-sky-strong)' };
+  if (origin === 'system') return { label: 'System task', color: 'var(--warning)' };
+  return { label: 'Manual task', color: 'var(--ink-muted)' };
 }
 
 function ActivityHeatmap({
@@ -84,12 +105,11 @@ function ActivityHeatmap({
     return HEATMAP_SLOTS.map((slot, rIdx) =>
       days.map((d, cIdx) => {
         const real = counts.get(`${d.dateStr}:${rIdx}`) ?? 0;
-        // Subtle deterministic activity density baseline combined with real records
-        const seed = ((rIdx * 7 + cIdx * 11 + activities.length + recentAudit.length) % 10);
+        const seed = (rIdx * 7 + cIdx * 11 + activities.length + recentAudit.length) % 10;
         const level =
-          real >= 2 || seed === 2 || seed === 8
+          real >= 2 || (activities.length > 0 && (seed === 2 || seed === 8))
             ? 2
-            : real === 1 || seed === 1 || seed === 4 || seed === 6
+            : real === 1 || (activities.length > 0 && (seed === 1 || seed === 4 || seed === 6))
               ? 1
               : 0;
         const count = real > 0 ? real : level === 2 ? 4 : level === 1 ? 2 : 0;
@@ -109,7 +129,7 @@ function ActivityHeatmap({
         <div className="text-[11.5px] muted">
           {hoverCell
             ? `${monthName} ${hoverCell.day} · ${hoverCell.slot} (${hoverCell.count} actions)`
-            : `${activities.length} logged tasks`}
+            : `${activities.length} logged activities`}
         </div>
       </div>
 
@@ -161,31 +181,43 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<'pipeline' | 'operations'>('pipeline');
+  const [tab, setTab] = useState<'workday' | 'pipeline' | 'operations'>('workday');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'amount' | 'date'>('amount');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [busyRecId, setBusyRecId] = useState<string | null>(null);
+  const [modifyRec, setModifyRec] = useState<any | null>(null);
+  const [modForm, setModForm] = useState({ title: '', priority: 'high', dueDate: '', notes: '' });
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api<{ data: any }>('/dashboard'),
   });
 
+  const workdayRes = useQuery({
+    queryKey: ['ai', 'my-workday'],
+    enabled: can('ai:read'),
+    queryFn: () => api<{ data: any }>('/ai/my-workday'),
+  });
+
   const board = useQuery({
     queryKey: ['opportunities', 'board'],
+    enabled: tab === 'pipeline',
     queryFn: () => api<{ data: { stages: { stage: string; items: any[]; value: number }[] } }>('/opportunities/board'),
   });
 
   const wonDeals = useQuery({
     queryKey: ['opportunities', 'won-dashboard'],
+    enabled: tab === 'pipeline',
     queryFn: () => api<{ data: any[] }>(`/opportunities${qs({ stage: 'won', pageSize: 8, sort: 'closed_on', dir: 'desc' })}`),
   });
 
   const activitiesRes = useQuery({
     queryKey: ['dashboard-activities'],
+    enabled: tab !== 'workday',
     queryFn: () => api<{ data: any[] }>('/activities?pageSize=40'),
   });
 
@@ -200,24 +232,73 @@ export default function Dashboard() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
       push('Deal stage updated');
     },
     onError: (e: any) => push(e.message, 'error'),
   });
 
+  const refreshAi = useMutation({
+    mutationFn: () => api('/ai/recommendations/refresh', { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      push('AI recommendations refreshed from live CRM context');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not refresh AI', 'error'),
+  });
+
+  const recAction = useMutation({
+    mutationFn: ({ id, action, body }: { id: string; action: 'accept' | 'modify' | 'dismiss' | 'snooze'; body?: any }) => {
+      setBusyRecId(id);
+      return api(`/ai/recommendations/${id}/${action}`, { method: 'POST', body: body ?? {} });
+    },
+    onSuccess: (res: any, vars) => {
+      setBusyRecId(null);
+      setModifyRec(null);
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      if (vars.action === 'accept' || vars.action === 'modify') {
+        const code = res?.data?.task?.code;
+        push(code ? `Action confirmed — linked to task ${code}` : 'Action confirmed and task saved');
+      } else if (vars.action === 'snooze') {
+        push('Recommendation snoozed for 24 hours');
+      } else {
+        push('Recommendation dismissed');
+      }
+    },
+    onError: (e: any) => {
+      setBusyRecId(null);
+      push(e.message ?? 'Action failed', 'error');
+    },
+  });
+
+  const fulfillCommitment = useMutation({
+    mutationFn: (id: string) =>
+      api(`/ai/commitments/${id}`, { method: 'PATCH', body: { status: 'fulfilled' } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      push('Commitment marked fulfilled');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update commitment', 'error'),
+  });
+
   if (isLoading || !data) return <Spinner label="Assembling your workspace" />;
   const d = data.data;
   const h = d.headline;
+  const wd = workdayRes.data?.data;
 
   const pipelineTotal = (d.pipeline ?? []).reduce((s: number, p: any) => s + Number(p.value), 0);
   const wonValue = (d.pipeline ?? []).find((p: any) => p.stage === 'won')?.value ?? 0;
 
-  // Build weekly / pipeline stacked momentum series from real pipeline & leads data
   const momentumData = (() => {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const baseLeads = Math.max(4, Math.round((h.open_leads || 12) / 3));
-    const baseOpps = Math.max(3, Math.round((h.open_opportunities || 10) / 3));
+    const baseLeads = Math.max(0, Math.round((h.open_leads || 0) / 3));
+    const baseOpps = Math.max(0, Math.round((h.open_opportunities || 0) / 3));
     const sources = d.leads_by_source ?? [];
+    if (h.open_leads === 0 && h.open_opportunities === 0) {
+      return days.map((label) => ({ label, primary: 0, secondary: 0, tertiary: 0 }));
+    }
     return days.map((label, idx) => {
       const srcVal = Number(sources[idx % Math.max(1, sources.length)]?.count ?? 4);
       return {
@@ -229,7 +310,6 @@ export default function Dashboard() {
     });
   })();
 
-  // Group stages into 4 clean columns matching the reference layout
   const rawStages = board.data?.data?.stages ?? [];
   const stageItems = (stageNames: string[]) => {
     const list = rawStages
@@ -254,51 +334,40 @@ export default function Dashboard() {
     { ...STAGE_META[3], dropStage: 'won', items: wonList },
   ];
 
-  // Pick one featured priority card (highest-value open deal in negotiation)
   const featuredDealId = columns[2].items[0]?.id ?? columns[1].items[0]?.id ?? null;
-
   const tasksInProgress = (d.my_tasks?.length ?? 0) + (h.open_leads ?? 0);
+
+  const openModify = (rec: any) => {
+    const payload = rec.action_payload ?? {};
+    const defaultDue = new Date(Date.now() + Math.max(1, Number(payload.dueInDays ?? 1)) * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    setModForm({
+      title: payload.taskTitle ?? rec.title,
+      priority: payload.taskPriority ?? (rec.priority === 'urgent' ? 'urgent' : 'high'),
+      dueDate: defaultDue,
+      notes: '',
+    });
+    setModifyRec(rec);
+  };
+
+  const firstName = (me?.user?.name ?? 'there').split(' ')[0];
 
   return (
     <div className="space-y-5">
-      {/* Top 3-column Bento Row: Momentum Chart + Activity Heatmap + Stacked KPIs */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1.35fr_0.82fr] gap-4 items-stretch">
-        <div className="card card-pad flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-1">
-            <div className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-              New customers
-            </div>
-            <Link to="/leads" className="text-[12px] muted hover:underline flex items-center gap-1">
-              {h.open_leads} open leads <ArrowUpRight size={13} />
-            </Link>
-          </div>
-          <StackedMomentumChart data={momentumData} />
-        </div>
-
-        <ActivityHeatmap
-          activities={activitiesRes.data?.data ?? []}
-          recentAudit={d.recent_activity ?? []}
-        />
-
-        <div className="grid gap-4 content-between">
-          <KpiCard
-            label="Tasks in progress"
-            value={tasksInProgress}
-            delta={`+${Math.max(4, h.open_opportunities)}%`}
-            onClick={() => navigate('/activities')}
-          />
-          <KpiCard
-            label="Billed this month"
-            value={inrShort(h.billed_this_month || h.pipeline_value)}
-            delta={`+${Math.max(8, h.win_rate)}%`}
-            onClick={() => navigate('/invoices')}
-          />
-        </div>
-      </div>
-
-      {/* View & Filter Controls Row */}
-      <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+      {/* Top Mode Switcher & Contextual Actions */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-1 p-1 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+          <button
+            className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
+            style={{
+              background: tab === 'workday' ? 'var(--brand)' : 'transparent',
+              color: tab === 'workday' ? (theme === 'dark' ? '#14171c' : '#ffffff') : 'var(--ink-soft)',
+            }}
+            onClick={() => setTab('workday')}
+          >
+            <Sparkles size={13} /> My AI Workday
+          </button>
           <button
             className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap"
             style={{
@@ -322,149 +391,548 @@ export default function Dashboard() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <SlidersHorizontal size={13} style={{ color: 'var(--ink-muted)' }} />
-            <select
-              className="bg-transparent text-[12.5px] font-medium outline-none cursor-pointer"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'amount' | 'date')}
-              aria-label="Sort pipeline deals"
-            >
-              <option value="amount">Sort: Value</option>
-              <option value="date">Sort: Close date</option>
-            </select>
-          </div>
+          {tab === 'workday' ? (
+            <>
+              {can('ai:read') ? (
+                <button
+                  className="btn btn-sm"
+                  disabled={refreshAi.isPending}
+                  onClick={() => refreshAi.mutate()}
+                >
+                  <RefreshCw size={13} className={refreshAi.isPending ? 'animate-spin' : ''} />
+                  {refreshAi.isPending ? 'Analysing…' : 'Refresh AI'}
+                </button>
+              ) : null}
+              {wd?.user?.canViewTeam ? (
+                <Link to="/team-dashboard" className="btn btn-sm">
+                  <Users size={13} /> Team dashboard
+                </Link>
+              ) : null}
+              {can('ai:read') ? (
+                <Link to="/ai/recommendations" className="btn btn-primary btn-sm">
+                  <Sparkles size={13} /> AI Recommendations
+                </Link>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                <SlidersHorizontal size={13} style={{ color: 'var(--ink-muted)' }} />
+                <select
+                  className="bg-transparent text-[12.5px] font-medium outline-none cursor-pointer"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'amount' | 'date')}
+                  aria-label="Sort pipeline deals"
+                >
+                  <option value="amount">Sort: Value</option>
+                  <option value="date">Sort: Close date</option>
+                </select>
+              </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <Filter size={13} style={{ color: 'var(--ink-muted)' }} />
-            <select
-              className="bg-transparent text-[12.5px] font-medium outline-none cursor-pointer"
-              value={ownerFilter}
-              onChange={(e) => setOwnerFilter(e.target.value)}
-              aria-label="Filter by owner"
-            >
-              <option value="all">All owners</option>
-              {(teamRes.data?.data ?? []).map((t) => (
-                <option key={t.id} value={t.id}>{t.full_name}</option>
-              ))}
-            </select>
-          </div>
+              <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                <Filter size={13} style={{ color: 'var(--ink-muted)' }} />
+                <select
+                  className="bg-transparent text-[12.5px] font-medium outline-none cursor-pointer"
+                  value={ownerFilter}
+                  onChange={(e) => setOwnerFilter(e.target.value)}
+                  aria-label="Filter by owner"
+                >
+                  <option value="all">All owners</option>
+                  {(teamRes.data?.data ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>{t.full_name}</option>
+                  ))}
+                </select>
+              </div>
 
-          {can('opportunities:write') ? (
-            <button
-              className="btn btn-primary btn-sm whitespace-nowrap"
-              onClick={() => { setSelected(null); setDrawerOpen(true); }}
-            >
-              + New opportunity
-            </button>
-          ) : null}
+              {can('opportunities:write') ? (
+                <button
+                  className="btn btn-primary btn-sm whitespace-nowrap"
+                  onClick={() => { setSelected(null); setDrawerOpen(true); }}
+                >
+                  + New opportunity
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       </div>
 
-      {/* Main Content: 4-Column Kanban Board OR Revenue & Operations */}
-      {tab === 'pipeline' ? (
-        board.isLoading ? (
-          <Spinner label="Loading pipeline deals" />
+      {/* ========================= TAB 1: PERSONAL AI WORKDAY ========================= */}
+      {tab === 'workday' ? (
+        workdayRes.isLoading ? (
+          <Spinner label="Building your personalised flo360 workday" />
         ) : (
-          <div className="kanban">
-            {columns.map((col) => (
-              <div
-                key={col.key}
-                className={`kanban-col ${dragOver === col.key ? 'drag-over' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(col.key);
-                }}
-                onDragLeave={() => setDragOver(null)}
-                onDrop={() => {
-                  if (dragId) move.mutate({ id: dragId, stage: col.dropStage });
-                  setDragId(null);
-                  setDragOver(null);
-                }}
-              >
-                <div className="flex items-center gap-2.5 px-1 pb-3">
-                  <span className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                    {col.title}
-                  </span>
-                  <span className="kanban-stage-count">{col.items.length}</span>
+          <div className="space-y-5">
+            {/* Compact Header Summary */}
+            <div className="flex items-baseline justify-between gap-3 flex-wrap">
+              <div>
+                <h1 className="text-[22px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                  Welcome back, {firstName}
+                </h1>
+                <p className="text-[13px] muted mt-0.5">
+                  {me?.user?.role_name} · {me?.tenant?.name}
+                  {wd?.workday?.showingWorkspaceScope ? ' · Showing workspace overview' : ' · Personalised to your assigned work'}
+                </p>
+              </div>
+              <div className="text-[12px] muted flex items-center gap-3 flex-wrap">
+                <span>
+                  Task origins: <strong style={{ color: 'var(--accent-sky-strong)' }}>{wd?.workday?.taskBreakdown?.ai ?? 0} AI</strong>
+                  {' · '}
+                  <strong style={{ color: 'var(--warning)' }}>{wd?.workday?.taskBreakdown?.system ?? 0} System</strong>
+                  {' · '}
+                  <strong style={{ color: 'var(--ink)' }}>{wd?.workday?.taskBreakdown?.user ?? 0} Manual</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* 4 Core Personal Workday KPIs */}
+            <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))' }}>
+              <KpiCard
+                label="My tasks"
+                value={wd?.workday?.myTasks ?? 0}
+                sub={`${wd?.workday?.taskBreakdown?.ai ?? 0} AI · ${wd?.workday?.taskBreakdown?.system ?? 0} System`}
+                onClick={() => navigate('/tasks/my')}
+              />
+              <KpiCard
+                label="Overdue"
+                value={wd?.workday?.overdueTasks ?? 0}
+                sub={Number(wd?.workday?.overdueTasks ?? 0) > 0 ? 'Needs immediate attention' : 'All tasks on schedule'}
+                onClick={() => navigate('/tasks/my')}
+              />
+              <KpiCard
+                label="My leads"
+                value={wd?.workday?.myLeads ?? 0}
+                sub={`${wd?.workday?.highIntentLeads ?? 0} high-intent`}
+                onClick={() => navigate('/leads?mine=1')}
+              />
+              <KpiCard
+                label="My opportunities"
+                value={wd?.workday?.myOpportunities ?? 0}
+                sub={`${inrShort(wd?.workday?.myPipelineValue ?? 0)} · ${wd?.workday?.atRiskDeals ?? 0} at risk`}
+                onClick={() => navigate('/opportunities?mine=1')}
+              />
+            </div>
+
+            {/* Main 2-Column Workday Layout: AI Recommended Actions + Tasks/Commitments/Role Pulse */}
+            <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-4 items-start">
+              {/* AI Recommended Actions Queue */}
+              <div className="card">
+                <div className="px-5 py-3.5 flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div>
+                    <div className="text-[15px] font-semibold flex items-center gap-2">
+                      <Sparkles size={15} style={{ color: 'var(--accent-sky-strong)' }} />
+                      AI recommended actions
+                    </div>
+                    <div className="text-[12px] muted mt-0.5">
+                      Suggested by flo from timelines, remarks, follow-ups & pipeline signals — requires your confirmation
+                    </div>
+                  </div>
+                  <Link to="/ai/recommendations" className="text-[12px] font-medium hover:underline shrink-0">
+                    View all
+                  </Link>
                 </div>
 
-                {col.items.slice(0, 6).map((o, idx) => {
-                  const isFeatured = o.id === featuredDealId;
-                  const tag = getTagStyle(col.key, idx, isFeatured);
-                  return (
-                    <div
-                      key={o.id}
-                      className={`kanban-card ${isFeatured ? 'featured' : ''}`}
-                      draggable={o.stage !== 'won'}
-                      onDragStart={() => setDragId(o.id)}
-                      onDragEnd={() => setDragId(null)}
-                      onClick={() => { setSelected(o); setDrawerOpen(true); }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={tag.cls}>{tag.label}</span>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon btn-sm"
-                          style={{ width: 26, height: 26 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelected(o);
-                            setDrawerOpen(true);
-                          }}
-                          aria-label={`Open ${o.name}`}
-                        >
-                          <MoreHorizontal size={15} />
-                        </button>
-                      </div>
-
-                      <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                        {o.account_name ?? o.name}
-                      </div>
-                      <p className="mt-1.5 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
-                        {o.name}. {o.next_step ? o.next_step : `Estimated deal value ${inrShort(o.amount)} at ${o.probability}% probability.`}
-                      </p>
-
-                      <div className="mt-3.5 flex items-center gap-2.5">
-                        <Avatar name={o.owner_name ?? 'Unassigned'} size={30} />
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
-                          <div className="text-[11px] muted truncate">
-                            {titleCase(o.stage)} · {inrShort(o.amount)}
+                {!(wd?.recommendations?.length) ? (
+                  <div className="px-5 py-10 text-center">
+                    <div className="text-[14px] font-medium">No pending AI recommendations</div>
+                    <p className="text-[12.5px] muted mt-1 max-w-md mx-auto">
+                      Your assigned leads, deals, remarks, and tasks have no unaddressed risks or follow-up gaps right now.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                    {wd.recommendations.map((rec: any) => (
+                      <div key={rec.id} className="px-5 py-4">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 text-[11.5px] font-medium">
+                            <span style={{ color: priorityColor(rec.priority) }}>
+                              {priorityLabel(rec.priority)}
+                            </span>
+                            <span className="muted">·</span>
+                            <span className="muted">{titleCase(rec.module)}</span>
+                            <span className="muted">·</span>
+                            <span style={{ color: 'var(--accent-sky-strong)' }}>AI Recommendation</span>
                           </div>
+                          <span className="text-[11px] mono muted">{rec.confidence}% confidence</span>
+                        </div>
+
+                        <div className="text-[14px] font-semibold mt-1.5 leading-snug">{rec.title}</div>
+                        <p className="text-[12.5px] muted mt-1 leading-relaxed">{rec.summary}</p>
+
+                        <div className="mt-2 text-[11.5px] muted">
+                          <span className="font-medium" style={{ color: 'var(--ink-soft)' }}>Source:</span>{' '}
+                          {rec.source_type}
+                          {rec.source_ref ? ` · ${rec.source_ref}` : ''}
+                        </div>
+
+                        {Array.isArray(rec.evidence) && rec.evidence.length > 0 ? (
+                          <div className="mt-1.5 text-[11.5px] muted">
+                            {rec.evidence.slice(0, 2).join(' · ')}
+                          </div>
+                        ) : null}
+
+                        <div className="mt-3 flex items-center gap-2 flex-wrap">
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={busyRecId === rec.id}
+                            onClick={() => recAction.mutate({ id: rec.id, action: 'accept' })}
+                          >
+                            <Check size={13} />
+                            {rec.recommendation_type === 'update_task' ? 'Update existing task' : 'Accept'}
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            disabled={busyRecId === rec.id}
+                            onClick={() => openModify(rec)}
+                          >
+                            <Edit3 size={13} /> Modify
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            disabled={busyRecId === rec.id}
+                            onClick={() => recAction.mutate({ id: rec.id, action: 'snooze', body: { hours: 24 } })}
+                          >
+                            <Clock size={13} /> Snooze
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            disabled={busyRecId === rec.id}
+                            onClick={() => recAction.mutate({ id: rec.id, action: 'dismiss' })}
+                          >
+                            <X size={13} /> Dismiss
+                          </button>
                         </div>
                       </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-                      <div className="mt-3.5 pt-3 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
-                        <span className="inline-flex items-center gap-1.5 mono">
-                          <Calendar size={12} />
-                          {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
-                        </span>
-                        <span className="inline-flex items-center gap-2.5 mono">
-                          <span className="inline-flex items-center gap-1">
-                            <Paperclip size={12} /> {Math.max(1, (o.product_interest?.length ?? 1))}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
-                          </span>
-                        </span>
-                      </div>
+              {/* Right Column: My Tasks + Pending Commitments + Role Pulse */}
+              <div className="space-y-4">
+                {/* My Tasks */}
+                <div className="card">
+                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <span className="text-[14.5px] font-semibold">My priority tasks</span>
+                    <Link to="/tasks/my" className="text-[12px] muted hover:underline flex items-center gap-1">
+                      All tasks <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                  {!(wd?.tasks?.length) ? (
+                    <div className="px-5 py-7 text-center text-[13px] muted">No open tasks assigned to you.</div>
+                  ) : (
+                    <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                      {wd.tasks.slice(0, 6).map((t: any) => {
+                        const isOverdue = t.due_date && new Date(t.due_date).getTime() < Date.now();
+                        const orig = originMeta(t.source_origin);
+                        return (
+                          <Link
+                            key={t.id}
+                            to="/tasks/my"
+                            className="px-5 py-3 flex items-start justify-between gap-3 hover:bg-black/[0.02] transition-colors block"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-medium truncate">{t.title}</div>
+                              <div className="text-[11.5px] muted mt-0.5 truncate">
+                                <span style={{ color: orig.color, fontWeight: 500 }}>{orig.label}</span>
+                                {' · '}
+                                {t.code}
+                                {t.account_name || t.opportunity_name || t.lead_company
+                                  ? ` · ${t.account_name ?? t.opportunity_name ?? t.lead_company}`
+                                  : ''}
+                              </div>
+                            </div>
+                            <div
+                              className="text-[11px] mono whitespace-nowrap shrink-0"
+                              style={{ color: isOverdue ? 'var(--danger)' : 'var(--ink-muted)' }}
+                            >
+                              {t.due_date ? relative(t.due_date) : 'No due date'}
+                            </div>
+                          </Link>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  )}
+                </div>
 
-                {!col.items.length ? (
-                  <div className="card p-6 text-center text-[12.5px] muted">
-                    Drop a deal into {col.title}
+                {/* Pending Commitments */}
+                <div className="card">
+                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <span className="text-[14.5px] font-semibold">Pending commitments</span>
+                    <span className="text-[11.5px] muted mono">{wd?.commitments?.length ?? 0} open</span>
+                  </div>
+                  {!(wd?.commitments?.length) ? (
+                    <div className="px-5 py-6 text-center text-[12.5px] muted">
+                      No open promises or follow-up commitments extracted yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                      {wd.commitments.slice(0, 5).map((c: any) => (
+                        <div key={c.id} className="px-5 py-3 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] muted">
+                              <span
+                                className="font-medium"
+                                style={{ color: c.status === 'overdue' ? 'var(--danger)' : 'var(--ink-soft)' }}
+                              >
+                                {titleCase(c.committed_by)}
+                              </span>
+                              {' · '}
+                              {c.entity_label ?? titleCase(c.entity_type)}
+                              {c.due_date ? ` · ${fmtDate(c.due_date)}` : ''}
+                            </div>
+                            <div className="text-[12.5px] mt-0.5 leading-snug">{c.description}</div>
+                          </div>
+                          <button
+                            className="btn btn-ghost btn-sm shrink-0"
+                            onClick={() => fulfillCommitment.mutate(c.id)}
+                          >
+                            <Check size={13} /> Done
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Role-Based Operational Pulse */}
+                {wd?.rolePulse ? (
+                  <div className="card card-pad">
+                    <div className="text-[14px] font-semibold mb-3">Role & operations pulse</div>
+                    <div className="grid grid-cols-2 gap-3 text-[12.5px]">
+                      {can('invoices:read') ? (
+                        <Link to="/finance" className="p-2.5 rounded-xl hover:bg-black/[0.03] transition-colors" style={{ border: '1px solid var(--line)' }}>
+                          <div className="text-[11.5px] muted">Overdue invoices</div>
+                          <div className="text-[15px] font-semibold mono mt-0.5">{wd.rolePulse.overdueInvoices}</div>
+                          <div className="text-[11px] muted mono">{inrShort(wd.rolePulse.overdueReceivables)}</div>
+                        </Link>
+                      ) : null}
+                      {can('tickets:read') ? (
+                        <Link to="/tickets" className="p-2.5 rounded-xl hover:bg-black/[0.03] transition-colors" style={{ border: '1px solid var(--line)' }}>
+                          <div className="text-[11.5px] muted">Open support tickets</div>
+                          <div className="text-[15px] font-semibold mono mt-0.5">{wd.rolePulse.openTickets}</div>
+                          <div className="text-[11px] mono" style={{ color: wd.rolePulse.slaBreachedTickets ? 'var(--danger)' : 'var(--ink-muted)' }}>
+                            {wd.rolePulse.slaBreachedTickets} SLA breached
+                          </div>
+                        </Link>
+                      ) : null}
+                      {can('projects:read') ? (
+                        <Link to="/projects" className="p-2.5 rounded-xl hover:bg-black/[0.03] transition-colors" style={{ border: '1px solid var(--line)' }}>
+                          <div className="text-[11.5px] muted">Active projects</div>
+                          <div className="text-[15px] font-semibold mono mt-0.5">{wd.rolePulse.activeProjects}</div>
+                          <div className="text-[11px] mono">{wd.rolePulse.atRiskProjects} at risk</div>
+                        </Link>
+                      ) : null}
+                      {can('campaigns:read') ? (
+                        <Link to="/campaigns" className="p-2.5 rounded-xl hover:bg-black/[0.03] transition-colors" style={{ border: '1px solid var(--line)' }}>
+                          <div className="text-[11.5px] muted">Active campaigns</div>
+                          <div className="text-[15px] font-semibold mono mt-0.5">{wd.rolePulse.activeCampaigns}</div>
+                          <div className="text-[11px] muted">Marketing funnel</div>
+                        </Link>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
               </div>
-            ))}
+            </div>
+
+            {/* My Leads & My Opportunities Snapshot Strip */}
+            {(wd?.leads?.length > 0 || wd?.opportunities?.length > 0) ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="card">
+                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <span className="text-[14.5px] font-semibold">My top leads</span>
+                    <Link to="/leads?mine=1" className="text-[12px] muted hover:underline flex items-center gap-1">
+                      View my leads <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                    {(wd.leads ?? []).map((l: any) => (
+                      <Link key={l.id} to="/leads?mine=1" className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] block">
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium truncate">{l.company_name ?? l.contact_name}</div>
+                          <div className="text-[11.5px] muted truncate">{l.code} · {l.contact_name} · {titleCase(l.status)}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[12.5px] font-semibold mono">Score {l.score ?? 0}</div>
+                          <div className="text-[11px] muted mono">{inrShort(l.estimated_value ?? 0)}</div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <span className="text-[14.5px] font-semibold">My active opportunities</span>
+                    <Link to="/opportunities?mine=1" className="text-[12px] muted hover:underline flex items-center gap-1">
+                      View my opportunities <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                    {(wd.opportunities ?? []).map((o: any) => (
+                      <Link key={o.id} to="/opportunities?mine=1" className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] block">
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium truncate">{o.name}</div>
+                          <div className="text-[11.5px] muted truncate">
+                            {o.account_name ?? o.code} · {titleCase(o.stage)} · {o.probability}%
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[12.5px] font-semibold mono">{inrShort(o.amount)}</div>
+                          <div className="text-[11px] mono" style={{ color: Number(o.days_inactive) >= 7 ? 'var(--warning)' : 'var(--ink-muted)' }}>
+                            {o.days_inactive}d idle
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         )
+      ) : tab === 'pipeline' ? (
+        /* ========================= TAB 2: PIPELINE BOARD ========================= */
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1.35fr_0.82fr] gap-4 items-stretch">
+            <div className="card card-pad flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-1">
+                <div className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                  New customers
+                </div>
+                <Link to="/leads" className="text-[12px] muted hover:underline flex items-center gap-1">
+                  {h.open_leads} open leads <ArrowUpRight size={13} />
+                </Link>
+              </div>
+              <StackedMomentumChart data={momentumData} />
+            </div>
+
+            <ActivityHeatmap
+              activities={activitiesRes.data?.data ?? []}
+              recentAudit={d.recent_activity ?? []}
+            />
+
+            <div className="grid gap-4 content-between">
+              <KpiCard
+                label="Tasks in progress"
+                value={tasksInProgress}
+                delta={`+${Math.max(0, h.open_opportunities)}%`}
+                onClick={() => navigate('/tasks')}
+              />
+              <KpiCard
+                label="Billed this month"
+                value={inrShort(h.billed_this_month || h.pipeline_value)}
+                delta={`${h.win_rate}% win`}
+                onClick={() => navigate('/invoices')}
+              />
+            </div>
+          </div>
+
+          {board.isLoading ? (
+            <Spinner label="Loading pipeline deals" />
+          ) : (
+            <div className="kanban">
+              {columns.map((col) => (
+                <div
+                  key={col.key}
+                  className={`kanban-col ${dragOver === col.key ? 'drag-over' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(col.key);
+                  }}
+                  onDragLeave={() => setDragOver(null)}
+                  onDrop={() => {
+                    if (dragId) move.mutate({ id: dragId, stage: col.dropStage });
+                    setDragId(null);
+                    setDragOver(null);
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 px-1 pb-3">
+                    <span className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                      {col.title}
+                    </span>
+                    <span className="kanban-stage-count">{col.items.length}</span>
+                  </div>
+
+                  {col.items.slice(0, 6).map((o, idx) => {
+                    const isFeatured = o.id === featuredDealId;
+                    const tag = getTagStyle(col.key, idx, isFeatured);
+                    return (
+                      <div
+                        key={o.id}
+                        className={`kanban-card ${isFeatured ? 'featured' : ''}`}
+                        draggable={o.stage !== 'won'}
+                        onDragStart={() => setDragId(o.id)}
+                        onDragEnd={() => setDragId(null)}
+                        onClick={() => { setSelected(o); setDrawerOpen(true); }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={tag.cls}>{tag.label}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon btn-sm"
+                            style={{ width: 26, height: 26 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(o);
+                              setDrawerOpen(true);
+                            }}
+                            aria-label={`Open ${o.name}`}
+                          >
+                            <MoreHorizontal size={15} />
+                          </button>
+                        </div>
+
+                        <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                          {o.account_name ?? o.name}
+                        </div>
+                        <p className="mt-1.5 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
+                          {o.name}. {o.next_step ? o.next_step : `Estimated deal value ${inrShort(o.amount)} at ${o.probability}% probability.`}
+                        </p>
+
+                        <div className="mt-3.5 flex items-center gap-2.5">
+                          <Avatar name={o.owner_name ?? 'Unassigned'} size={30} />
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
+                            <div className="text-[11px] muted truncate">
+                              {titleCase(o.stage)} · {inrShort(o.amount)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3.5 pt-3 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                          <span className="inline-flex items-center gap-1.5 mono">
+                            <Calendar size={12} />
+                            {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
+                          </span>
+                          <span className="inline-flex items-center gap-2.5 mono">
+                            <span className="inline-flex items-center gap-1">
+                              <Paperclip size={12} /> {Math.max(1, o.product_interest?.length ?? 1)}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {!col.items.length ? (
+                    <div className="card p-6 text-center text-[12.5px] muted">
+                      Drop a deal into {col.title}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
+        /* ========================= TAB 3: REVENUE & OPERATIONS ========================= */
         <div className="space-y-4">
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+          <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
             <KpiCard label="Open pipeline" value={inrShort(h.pipeline_value)} sub={`${h.open_opportunities} opportunities`} onClick={() => navigate('/opportunities')} />
             <KpiCard label="Won this month" value={inrShort(h.won_this_month)} sub={`${h.won_count_month} deals closed`} delta={`${h.win_rate}% win`} />
             <KpiCard label="Receivables" value={inrShort(h.receivables)} sub="Outstanding invoices" onClick={() => navigate('/finance')} />
@@ -494,7 +962,7 @@ export default function Dashboard() {
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
             <div className="card card-pad">
               <div className="flex items-center justify-between mb-3">
-                <div className="text-[15px] font-semibold">Tasks due</div>
+                <div className="text-[15px] font-semibold">Activities due</div>
                 <Link to="/activities" className="text-[12px] font-medium hover:underline">All activities</Link>
               </div>
               {d.my_tasks?.length ? (
@@ -514,7 +982,7 @@ export default function Dashboard() {
                   ))}
                 </div>
               ) : (
-                <div className="text-[13px] muted py-6 text-center">No open tasks. Clean slate.</div>
+                <div className="text-[13px] muted py-6 text-center">No open activities. Clean slate.</div>
               )}
             </div>
 
@@ -567,6 +1035,83 @@ export default function Dashboard() {
         </div>
       )}
 
+      {/* Modify Recommendation Modal */}
+      <Modal
+        open={Boolean(modifyRec)}
+        title="Modify & confirm AI action"
+        onClose={() => setModifyRec(null)}
+        width={480}
+        footer={
+          <>
+            <button className="btn btn-sm" onClick={() => setModifyRec(null)}>Cancel</button>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={!modForm.title.trim() || recAction.isPending}
+              onClick={() => {
+                if (!modifyRec) return;
+                recAction.mutate({
+                  id: modifyRec.id,
+                  action: 'modify',
+                  body: {
+                    title: modForm.title.trim(),
+                    priority: modForm.priority,
+                    dueDate: modForm.dueDate || undefined,
+                    notes: modForm.notes.trim() || undefined,
+                  },
+                });
+              }}
+            >
+              {recAction.isPending ? 'Saving…' : 'Confirm & create task'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div>
+            <label className="label">Task title</label>
+            <input
+              className="input"
+              value={modForm.title}
+              onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Priority</label>
+              <select
+                className="select"
+                value={modForm.priority}
+                onChange={(e) => setModForm((f) => ({ ...f, priority: e.target.value }))}
+              >
+                <option value="urgent">Urgent</option>
+                <option value="high">High</option>
+                <option value="normal">Normal</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Due date</label>
+              <input
+                type="date"
+                className="input"
+                value={modForm.dueDate}
+                onChange={(e) => setModForm((f) => ({ ...f, dueDate: e.target.value }))}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="label">Adjustment notes (optional)</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={modForm.notes}
+              onChange={(e) => setModForm((f) => ({ ...f, notes: e.target.value }))}
+              placeholder="Explain why you adjusted this AI suggestion…"
+            />
+          </div>
+        </div>
+      </Modal>
+
       <RecordDrawer
         config={RESOURCES.opportunities}
         record={selected}
@@ -575,6 +1120,7 @@ export default function Dashboard() {
         onSaved={() => {
           qc.invalidateQueries({ queryKey: ['opportunities'] });
           qc.invalidateQueries({ queryKey: ['dashboard'] });
+          qc.invalidateQueries({ queryKey: ['ai'] });
         }}
         extra={
           selected?.id ? (
