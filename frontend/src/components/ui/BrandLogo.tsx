@@ -1,4 +1,5 @@
 export const BRAND_LOGO_SRC = '/assets/aistudio/CRM_Logo_f0e2ef51.png';
+export const BRAND_ICON_SRC = '/assets/aistudio/CRM_fav_f214e013.png';
 
 export function BrandLogo({
   height = 30,
@@ -12,9 +13,8 @@ export function BrandLogo({
   className?: string;
 }) {
   const cls = [
-    'brand-logo-img shrink-0',
+    'brand-logo-img shrink-0 object-contain',
     inverted ? 'brand-logo-inverted' : '',
-    iconOnly ? 'object-cover object-left rounded-full' : 'object-contain',
     className,
   ]
     .filter(Boolean)
@@ -22,7 +22,7 @@ export function BrandLogo({
 
   return (
     <img
-      src={BRAND_LOGO_SRC}
+      src={iconOnly ? BRAND_ICON_SRC : BRAND_LOGO_SRC}
       alt="Flo360"
       className={cls}
       style={
