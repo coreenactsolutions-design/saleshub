@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
+import { asyncHandler, badRequest, conflict, notFound, paginate } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { computeTotals, isInterstate } from '../core/gst';
@@ -299,19 +299,207 @@ router.post(
 );
 
 /* ------------------------------ PAYMENTS ----------------------------- */
+function buildPaymentFilters(req: any) {
+  const params: unknown[] = [req.ctx.tenantId];
+  const where = ['p.tenant_id = $1'];
+  if (req.query.mode && req.query.mode !== 'all') {
+    params.push(String(req.query.mode));
+    where.push(`p.mode = $${params.length}`);
+  }
+  if (req.query.account_id) {
+    params.push(String(req.query.account_id));
+    where.push(`p.account_id = $${params.length}`);
+  }
+  const q = String(req.query.q ?? req.query.search ?? '').trim();
+  if (q) {
+    params.push(`%${q}%`);
+    where.push(`(p.code ILIKE $${params.length} OR p.reference ILIKE $${params.length} OR a.legal_name ILIKE $${params.length})`);
+  }
+  return { where: where.join(' AND '), params };
+}
+
 router.get(
   '/payments',
   requirePermission('payments:read'),
   asyncHandler(async (req, res) => {
+    const { page, pageSize, offset } = paginate(req.query as Record<string, unknown>);
+    const { where, params } = buildPaymentFilters(req);
+    const sortMap: Record<string, string> = {
+      received_on: 'p.received_on',
+      amount: 'p.amount',
+      created_at: 'p.created_at',
+      code: 'p.code',
+    };
+    const sortCol = sortMap[String(req.query.sort ?? '')] ?? 'p.received_on';
+    const dir = String(req.query.dir ?? 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+
+    const countRow = await one<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM payments p LEFT JOIN accounts a ON a.id = p.account_id WHERE ${where}`,
+      params,
+    );
     const rows = await query(
       `SELECT p.*, a.legal_name AS account_name,
               (SELECT COUNT(*)::int FROM payment_allocations pa WHERE pa.payment_id = p.id) AS allocation_count
          FROM payments p LEFT JOIN accounts a ON a.id = p.account_id
-        WHERE p.tenant_id = $1
-        ORDER BY p.received_on DESC, p.created_at DESC LIMIT 200`,
-      [req.ctx.tenantId],
+        WHERE ${where}
+        ORDER BY ${sortCol} ${dir} NULLS LAST, p.created_at DESC
+        LIMIT ${pageSize} OFFSET ${offset}`,
+      params,
     );
-    res.json({ data: rows });
+    res.json({
+      data: rows,
+      meta: { page, pageSize, total: Number(countRow?.count ?? 0) },
+    });
+  }),
+);
+
+router.get(
+  '/payments/export',
+  requirePermission('payments:read'),
+  asyncHandler(async (req, res) => {
+    const { where, params } = buildPaymentFilters(req);
+    const rows = await query(
+      `SELECT p.*, a.legal_name AS account_name,
+              (SELECT COUNT(*)::int FROM payment_allocations pa WHERE pa.payment_id = p.id) AS allocation_count
+         FROM payments p LEFT JOIN accounts a ON a.id = p.account_id
+        WHERE ${where}
+        ORDER BY p.received_on DESC, p.created_at DESC LIMIT 5000`,
+      params,
+    );
+    const cols = Object.keys(rows[0] ?? {});
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [cols.join(','), ...rows.map((r: any) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="payments-export.csv"');
+    res.send(csv);
+  }),
+);
+
+router.get(
+  '/payments/:id',
+  requirePermission('payments:read'),
+  asyncHandler(async (req, res) => {
+    const row = await one(
+      `SELECT p.*, a.legal_name AS account_name,
+              (SELECT COUNT(*)::int FROM payment_allocations pa WHERE pa.payment_id = p.id) AS allocation_count
+         FROM payments p LEFT JOIN accounts a ON a.id = p.account_id
+        WHERE p.tenant_id = $1 AND p.id = $2`,
+      [req.ctx.tenantId, req.params.id],
+    );
+    if (!row) throw notFound();
+    res.json({ data: row });
+  }),
+);
+
+router.patch(
+  '/payments/:id',
+  requirePermission('payments:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query(
+        'SELECT * FROM payments WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const payment = existing.rows[0];
+      if (!payment) throw notFound();
+
+      const allocRes = await client.query<{ total: string }>(
+        'SELECT COALESCE(SUM(amount),0)::text AS total FROM payment_allocations WHERE tenant_id = $1 AND payment_id = $2',
+        [req.ctx.tenantId, payment.id],
+      );
+      const allocated = Number(allocRes.rows[0]?.total ?? 0);
+      const nextAmount = b.amount !== undefined ? Number(b.amount) : Number(payment.amount);
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+        throw badRequest('Amount must be a positive number');
+      }
+      if (nextAmount + 0.01 < allocated) {
+        throw conflict(`Amount cannot be less than already allocated total (${allocated.toLocaleString('en-IN')})`);
+      }
+
+      const rowRes = await client.query(
+        `UPDATE payments SET
+            account_id = COALESCE($3, account_id),
+            amount = $4,
+            unallocated = $5,
+            mode = COALESCE($6, mode),
+            reference = COALESCE($7, reference),
+            received_on = COALESCE($8, received_on),
+            notes = COALESCE($9, notes),
+            status = COALESCE($10, status)
+          WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+        [
+          req.ctx.tenantId,
+          payment.id,
+          b.account_id ?? null,
+          nextAmount,
+          Math.max(0, nextAmount - allocated),
+          b.mode ?? null,
+          b.reference ?? null,
+          b.received_on ?? null,
+          b.notes ?? null,
+          b.status ?? null,
+        ],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'payments',
+          entityId: payment.id,
+          action: 'update',
+          summary: `Updated receipt ${payment.code}`,
+        },
+        client,
+      );
+      return rowRes.rows[0];
+    });
+    res.json({ data: updated });
+  }),
+);
+
+router.delete(
+  '/payments/:id',
+  requirePermission('payments:delete'),
+  asyncHandler(async (req, res) => {
+    await withTransaction(async (client) => {
+      const existing = await client.query(
+        'SELECT * FROM payments WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const payment = existing.rows[0];
+      if (!payment) throw notFound();
+
+      const allocRes = await client.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM payment_allocations WHERE tenant_id = $1 AND payment_id = $2',
+        [req.ctx.tenantId, payment.id],
+      );
+      if (Number(allocRes.rows[0]?.count ?? 0) > 0) {
+        throw conflict('This receipt is allocated to invoices and cannot be deleted.');
+      }
+
+      await client.query('DELETE FROM payments WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId,
+        payment.id,
+      ]);
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'payments',
+          entityId: payment.id,
+          action: 'delete',
+          summary: `Deleted receipt ${payment.code}`,
+        },
+        client,
+      );
+    });
+    res.status(204).send();
   }),
 );
 

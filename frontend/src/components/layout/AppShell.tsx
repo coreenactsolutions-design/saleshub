@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, BadgeIndianRupee, BarChart3, Bell, Building2, CalendarCheck, CheckSquare,
   ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Gauge, Handshake,
@@ -186,6 +186,8 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data } = useQuery({
     queryKey: ['notifications'],
     enabled: open,
@@ -193,6 +195,17 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
   });
   if (!open) return null;
   const rows = data?.data ?? [];
+  const markRead = async (n: any) => {
+    if (!n.read_at) {
+      await api(`/dashboard/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+    }
+    if (n.link) {
+      navigate(n.link);
+      onClose();
+    }
+  };
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
@@ -208,7 +221,13 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
           <div className="px-4 py-8 text-center muted text-[13px]">You are all caught up.</div>
         ) : (
           rows.map((n) => (
-            <div key={n.id} className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => void markRead(n)}
+              className="w-full text-left px-4 py-3 block transition-colors hover:bg-black/5"
+              style={{ borderBottom: '1px solid var(--line)', opacity: n.read_at ? 0.65 : 1 }}
+            >
               <div className="flex items-start gap-2.5">
                 <span
                   className="mt-1.5 dot"
@@ -223,7 +242,7 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
                   <div className="text-[11px] muted mt-1">{relative(n.created_at)}</div>
                 </div>
               </div>
-            </div>
+            </button>
           ))
         )}
       </div>

@@ -168,12 +168,14 @@ export async function ensureDbReady(): Promise<void> {
       if (validUrl || hasPgPassword) {
         const effectiveHost = config.pg.host || bareHost;
         const sslTarget = validUrl ?? effectiveHost;
+        const maxPool = Number(process.env.DB_POOL_MAX ?? (process.env.VERCEL ? 2 : 5));
+        const idleMs = process.env.VERCEL ? 10_000 : 30_000;
         const primaryConfig = validUrl
           ? {
               connectionString: validUrl,
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
-              max: 10,
-              idleTimeoutMillis: 30_000,
+              max: maxPool,
+              idleTimeoutMillis: idleMs,
               connectionTimeoutMillis: 10_000,
             }
           : {
@@ -183,29 +185,29 @@ export async function ensureDbReady(): Promise<void> {
               user: config.pg.user,
               password: config.pg.password,
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
-              max: 10,
-              idleTimeoutMillis: 30_000,
+              max: maxPool,
+              idleTimeoutMillis: idleMs,
               connectionTimeoutMillis: 10_000,
             };
 
         const poolCandidates = [primaryConfig];
 
         // Supabase direct hosts (db.<ref>.supabase.co) are IPv6-only by default.
-        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Session Pooler.
+        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Transaction Pooler (port 6543).
         if (validUrl && validUrl.includes('db.nqaqptzvbrjvugortgof.supabase.co')) {
           try {
             const parsed = new URL(validUrl);
             if (parsed.hostname === 'db.nqaqptzvbrjvugortgof.supabase.co') {
               parsed.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
-              parsed.port = '5432';
+              parsed.port = '6543';
               if (parsed.username === 'postgres') {
                 parsed.username = 'postgres.nqaqptzvbrjvugortgof';
               }
               poolCandidates.push({
                 connectionString: parsed.toString(),
                 ssl: { rejectUnauthorized: false },
-                max: 10,
-                idleTimeoutMillis: 30_000,
+                max: maxPool,
+                idleTimeoutMillis: idleMs,
                 connectionTimeoutMillis: 10_000,
               });
             }
@@ -219,7 +221,7 @@ export async function ensureDbReady(): Promise<void> {
         ) {
           poolCandidates.push({
             host: 'aws-1-ap-northeast-1.pooler.supabase.com',
-            port: 5432,
+            port: 6543,
             database: config.pg.database,
             user:
               config.pg.user === 'postgres'
@@ -227,8 +229,8 @@ export async function ensureDbReady(): Promise<void> {
                 : config.pg.user,
             password: config.pg.password,
             ssl: { rejectUnauthorized: false },
-            max: 10,
-            idleTimeoutMillis: 30_000,
+            max: maxPool,
+            idleTimeoutMillis: idleMs,
             connectionTimeoutMillis: 10_000,
           });
         }

@@ -160,7 +160,7 @@ export async function checkApi(): Promise<ApiHealth> {
     const detail =
       typeof payload?.error === 'string'
         ? payload.error
-        : payload?.error?.message ?? payload?.message;
+        : payload?.error?.message ?? payload?.message ?? payload?.detail;
     return {
       ok: false,
       transient:

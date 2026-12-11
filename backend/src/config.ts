@@ -10,7 +10,7 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? '',
   pg: {
     host: process.env.PGHOST ?? 'aws-1-ap-northeast-1.pooler.supabase.com',
-    port: Number(process.env.PGPORT ?? 5432),
+    port: Number(process.env.PGPORT ?? 6543),
     database: process.env.PGDATABASE ?? 'postgres',
     user: process.env.PGUSER ?? 'postgres.nqaqptzvbrjvugortgof',
     password: process.env.PGPASSWORD ?? process.env.SUPABASE_DB_PASSWORD ?? '',
