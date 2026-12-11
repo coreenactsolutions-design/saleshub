@@ -58,7 +58,7 @@ function wrapPgliteRunner(runner: PGliteTxLike): PoolClient {
 }
 
 async function initPglite(): Promise<void> {
-  console.warn('[db] PostgreSQL not connected — booting in-memory PGlite database');
+  console.log('[db] booting embedded PGlite database');
   const { PGlite } = await dynamicImport('@electric-sql/pglite');
   const instance: PGliteLike = new PGlite();
   await instance.waitReady;
@@ -76,7 +76,7 @@ async function initPglite(): Promise<void> {
   pglite = instance;
   dbMode = 'pglite';
   lastInitError = null;
-  console.log('[db] in-memory PGlite ready with demo seed');
+  console.log('[db] embedded PGlite ready with demo seed');
 }
 
 function shouldUseSsl(target: string): boolean {
@@ -85,6 +85,18 @@ function shouldUseSsl(target: string): boolean {
   if (explicit === 'true' || explicit === 'require' || explicit === '1') return true;
   if (target.includes('sslmode=disable')) return false;
   return !/(localhost|127\.0\.0\.1|^\/)/i.test(target);
+}
+
+function parseValidDatabaseUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^postgres(?:ql)?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.hostname || parsed.hostname === 'base') return null;
+    return trimmed;
+  } catch {
+    return null;
+  }
 }
 
 async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
@@ -109,21 +121,25 @@ export async function ensureDbReady(): Promise<void> {
   if (dbMode !== 'uninitialized') return;
   if (!initPromise) {
     initPromise = (async () => {
-      const hasUrl = Boolean(config.databaseUrl);
+      const validUrl = parseValidDatabaseUrl(config.databaseUrl);
       const hasPgPassword = Boolean(config.pg.password);
+      const bareHost = !validUrl && config.databaseUrl.trim() && !/\s/.test(config.databaseUrl.trim())
+        ? config.databaseUrl.trim()
+        : '';
 
-      if (hasUrl || hasPgPassword) {
-        const sslTarget = hasUrl ? config.databaseUrl : config.pg.host;
-        const poolConfig = hasUrl
+      if (validUrl || hasPgPassword) {
+        const effectiveHost = config.pg.host || bareHost;
+        const sslTarget = validUrl ?? effectiveHost;
+        const poolConfig = validUrl
           ? {
-              connectionString: config.databaseUrl,
+              connectionString: validUrl,
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: 10,
               idleTimeoutMillis: 30_000,
               connectionTimeoutMillis: 3_500,
             }
           : {
-              host: config.pg.host,
+              host: effectiveHost,
               port: config.pg.port,
               database: config.pg.database,
               user: config.pg.user,
@@ -147,7 +163,7 @@ export async function ensureDbReady(): Promise<void> {
           console.log('[db] connected to PostgreSQL');
           return;
         } catch (err: any) {
-          console.warn('[db] PostgreSQL connection failed:', err?.message ?? err);
+          console.log('[db] external PostgreSQL unavailable, falling back to embedded PGlite:', err?.message ?? err);
           await candidate.end().catch(() => undefined);
         }
       }
