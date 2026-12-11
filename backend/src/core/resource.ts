@@ -32,8 +32,6 @@ export interface ResourceConfig {
   codeSeq?: string;
   /** fields never returned to the client */
   hidden?: string[];
-  /** omit generic GET /:id when a custom detail route provides richer data */
-  skipDetail?: boolean;
   beforeCreate?: (data: Record<string, unknown>, ctx: AuthContext, client: PoolClient) => Promise<Record<string, unknown> | void>;
   beforeUpdate?: (data: Record<string, unknown>, existing: Record<string, any>, ctx: AuthContext, client: PoolClient) => Promise<Record<string, unknown> | void>;
   afterWrite?: (row: Record<string, any>, ctx: AuthContext, action: 'create' | 'update', client: PoolClient) => Promise<void>;
@@ -91,7 +89,6 @@ export function sanitise(
 }
 
 const quote = (id: string) => `"${id}"`;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createResourceRouter(cfg: ResourceConfig): Router {
   const router = Router();
@@ -200,24 +197,21 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
     }),
   );
 
-  if (!cfg.skipDetail) {
-    router.get(
-      '/:id',
-      asyncHandler(async (req, res, next) => {
-        if (!UUID_RE.test(req.params.id)) return next();
-        if (!can(req.ctx.permissions, `${cfg.permission}:read`)) {
-          throw new ApiError(403, `Missing permission: ${cfg.permission}:read`, 'forbidden');
-        }
-        const row = await one(
-          `SELECT ${select} FROM ${cfg.table} t ${joins}
-           WHERE t.tenant_id = $1 AND t.id = $2 ${cfg.baseWhere ? `AND ${cfg.baseWhere}` : ''}`,
-          [req.ctx.tenantId, req.params.id],
-        );
-        if (!row) throw notFound();
-        res.json({ data: row });
-      }),
-    );
-  }
+  router.get(
+    '/:id',
+    asyncHandler(async (req, res) => {
+      if (!can(req.ctx.permissions, `${cfg.permission}:read`)) {
+        throw new ApiError(403, `Missing permission: ${cfg.permission}:read`, 'forbidden');
+      }
+      const row = await one(
+        `SELECT ${select} FROM ${cfg.table} t ${joins}
+         WHERE t.tenant_id = $1 AND t.id = $2 ${cfg.baseWhere ? `AND ${cfg.baseWhere}` : ''}`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      if (!row) throw notFound();
+      res.json({ data: row });
+    }),
+  );
 
   router.post(
     '/',

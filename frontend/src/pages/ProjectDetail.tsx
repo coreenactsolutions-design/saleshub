@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Circle, Flag, ListChecks, Plus } from 'lucide-react';
+import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { Badge, KpiCard, Progress, Spinner, useToast } from '../components/ui';
+import { fmtDate, inr, inrShort, titleCase } from '../lib/format';
+
+export default function ProjectDetail() {
+  const { id } = useParams();
+  const { can } = useAuth();
+  const { push } = useToast();
+  const qc = useQueryClient();
+  const [taskTitle, setTaskTitle] = useState('');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['project', id],
+    queryFn: () => api<{ data: any }>(`/projects/${id}`),
+  });
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['project', id] });
+    qc.invalidateQueries({ queryKey: ['projects'] });
+  };
+
+  const completeMilestone = useMutation({
+    mutationFn: (milestoneId: string) =>
+      api(`/projects/${id}/milestones/${milestoneId}`, { method: 'PATCH', body: { status: 'done' } }),
+    onSuccess: () => { refresh(); push('Milestone completed'); },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const seed = useMutation({
+    mutationFn: () => api(`/projects/${id}/milestones/seed`, { method: 'POST' }),
+    onSuccess: () => { refresh(); push('Standard milestone plan created'); },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const addTask = useMutation({
+    mutationFn: () => api(`/projects/${id}/tasks`, { method: 'POST', body: { title: taskTitle } }),
+    onSuccess: () => { refresh(); setTaskTitle(''); push('Task added'); },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const toggleTask = useMutation({
+    mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
+      api(`/projects/${id}/tasks/${taskId}`, { method: 'PATCH', body: { status } }),
+    onSuccess: () => refresh(),
+  });
+
+  if (isLoading || !data) return <Spinner />;
+  const p = data.data;
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <Link to="/projects" className="breadcrumb"><ArrowLeft size={12} /> Projects</Link>
+          <h1 className="page-title">{p.name}</h1>
+          <p className="page-sub">
+            {p.code} · {p.account_name ?? 'Internal'} · {titleCase(p.type)} · due {fmtDate(p.due_on)}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Badge value={p.status} />
+          <Badge value={p.health} />
+          {can('projects:write') && !p.milestones.length ? (
+            <button className="btn btn-sm" onClick={() => seed.mutate()}><Flag size={14} /> Seed milestone plan</button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        <KpiCard label="Budget" value={inrShort(p.budget)} sub={`${inrShort(p.spent)} spent`} />
+        <KpiCard label="Margin" value={`${p.budget > 0 ? Math.round(((p.budget - p.spent) / p.budget) * 100) : 0}%`} sub="Budget vs spend" tone={p.spent > p.budget ? 'danger' : 'success'} />
+        <KpiCard label="Progress" value={`${p.progress}%`} sub={`${p.milestones.filter((m: any) => m.status === 'done').length}/${p.milestones.length} milestones`} tone="info" />
+        <KpiCard label="Open tasks" value={p.tasks.filter((t: any) => t.status !== 'done').length} sub={`${p.tasks.length} total`} />
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+        <div className="card card-pad">
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-[14px] font-semibold">Milestones</div>
+            <span className="text-[12px] muted">{inr(p.milestones.reduce((s: number, m: any) => s + Number(m.amount), 0))} billable</span>
+          </div>
+          {p.milestones.length ? (
+            <div className="space-y-1">
+              {p.milestones.map((m: any) => (
+                <div key={m.id} className="flex items-center gap-3 py-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <button
+                    className="btn btn-ghost btn-icon btn-sm"
+                    disabled={m.status === 'done' || !can('projects:write')}
+                    onClick={() => completeMilestone.mutate(m.id)}
+                    title="Mark complete"
+                  >
+                    {m.status === 'done'
+                      ? <CheckCircle2 size={17} color="var(--success)" />
+                      : <Circle size={17} style={{ color: 'var(--ink-muted)' }} />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{m.name}</div>
+                    <div className="text-[11.5px] muted">
+                      {titleCase(m.phase)} · due {fmtDate(m.due_on)} · {m.invoice_pct}% of contract
+                    </div>
+                  </div>
+                  <span className="mono text-[12.5px]">{inrShort(m.amount)}</span>
+                  <Badge value={m.status} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-[13px] muted py-6 text-center">
+              No milestone plan yet. Seed the standard Advance → FRD → Development → UAT → Go-live plan.
+            </div>
+          )}
+          <div className="mt-4">
+            <Progress value={p.progress} />
+          </div>
+        </div>
+
+        <div className="card card-pad">
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-[14px] font-semibold">Tasks</div>
+            <ListChecks size={15} style={{ color: 'var(--ink-muted)' }} />
+          </div>
+          {can('projects:write') ? (
+            <div className="flex gap-2 mb-3">
+              <input className="input" placeholder="Add a task…" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
+              <button className="btn btn-sm" disabled={!taskTitle || addTask.isPending} onClick={() => addTask.mutate()}>
+                <Plus size={14} />
+              </button>
+            </div>
+          ) : null}
+          <div className="space-y-1">
+            {p.tasks.map((t: any) => (
+              <div key={t.id} className="flex items-center gap-2.5 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+                <input
+                  type="checkbox"
+                  checked={t.status === 'done'}
+                  disabled={!can('projects:write')}
+                  onChange={(e) => toggleTask.mutate({ taskId: t.id, status: e.target.checked ? 'done' : 'todo' })}
+                  style={{ accentColor: 'var(--brand)' }}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[12.8px]" style={{ textDecoration: t.status === 'done' ? 'line-through' : 'none', opacity: t.status === 'done' ? 0.6 : 1 }}>
+                    {t.title}
+                  </div>
+                  <div className="text-[11px] muted">{t.assignee_name ?? 'Unassigned'} · due {fmtDate(t.due_on)}</div>
+                </div>
+                <Badge value={t.status} />
+              </div>
+            ))}
+            {!p.tasks.length ? <div className="text-[13px] muted py-6 text-center">No tasks yet.</div> : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid mt-4" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+        <div className="card card-pad">
+          <div className="text-[14px] font-semibold mb-3">Raised tickets</div>
+          {p.tickets.length ? p.tickets.map((t: any) => (
+            <Link key={t.id} to={`/tickets/${t.id}`} className="flex items-center gap-3 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.8px] truncate">{t.subject}</div>
+                <div className="text-[11px] muted mono">{t.code}</div>
+              </div>
+              <Badge value={t.priority} />
+              <Badge value={t.status} />
+            </Link>
+          )) : <div className="text-[13px] muted">No tickets linked to this project.</div>}
+        </div>
+        <div className="card card-pad">
+          <div className="text-[14px] font-semibold mb-3">Invoiced against this project</div>
+          {p.invoices.length ? p.invoices.map((i: any) => (
+            <Link key={i.id} to={`/invoices/${i.id}`} className="flex items-center gap-3 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.8px] mono">{i.code}</div>
+                <div className="text-[11px] muted">{fmtDate(i.invoice_date)}</div>
+              </div>
+              <Badge value={i.status} />
+              <span className="mono text-[12.5px]">{inr(i.total)}</span>
+            </Link>
+          )) : <div className="text-[13px] muted">Nothing invoiced yet.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -12,6 +12,19 @@ async function main() {
   const sql = fs.readFileSync(file, 'utf8');
   console.log('[migrate] applying', file);
   await pool.query(sql);
+
+  // Hosted Postgres exposes `public` over its REST API. Lock it down so only
+  // this application (which connects as the owner) can read the tables.
+  const hosted = /supabase\.(co|com)|neon\.tech|render\.com|amazonaws\.com/i.test(
+    process.env.DATABASE_URL ?? '',
+  );
+  if (hosted) {
+    const hardening = path.resolve(__dirname, '../../db/supabase-hardening.sql');
+    if (fs.existsSync(hardening)) {
+      console.log('[migrate] hosted database detected — applying RLS hardening');
+      await pool.query(fs.readFileSync(hardening, 'utf8'));
+    }
+  }
   console.log('[migrate] done');
   await pool.end();
 }

@@ -128,60 +128,76 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
 export interface ApiHealth {
   ok: boolean;
-  transient?: boolean;
   message?: string;
   hint?: string;
   status?: number;
+  /** raw, truncated response body — shown so the cause is visible without devtools */
+  response?: string;
 }
 
 /** Lightweight probe used by the login screen and the shell banner. */
 export async function checkApi(): Promise<ApiHealth> {
+  const url = `${apiBase}/health`;
+  let res: Response;
   try {
-    const res = await fetch(`${apiBase}/health`, {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-      credentials: 'same-origin',
-    });
-    const contentType = res.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) {
-      const body = await res.text();
-      const err = unreachable('/health', body, res.status, contentType);
-      return {
-        ok: false,
-        transient: res.status === 502 || res.status === 503 || res.status === 504,
-        message: err.message,
-        hint: err.hint,
-        status: res.status,
-      };
-    }
-    const payload = await res.json();
-    if (res.ok && payload?.status === 'ok') return { ok: true, status: res.status };
-    const statusText = payload?.status ?? payload?.error?.code ?? `HTTP ${res.status}`;
-    const detail =
-      typeof payload?.error === 'string'
-        ? payload.error
-        : payload?.error?.message ?? payload?.message;
-    return {
-      ok: false,
-      transient:
-        payload?.status === 'starting' ||
-        res.status === 502 ||
-        res.status === 503 ||
-        res.status === 504,
-      status: res.status,
-      message: detail
-        ? `The API at ${apiBase} returned an error: ${detail}`
-        : `The API is up at ${apiBase} but reports "${statusText}".`,
-      hint: 'The workspace database may still be starting up. Click Retry in a moment.',
-    };
+    res = await fetch(url, { headers: { Accept: 'application/json' } });
   } catch {
     return {
       ok: false,
-      transient: true,
-      message: `Cannot reach the API at ${apiBase}.`,
-      hint: 'The server may still be starting up. Wait a moment and click Retry.',
+      message: `Cannot reach the API at ${url}.`,
+      hint: 'Nothing answered on that address. Start the backend (npm run dev:api, or the api service in docker compose), then retry.',
     };
   }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  const body = await res.text();
+  const snippet = body.trim().replace(/\s+/g, ' ').slice(0, 160);
+
+  if (!contentType.includes('application/json')) {
+    const err = unreachable('/health', body, res.status, contentType);
+    return { ok: false, message: err.message, hint: err.hint, status: res.status, response: snippet };
+  }
+
+  let payload: any;
+  try {
+    payload = body ? JSON.parse(body) : {};
+  } catch {
+    return {
+      ok: false,
+      status: res.status,
+      message: `The API answered ${url} with JSON that could not be parsed.`,
+      hint: 'A proxy or host is intercepting /api. Check VITE_API_URL and the nginx/vite proxy config.',
+      response: snippet,
+    };
+  }
+
+  if (res.ok && payload?.status === 'ok') return { ok: true, status: res.status };
+
+  if (payload?.status === 'degraded') {
+    return {
+      ok: false,
+      status: res.status,
+      message: 'The API is running, but it cannot reach its database.',
+      hint:
+        `PostgreSQL is down or DATABASE_URL is wrong${payload?.detail ? ` (${payload.detail})` : ''}. ` +
+        'Start the database and run the migration, then retry: ' +
+        'docker compose up -d db, npm run db:migrate -w backend, npm run db:seed -w backend.',
+      response: snippet,
+    };
+  }
+
+  // Something answered with JSON, but not our health payload.
+  return {
+    ok: false,
+    status: res.status,
+    message: `Something other than the Peoplehub API answered ${url}.`,
+    hint:
+      'The response is JSON but has no "status" field, so it is not this API. ' +
+      'Another service is probably on that port, or a host is serving /api. ' +
+      'Check PORT, VITE_API_URL and the proxy target, then confirm with: ' +
+      'curl ' + url,
+    response: snippet,
+  };
 }
 
 export const qs = (params: Record<string, unknown>) => {

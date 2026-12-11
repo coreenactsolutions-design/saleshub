@@ -1,0 +1,173 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { badgeClass, initials, titleCase } from '../lib/format';
+
+export function Badge({ value, label }: { value?: string | null; label?: string }) {
+  const text = label ?? (value === 'true' ? 'Yes' : value === 'false' ? 'No' : titleCase(value));
+  return (
+    <span className={badgeClass(value)}>
+      <span className="dot" />
+      {text || '—'}
+    </span>
+  );
+}
+
+export function Avatar({ name, size = 32 }: { name?: string | null; size?: number }) {
+  return (
+    <span
+      className="inline-flex items-center justify-center rounded-full font-semibold"
+      style={{
+        width: size, height: size, fontSize: size * 0.36,
+        background: 'var(--brand-soft)', color: 'var(--brand)',
+      }}
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+export function KpiCard({
+  label, value, sub, icon, tone = 'brand', onClick,
+}: {
+  label: string; value: React.ReactNode; sub?: React.ReactNode;
+  icon?: React.ReactNode; tone?: 'brand' | 'success' | 'warning' | 'danger' | 'info'; onClick?: () => void;
+}) {
+  const toneMap: Record<string, { bg: string; fg: string }> = {
+    brand: { bg: 'var(--brand-soft)', fg: 'var(--brand)' },
+    success: { bg: 'var(--success-soft)', fg: 'var(--success)' },
+    warning: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
+    danger: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
+    info: { bg: 'var(--info-soft)', fg: 'var(--info)' },
+  };
+  const t = toneMap[tone];
+  return (
+    <div
+      className="card card-pad card-hover"
+      onClick={onClick}
+      style={{ cursor: onClick ? 'pointer' : 'default' }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="kpi-label">{label}</div>
+          <div className="kpi-value mt-2 mono">{value}</div>
+          {sub ? <div className="text-[12px] muted mt-1.5">{sub}</div> : null}
+        </div>
+        {icon ? (
+          <div
+            className="grid place-items-center rounded-xl"
+            style={{ width: 36, height: 36, background: t.bg, color: t.fg, flex: 'none' }}
+          >
+            {icon}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function Progress({ value, tone }: { value: number; tone?: 'green' | 'amber' | 'red' | string }) {
+  const pct = Math.max(0, Math.min(100, Number(value) || 0));
+  const color =
+    tone === 'red' ? 'var(--danger)' : tone === 'amber' ? 'var(--warning)' : tone === 'green' ? 'var(--success)' : 'var(--brand)';
+  return (
+    <div className="flex items-center gap-2 min-w-[110px]">
+      <div style={{ height: 6, flex: 1, background: 'var(--surface-3)', borderRadius: 999, overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 999 }} />
+      </div>
+      <span className="text-[11.5px] muted mono">{pct}%</span>
+    </div>
+  );
+}
+
+export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="serif text-[22px]" style={{ color: 'var(--ink)' }}>{title}</div>
+      {body ? <div className="mt-1 text-[13px]">{body}</div> : null}
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+    </div>
+  );
+}
+
+export function Spinner({ label }: { label?: string }) {
+  return (
+    <div className="flex items-center gap-2 muted text-[13px] py-10 justify-center">
+      <span
+        style={{
+          width: 14, height: 14, borderRadius: 999, border: '2px solid var(--line-strong)',
+          borderTopColor: 'var(--brand)', display: 'inline-block', animation: 'spin 0.7s linear infinite',
+        }}
+      />
+      {label ?? 'Loading'}
+      <style>{'@keyframes spin{to{transform:rotate(360deg)}}'}</style>
+    </div>
+  );
+}
+
+export function Modal({
+  open, title, children, onClose, footer, width,
+}: {
+  open: boolean; title: string; children: React.ReactNode; onClose: () => void;
+  footer?: React.ReactNode; width?: number;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    if (open) window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <>
+      <div className="overlay" onClick={onClose} />
+      <div className="modal" style={width ? { width: `min(${width}px, 94vw)` } : undefined}>
+        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--line)' }}>
+          <div className="font-semibold text-[15px]">{title}</div>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="p-5 max-h-[70vh] overflow-auto">{children}</div>
+        {footer ? (
+          <div className="flex justify-end gap-2 px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------- toasts -------------------------------- */
+type Toast = { id: number; message: string; tone: 'success' | 'error' | 'info' };
+const ToastCtx = createContext<{ push: (message: string, tone?: Toast['tone']) => void }>({ push: () => {} });
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [items, setItems] = useState<Toast[]>([]);
+  const push = useCallback((message: string, tone: Toast['tone'] = 'success') => {
+    const id = Date.now() + Math.random();
+    setItems((prev) => [...prev, { id, message, tone }]);
+    setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 4200);
+  }, []);
+  const value = useMemo(() => ({ push }), [push]);
+  return (
+    <ToastCtx.Provider value={value}>
+      {children}
+      <div className="fixed bottom-5 right-5 z-[90] flex flex-col gap-2">
+        {items.map((t) => (
+          <div
+            key={t.id}
+            className="card flex items-center gap-2.5 px-3.5 py-2.5 text-[13px]"
+            style={{ boxShadow: 'var(--shadow-lg)', minWidth: 240, animation: 'pop .18s ease' }}
+          >
+            {t.tone === 'success' ? <CheckCircle2 size={16} color="var(--success)" /> :
+             t.tone === 'error' ? <AlertCircle size={16} color="var(--danger)" /> :
+             <Info size={16} color="var(--info)" />}
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastCtx);

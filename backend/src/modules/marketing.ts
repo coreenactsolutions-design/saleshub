@@ -27,7 +27,6 @@ router.use(
              CASE WHEN t.budget > 0 THEN ROUND(((t.revenue - t.spend) / t.budget * 100)::numeric, 1)::float ELSE 0 END AS roi_pct,
              CASE WHEN t.sent > 0 THEN ROUND((t.opened::numeric / t.sent * 100), 1)::float ELSE 0 END AS open_rate`,
     joins: 'LEFT JOIN users u ON u.id = t.owner_id',
-    skipDetail: true,
   }),
 );
 

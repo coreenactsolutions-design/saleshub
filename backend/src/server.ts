@@ -1,14 +1,9 @@
 import { createApp } from './app';
 import { config } from './config';
-import { ensureDbReady } from './db';
-
-ensureDbReady().catch((err) => {
-  console.error('[peoplehub] database initialization failed:', err);
-});
 
 const app = createApp();
-const server = app.listen(config.port, '0.0.0.0', () => {
-  console.log(`[peoplehub] Server listening on http://0.0.0.0:${config.port} (${config.env})`);
+const server = app.listen(config.port, () => {
+  console.log(`[peoplehub] API listening on http://localhost:${config.port}/api/v1 (${config.env})`);
 });
 
 const shutdown = (signal: string) => {

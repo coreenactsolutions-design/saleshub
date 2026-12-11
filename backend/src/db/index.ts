@@ -1,278 +1,57 @@
-import fs from 'fs';
-import path from 'path';
-import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResultRow } from 'pg';
 import { config } from '../config';
 
-export interface DbRunner {
-  query<T extends QueryResultRow = QueryResultRow>(
-    text: string,
-    params?: unknown[],
-  ): Promise<QueryResult<T>>;
-}
+/**
+ * Decide whether the connection must use TLS.
+ *
+ *   DB_SSL=true|false        explicit override, wins over everything
+ *   ?sslmode=require|...     taken from the URL
+ *   known managed hosts      supabase, neon, render, railway, azure, rds
+ *
+ * Managed Postgres (Supabase included) refuses unencrypted connections, so this
+ * has to be right before the first query.
+ */
+export function resolveSsl(databaseUrl: string): false | { rejectUnauthorized: boolean } {
+  const explicit = process.env.DB_SSL;
+  if (explicit === 'false') return false;
+  if (explicit === 'true') return { rejectUnauthorized: false };
 
-interface PGliteTxLike {
-  query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[]; affectedRows?: number; fields?: any[] }>;
-}
-
-interface PGliteLike extends PGliteTxLike {
-  waitReady: Promise<void>;
-  exec(sql: string): Promise<unknown>;
-  transaction<T>(fn: (tx: PGliteTxLike) => Promise<T>): Promise<T>;
-  close(): Promise<void>;
-}
-
-// Avoid TypeScript's CommonJS emit turning dynamic ESM import() into require()
-const dynamicImport = new Function('specifier', 'return import(specifier)') as (
-  specifier: string,
-) => Promise<any>;
-
-let pgPool: Pool | null = null;
-let pglite: PGliteLike | null = null;
-let dbMode: 'postgres' | 'pglite' | 'uninitialized' = 'uninitialized';
-let initPromise: Promise<void> | null = null;
-let lastInitError: string | null = null;
-
-function normalizeParams(params?: unknown[]): unknown[] | undefined {
-  if (!params || params.length === 0) return undefined;
-  return params.map((v) => (v === undefined ? null : v));
-}
-
-function wrapPgliteRunner(runner: PGliteTxLike): PoolClient {
-  const clientLike = {
-    async query<T extends QueryResultRow = QueryResultRow>(
-      text: string,
-      params?: unknown[],
-    ): Promise<QueryResult<T>> {
-      const res = await runner.query<T>(text, normalizeParams(params));
-      return {
-        rows: res.rows,
-        rowCount: res.affectedRows ?? res.rows.length,
-        command: '',
-        oid: 0,
-        fields: (res.fields ?? []) as any,
-      };
-    },
-    release: () => undefined,
-  };
-  return clientLike as unknown as PoolClient;
-}
-
-async function initPglite(): Promise<void> {
-  console.log('[db] booting embedded PGlite database');
-  const { PGlite } = await dynamicImport('@electric-sql/pglite');
-  const instance: PGliteLike = new PGlite();
-  await instance.waitReady;
-
-  const schemaFile = path.resolve(__dirname, '../../db/schema.sql');
-  const schemaSql = fs.readFileSync(schemaFile, 'utf8');
-  await instance.exec(schemaSql);
-
-  const { seedAll } = await import('./seed');
-  await instance.transaction(async (tx) => {
-    const client = wrapPgliteRunner(tx);
-    await seedAll(client, { truncate: false });
-  });
-
-  pglite = instance;
-  dbMode = 'pglite';
-  lastInitError = null;
-  console.log('[db] embedded PGlite ready with demo seed');
-}
-
-function shouldUseSsl(target: string): boolean {
-  const explicit = config.pg.ssl.toLowerCase();
-  if (explicit === 'false' || explicit === 'disable' || explicit === '0') return false;
-  if (explicit === 'true' || explicit === 'require' || explicit === '1') return true;
-  if (target.includes('sslmode=disable')) return false;
-  return !/(localhost|127\.0\.0\.1|^\/)/i.test(target);
-}
-
-function parseValidDatabaseUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || !/^postgres(?:ql)?:\/\//i.test(trimmed)) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (!parsed.hostname || parsed.hostname === 'base') return null;
-    return trimmed;
-  } catch {
-    return null;
+  const sslmode = /[?&]sslmode=([a-z-]+)/i.exec(databaseUrl)?.[1]?.toLowerCase();
+  if (sslmode === 'disable') return false;
+  if (sslmode && ['require', 'prefer', 'verify-ca', 'verify-full'].includes(sslmode)) {
+    // verify-full would need the provider's CA on disk; the pool falls back to
+    // encrypt-without-verification, which is what every managed provider expects.
+    return { rejectUnauthorized: sslmode === 'verify-full' };
   }
-}
 
-async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
-  const check = await candidate.query<{ tbl: string | null }>(
-    "SELECT to_regclass('public.tenants') AS tbl",
-  );
-  if (!check.rows[0]?.tbl) {
-    console.log('[db] initializing Peoplehub schema on external PostgreSQL...');
-    const schemaFile = path.resolve(__dirname, '../../db/schema.sql');
-    const schemaSql = fs.readFileSync(schemaFile, 'utf8');
-    await candidate.query(schemaSql);
+  if (/supabase\.(co|com)|neon\.tech|render\.com|railway\.app|azure\.com|amazonaws\.com/i.test(databaseUrl)) {
+    return { rejectUnauthorized: false };
   }
-  const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
-  if ((count.rows[0]?.c ?? 0) === 0) {
-    console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
-    const { seedAll } = await import('./seed');
-    await seedAll(candidate, { truncate: false });
-  }
+  return false;
 }
 
-export async function ensureDbReady(): Promise<void> {
-  if (dbMode !== 'uninitialized') return;
-  if (!initPromise) {
-    initPromise = (async () => {
-      const validUrl = parseValidDatabaseUrl(config.databaseUrl);
-      const hasPgPassword = Boolean(config.pg.password);
-      const bareHost = !validUrl && config.databaseUrl.trim() && !/\s/.test(config.databaseUrl.trim())
-        ? config.databaseUrl.trim()
-        : '';
+const ssl = resolveSsl(config.databaseUrl);
 
-      if (validUrl || hasPgPassword) {
-        const effectiveHost = config.pg.host || bareHost;
-        const sslTarget = validUrl ?? effectiveHost;
-        const primaryConfig = validUrl
-          ? {
-              connectionString: validUrl,
-              ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
-              max: 10,
-              idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 10_000,
-            }
-          : {
-              host: effectiveHost,
-              port: config.pg.port,
-              database: config.pg.database,
-              user: config.pg.user,
-              password: config.pg.password,
-              ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
-              max: 10,
-              idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 10_000,
-            };
+export const pool = new Pool({
+  connectionString: config.databaseUrl,
+  max: Number(process.env.DB_POOL_MAX ?? 10),
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS ?? 10_000),
+  keepAlive: true,
+  ssl: ssl || undefined,
+});
 
-        const poolCandidates = [primaryConfig];
+export const dbUsesSsl = Boolean(ssl);
 
-        // Supabase direct hosts (db.<ref>.supabase.co) are IPv6-only by default.
-        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Session Pooler.
-        if (validUrl && validUrl.includes('db.nqaqptzvbrjvugortgof.supabase.co')) {
-          try {
-            const parsed = new URL(validUrl);
-            if (parsed.hostname === 'db.nqaqptzvbrjvugortgof.supabase.co') {
-              parsed.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
-              parsed.port = '5432';
-              if (parsed.username === 'postgres') {
-                parsed.username = 'postgres.nqaqptzvbrjvugortgof';
-              }
-              poolCandidates.push({
-                connectionString: parsed.toString(),
-                ssl: { rejectUnauthorized: false },
-                max: 10,
-                idleTimeoutMillis: 30_000,
-                connectionTimeoutMillis: 10_000,
-              });
-            }
-          } catch {
-            // ignore malformed URL fallback
-          }
-        } else if (
-          !validUrl &&
-          effectiveHost === 'db.nqaqptzvbrjvugortgof.supabase.co' &&
-          hasPgPassword
-        ) {
-          poolCandidates.push({
-            host: 'aws-1-ap-northeast-1.pooler.supabase.com',
-            port: 5432,
-            database: config.pg.database,
-            user:
-              config.pg.user === 'postgres'
-                ? 'postgres.nqaqptzvbrjvugortgof'
-                : config.pg.user,
-            password: config.pg.password,
-            ssl: { rejectUnauthorized: false },
-            max: 10,
-            idleTimeoutMillis: 30_000,
-            connectionTimeoutMillis: 10_000,
-          });
-        }
-
-        for (const poolConfig of poolCandidates) {
-          const candidate = new Pool(poolConfig);
-          candidate.on('error', (err) => {
-            console.error('[db] idle client error', err.message);
-          });
-          try {
-            await candidate.query('SELECT 1');
-            await bootstrapExternalPostgres(candidate);
-            pgPool = candidate;
-            dbMode = 'postgres';
-            lastInitError = null;
-            console.log('[db] connected to PostgreSQL');
-            return;
-          } catch (err: any) {
-            console.log('[db] external PostgreSQL unavailable, trying next candidate or embedded PGlite:', err?.message ?? err);
-            await candidate.end().catch(() => undefined);
-          }
-        }
-      }
-      await initPglite();
-    })().catch((err: any) => {
-      lastInitError = err?.message ?? String(err);
-      initPromise = null;
-      throw err;
-    });
-  }
-  await initPromise;
-}
-
-export function getDbMode(): 'postgres' | 'pglite' | 'uninitialized' {
-  return dbMode;
-}
-
-export function getDbStatus() {
-  return {
-    mode: dbMode,
-    initializing: dbMode === 'uninitialized' && Boolean(initPromise),
-    lastError: lastInitError,
-  };
-}
-
-export const pool = {
-  async query<T extends QueryResultRow = QueryResultRow>(
-    text: string,
-    params?: unknown[],
-  ): Promise<QueryResult<T>> {
-    await ensureDbReady();
-    if (pgPool) {
-      return pgPool.query<T>(text, params as never[]);
-    }
-    const res = await pglite!.query<T>(text, normalizeParams(params));
-    return {
-      rows: res.rows,
-      rowCount: res.affectedRows ?? res.rows.length,
-      command: '',
-      oid: 0,
-      fields: (res.fields ?? []) as any,
-    };
-  },
-  async end(): Promise<void> {
-    if (pgPool) {
-      await pgPool.end();
-      pgPool = null;
-    }
-    if (pglite) {
-      await pglite.close();
-      pglite = null;
-    }
-    dbMode = 'uninitialized';
-    initPromise = null;
-  },
-};
+pool.on('error', (err) => {
+  console.error('[db] idle client error', err.message);
+});
 
 export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  const res = await pool.query<T>(text, params);
+  const res = await pool.query<T>(text, params as never[]);
   return res.rows;
 }
 
@@ -285,30 +64,23 @@ export async function one<T extends QueryResultRow = QueryResultRow>(
 }
 
 /**
- * Runs a callback inside a transaction. Used for every write that touches
- * more than one row, and for all financial posting (invoices, payments,
- * allocation) so partial writes are impossible.
+ * Runs a callback inside a transaction. Used for every write that touches more
+ * than one row, and for all financial posting (invoices, payments, allocation)
+ * so partial writes are impossible.
  */
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  await ensureDbReady();
-  if (pgPool) {
-    const client = await pgPool.connect();
-    try {
-      await client.query('BEGIN');
-      const result = await fn(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    } finally {
-      client.release();
-    }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
   }
-  return pglite!.transaction(async (tx) => {
-    const client = wrapPgliteRunner(tx);
-    return fn(client);
-  });
 }
 
 export type Tx = PoolClient;

@@ -8,7 +8,7 @@
  * Every account uses the password  Peoplehub@123
  */
 import bcrypt from 'bcryptjs';
-import { pool, type DbRunner } from './index';
+import { pool } from './index';
 import { DEFAULT_ROLES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { computeTotals, isInterstate } from '../core/gst';
 
@@ -51,14 +51,12 @@ function code(tenantCode: string, prefix: string, padding = 5): string {
   return `${prefix}-${String(next).padStart(padding, '0')}`;
 }
 
-let activeDb: DbRunner = pool;
-
 type Row = Record<string, unknown>;
 async function insert(table: string, data: Row): Promise<any> {
   const cols = Object.keys(data);
   const values = cols.map((c) => (typeof data[c] === 'object' && data[c] !== null && !Array.isArray(data[c]) ? JSON.stringify(data[c]) : data[c]));
   const placeholders = cols.map((_, i) => `$${i + 1}`);
-  const res = await activeDb.query(
+  const res = await pool.query(
     `INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${placeholders.join(',')}) RETURNING *`,
     values as never[],
   );
@@ -132,11 +130,11 @@ async function seedTenant(opts: {
 
   // users
   const userMap: Record<string, string> = {};
-  const passwordHash = sharedPasswordHash ?? (await bcrypt.hash('Peoplehub@123', 10));
+  const passwordHash = await bcrypt.hash('Peoplehub@123', 10);
   for (const u of opts.users) {
-    let user = await activeDb.query('SELECT id FROM users WHERE lower(email) = lower($1)', [u.email]);
+    let user = await pool.query('SELECT id FROM users WHERE lower(email) = lower($1)', [u.email]);
     if (!user.rows[0]) {
-      user = await activeDb.query(
+      user = await pool.query(
         `INSERT INTO users (email, full_name, password_hash, phone, avatar_initials)
          VALUES (lower($1), $2, $3, $4, $5) RETURNING id`,
         [u.email, u.name, passwordHash, `+91 9${int(100000000, 899999999)}`,
@@ -251,7 +249,7 @@ async function seedTenant(opts: {
   }
   // parent-child
   if (accounts.length > 3) {
-    await activeDb.query('UPDATE accounts SET parent_account_id = $1 WHERE id = $2 AND tenant_id = $3', [
+    await pool.query('UPDATE accounts SET parent_account_id = $1 WHERE id = $2 AND tenant_id = $3', [
       accounts[0].id, accounts[3].id, tenantId,
     ]);
   }
@@ -325,7 +323,7 @@ async function seedTenant(opts: {
       competitors: pick(['SAP B1', 'Zoho', 'Tally', 'Local vendor', 'None']),
       next_step: pick(['Send revised proposal', 'Schedule technical demo', 'Legal review', 'Await board approval', 'Confirm go-live date']),
     });
-    await activeDb.query('UPDATE opportunities SET created_at = $2 WHERE id = $1', [opp.id, tsAgo(createdAgo)]);
+    await pool.query('UPDATE opportunities SET created_at = $2 WHERE id = $1', [opp.id, tsAgo(createdAgo)]);
     opportunities.push(opp);
   }
 
@@ -529,7 +527,7 @@ async function seedTenant(opts: {
       sla_breached: resolved ? rnd() > 0.75 : rnd() > 0.8,
       csat: resolved ? int(3, 5) : null,
     });
-    await activeDb.query('UPDATE tickets SET created_at = $2 WHERE id = $1', [t.id, tsAgo(createdAgo)]);
+    await pool.query('UPDATE tickets SET created_at = $2 WHERE id = $1', [t.id, tsAgo(createdAgo)]);
     if (rnd() > 0.5) {
       await insert('ticket_comments', {
         tenant_id: tenantId, ticket_id: t.id, author_id: userMap['support_agent'] ?? userMap['tenant_admin'],
@@ -688,7 +686,7 @@ async function seedTenant(opts: {
     if (tenantCode !== opts.code) continue;
     const name = prefixToName[prefix];
     if (!name) continue;
-    await activeDb.query(
+    await pool.query(
       `INSERT INTO sequences (tenant_id, name, prefix, next_value, padding)
        VALUES ($1,$2,$3,$4,5)
        ON CONFLICT (tenant_id, name) DO UPDATE SET next_value = GREATEST(sequences.next_value, $4)`,
@@ -699,27 +697,15 @@ async function seedTenant(opts: {
   console.log(`[seed] ${opts.name}: ${accounts.length} accounts, ${leads.length} leads, ${opportunities.length} opportunities, ${invoices.length} invoices, ${projects.length} projects, ${tickets.length} tickets`);
 }
 
-let sharedPasswordHash: string | null = null;
-
-export async function seedAll(
-  db: DbRunner = pool,
-  options: { truncate?: boolean } = { truncate: true },
-) {
-  activeDb = db;
-  seedState = 20261210;
-  counters.clear();
-  sharedPasswordHash = await bcrypt.hash('Peoplehub@123', 10);
-
-  if (options.truncate !== false) {
-    console.log('[seed] clearing existing data');
-    await activeDb.query(`TRUNCATE TABLE
-      portal_users, documents, approvals, workflows, deal_registrations, partners,
-      campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
-      payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
-      price_list_items, price_lists, products, activities, opportunities, leads, contacts, accounts,
-      notifications, audit_log, sequences, subscriptions, tenant_users, roles, users, tenants
-      RESTART IDENTITY CASCADE`);
-  }
+async function main() {
+  console.log('[seed] clearing existing data');
+  await pool.query(`TRUNCATE TABLE
+    portal_users, documents, approvals, workflows, deal_registrations, partners,
+    campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
+    payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
+    price_list_items, price_lists, products, activities, opportunities, leads, contacts, accounts,
+    notifications, audit_log, sequences, subscriptions, tenant_users, roles, users, tenants
+    RESTART IDENTITY CASCADE`);
 
   await seedTenant({
     code: 'COR', name: 'Coreenact Solutions', legalName: 'Coreenact Solutions Pvt Ltd',
@@ -770,7 +756,7 @@ export async function seedAll(
   });
 
   // The internal workspace owner is also the platform administrator.
-  await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
+  await pool.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
 
   console.log('[seed] complete');
   console.log('[seed] demo sign-ins (password Peoplehub@123):');
@@ -779,13 +765,10 @@ export async function seedAll(
   console.log('  kavita.iyer@coreenact.in  finance manager');
   console.log('  ananya.das@coreenact.in   support agent');
   console.log('  owner@nimbusretail.in     SaaS tenant admin');
+  await pool.end();
 }
 
-if (require.main === module) {
-  seedAll(pool, { truncate: true })
-    .then(() => pool.end())
-    .catch((err) => {
-      console.error('[seed] failed', err);
-      process.exit(1);
-    });
-}
+main().catch((err) => {
+  console.error('[seed] failed', err);
+  process.exit(1);
+});

@@ -385,24 +385,6 @@ router.patch(
 );
 
 /* ----------------------------- ACTIVITIES ---------------------------- */
-router.get(
-  '/activities/calendar',
-  requirePermission('activities:read'),
-  asyncHandler(async (req, res) => {
-    const rows = await query(
-      `SELECT t.*, u.full_name AS owner_name, a.legal_name AS account_name
-         FROM activities t
-         LEFT JOIN users u ON u.id = t.owner_id
-         LEFT JOIN accounts a ON a.id = t.account_id
-        WHERE t.tenant_id = $1 AND t.due_at IS NOT NULL
-          AND t.due_at >= $2 AND t.due_at <= $3
-        ORDER BY t.due_at`,
-      [req.ctx.tenantId, req.query.from ?? '2000-01-01', req.query.to ?? '2100-01-01'],
-    );
-    res.json({ data: rows });
-  }),
-);
-
 router.use(
   '/activities',
   createResourceRouter({
@@ -440,6 +422,24 @@ router.post(
     );
     if (!row) throw notFound();
     res.json({ data: row });
+  }),
+);
+
+router.get(
+  '/activities/calendar',
+  requirePermission('activities:read'),
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT t.*, u.full_name AS owner_name, a.legal_name AS account_name
+         FROM activities t
+         LEFT JOIN users u ON u.id = t.owner_id
+         LEFT JOIN accounts a ON a.id = t.account_id
+        WHERE t.tenant_id = $1 AND t.due_at IS NOT NULL
+          AND t.due_at >= $2 AND t.due_at <= $3
+        ORDER BY t.due_at`,
+      [req.ctx.tenantId, req.query.from ?? '2000-01-01', req.query.to ?? '2100-01-01'],
+    );
+    res.json({ data: rows });
   }),
 );
 

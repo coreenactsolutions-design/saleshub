@@ -41,7 +41,6 @@ router.use(
                   ELSE 'within_sla' END AS sla_state,
              EXTRACT(EPOCH FROM (now() - t.created_at))/3600 AS age_hours`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.owner_id',
-    skipDetail: true,
     beforeCreate: async (data) => {
       const priority = String(data.priority ?? 'medium');
       const sla = SLA_MINUTES[priority] ?? SLA_MINUTES.medium;
@@ -59,8 +58,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const ticket = await one(
       `SELECT t.*, a.legal_name AS account_name, u.full_name AS owner_name,
-              NULLIF(TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')), '') AS contact_name,
-              c.email AS contact_email
+              c.name AS contact_name, c.email AS contact_email
          FROM tickets t
          LEFT JOIN accounts a ON a.id = t.account_id
          LEFT JOIN users u ON u.id = t.owner_id
