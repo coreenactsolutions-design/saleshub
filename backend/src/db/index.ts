@@ -82,7 +82,11 @@ function loadSchemaSql(): string {
 
 async function loadPgliteCtor(): Promise<any> {
   try {
-    // Static require allows bundlers / Vercel NFT to trace @electric-sql/pglite and its WASM assets
+    // Static require + require.resolve hints allow bundlers / Vercel NFT to trace
+    // @electric-sql/pglite AND its binary WASM/data files into /var/task/node_modules.
+    fs.existsSync(require.resolve('@electric-sql/pglite/pglite.data'));
+    fs.existsSync(require.resolve('@electric-sql/pglite/pglite.wasm'));
+    fs.existsSync(require.resolve('@electric-sql/pglite/initdb.wasm'));
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const mod = require('@electric-sql/pglite');
     if (mod?.PGlite) return mod.PGlite;
