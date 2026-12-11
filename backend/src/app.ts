@@ -1,5 +1,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
 import { config } from './config';
 import { ApiError } from './core/http';
 import authRoutes from './modules/auth';
@@ -15,13 +17,13 @@ import automationRoutes from './modules/automation';
 import adminRoutes from './modules/admin';
 import reportRoutes from './modules/reports';
 import portalRoutes from './modules/portal';
-import { pool } from './db';
+import { getDbMode, pool } from './db';
 
 export function createApp() {
   const app = express();
   app.set('trust proxy', true);
   // Allowed origins: WEB_ORIGIN plus anything in CORS_ORIGINS. Outside production
-  // any localhost port is accepted so the SPA can be run from wherever you like.
+  // any localhost or preview origin is accepted so the SPA works smoothly.
   const allowedOrigins = new Set(
     [config.webOrigin, ...(process.env.CORS_ORIGINS ?? '').split(',')]
       .map((o) => o.trim().replace(/\/$/, ''))
@@ -33,7 +35,8 @@ export function createApp() {
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
         if (allowedOrigins.has(origin)) return callback(null, true);
-        if (config.env !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        if (config.env !== 'production') return callback(null, true);
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
           return callback(null, true);
         }
         return callback(null, false);
@@ -45,7 +48,12 @@ export function createApp() {
   app.get('/api/v1/health', async (_req, res) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', service: 'peoplehub-api', time: new Date().toISOString() });
+      res.json({
+        status: 'ok',
+        service: 'peoplehub-api',
+        database: getDbMode(),
+        time: new Date().toISOString(),
+      });
     } catch {
       res.status(503).json({ status: 'degraded', service: 'peoplehub-api' });
     }
@@ -68,6 +76,15 @@ export function createApp() {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: { code: 'not_found', message: 'Unknown API route' } });
   });
+
+  // Serve built SPA static assets when frontend/dist exists
+  const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+  if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
