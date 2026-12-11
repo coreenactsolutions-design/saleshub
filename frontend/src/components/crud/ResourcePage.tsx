@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { api, qs, tokenStore } from '@/lib/api';
+import { api, apiBase, qs, tokenStore } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { Column, ResourceConfig } from '@/lib/resources';
 import { DataTable } from './DataTable';
@@ -58,7 +58,7 @@ export function ResourcePage({
 
   const exportCsv = async () => {
     const token = tokenStore.get();
-    const res = await fetch(`/api/v1${config.endpoint}/export${qs(params)}`, {
+    const res = await fetch(`${apiBase}${config.endpoint}/export${qs(params)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const blob = await res.blob();

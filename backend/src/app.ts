@@ -27,7 +27,7 @@ export function createApp() {
         if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
           return callback(null, true);
         }
-        if (/^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin)) {
+        if (/^https:\/\/[a-z0-9-]+\.(run|vercel)\.app$/i.test(origin)) {
           return callback(null, true);
         }
         return callback(null, false);
@@ -63,12 +63,16 @@ export function createApp() {
     res.status(404).json({ error: { code: 'not_found', message: 'Unknown API route' } });
   });
 
-  // Serve built SPA static assets when frontend/dist exists
+  // Serve built SPA static assets when frontend/dist exists; otherwise expose API root info
   const frontendDist = path.resolve(__dirname, '../../frontend/dist');
   if (fs.existsSync(frontendDist)) {
     app.use(express.static(frontendDist));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.json({ status: 'ok', service: 'peoplehub-api', health: '/api/v1/health' });
     });
   }
 
@@ -97,3 +101,6 @@ export function createApp() {
 
   return app;
 }
+
+export const app = createApp();
+export default app;

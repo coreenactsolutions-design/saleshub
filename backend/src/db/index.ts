@@ -57,15 +57,49 @@ function wrapPgliteRunner(runner: PGliteTxLike): PoolClient {
   return clientLike as unknown as PoolClient;
 }
 
+function loadSchemaSql(): string {
+  const candidates = [
+    path.resolve(__dirname, '../../db/schema.sql'),
+    path.resolve(__dirname, '../db/schema.sql'),
+    path.resolve(process.cwd(), 'db/schema.sql'),
+    path.resolve(process.cwd(), 'backend/db/schema.sql'),
+  ];
+  for (const file of candidates) {
+    if (fs.existsSync(file)) {
+      return fs.readFileSync(file, 'utf8');
+    }
+  }
+  try {
+    // Generated at build time into dist/db/schema.json so Vercel NFT always bundles the schema
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const bundled = require('./schema.json');
+    if (bundled?.sql) return bundled.sql;
+  } catch {
+    // ignore if running unbuilt without schema.json
+  }
+  throw new Error('Could not locate db/schema.sql');
+}
+
+async function loadPgliteCtor(): Promise<any> {
+  try {
+    // Static require allows bundlers / Vercel NFT to trace @electric-sql/pglite and its WASM assets
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('@electric-sql/pglite');
+    if (mod?.PGlite) return mod.PGlite;
+  } catch {
+    // Fall back to dynamic ESM import if needed
+  }
+  const mod = await dynamicImport('@electric-sql/pglite');
+  return mod.PGlite;
+}
+
 async function initPglite(): Promise<void> {
   console.log('[db] booting embedded PGlite database');
-  const { PGlite } = await dynamicImport('@electric-sql/pglite');
+  const PGlite = await loadPgliteCtor();
   const instance: PGliteLike = new PGlite();
   await instance.waitReady;
 
-  const schemaFile = path.resolve(__dirname, '../../db/schema.sql');
-  const schemaSql = fs.readFileSync(schemaFile, 'utf8');
-  await instance.exec(schemaSql);
+  await instance.exec(loadSchemaSql());
 
   const { seedAll } = await import('./seed');
   await instance.transaction(async (tx) => {
@@ -105,9 +139,7 @@ async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
   );
   if (!check.rows[0]?.tbl) {
     console.log('[db] initializing Peoplehub schema on external PostgreSQL...');
-    const schemaFile = path.resolve(__dirname, '../../db/schema.sql');
-    const schemaSql = fs.readFileSync(schemaFile, 'utf8');
-    await candidate.query(schemaSql);
+    await candidate.query(loadSchemaSql());
   }
   const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
   if ((count.rows[0]?.c ?? 0) === 0) {
