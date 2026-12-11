@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { api, themeStore, tokenStore } from './api';
 
 export interface SessionUser {
@@ -45,6 +47,7 @@ interface AuthState {
   demoLogin: (email: string) => Promise<void>;
   logout: () => void;
   switchTenant: (tenantId: string) => Promise<void>;
+  directLoginTenant: (tenantId: string) => Promise<void>;
   refresh: () => Promise<void>;
   toggleTheme: () => void;
 }
@@ -59,6 +62,8 @@ export function canWith(permissions: string[], required: string): boolean {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
@@ -147,9 +152,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: { tenantId },
     });
     tokenStore.set(res.data.token);
+    queryClient.clear();
     await refresh();
-    location.href = '/';
-  }, [refresh]);
+    navigate('/');
+  }, [navigate, queryClient, refresh]);
+
+  const directLoginTenant = useCallback(async (tenantId: string) => {
+    const res = await api<{ data: { token: string } }>(`/admin/tenants/${tenantId}/login`, {
+      method: 'POST',
+    });
+    tokenStore.set(res.data.token);
+    queryClient.clear();
+    await refresh();
+    navigate('/');
+  }, [navigate, queryClient, refresh]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -170,10 +186,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       demoLogin,
       logout,
       switchTenant,
+      directLoginTenant,
       refresh,
       toggleTheme,
     }),
-    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, refresh, toggleTheme],
+    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, directLoginTenant, refresh, toggleTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

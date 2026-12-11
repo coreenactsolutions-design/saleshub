@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requireAnyPermission, requirePermission } from '../middleware/auth';
+import { authenticate, loadContext, requireAnyPermission, requirePermission, signToken } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { getPlanSpec, SAAS_PLANS } from '../core/plans';
 import { recordAudit } from '../core/audit';
@@ -199,7 +199,7 @@ router.get(
               (SELECT u.email FROM tenant_users tu JOIN users u ON u.id = tu.user_id JOIN roles r ON r.id = tu.role_id
                 WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin') ORDER BY tu.created_at LIMIT 1) AS admin_email
          FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id
-        ORDER BY t.mode DESC, t.name`,
+        ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.name`,
     );
     res.json({ data: rows, meta: { modules: MODULE_ENTITLEMENTS } });
   }),
@@ -259,8 +259,12 @@ router.post(
         );
         await client.query('UPDATE subscriptions SET seats_used = 1 WHERE tenant_id = $1', [tenantId]);
       }
+      const auditTenantId =
+        req.ctx.tenantMode === 'internal'
+          ? req.ctx.tenantId
+          : (await client.query<{ id: string }>(`SELECT id FROM tenants WHERE mode = 'internal' ORDER BY created_at LIMIT 1`)).rows[0]?.id ?? req.ctx.tenantId;
       await recordAudit(
-        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+        { tenantId: auditTenantId, userId: req.ctx.userId, userName: req.ctx.userName,
           entity: 'tenants', entityId: tenantId, action: 'provision',
           summary: `Provisioned tenant ${name}` },
         client,
@@ -297,6 +301,37 @@ router.patch(
 );
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.post(
+  '/tenants/:id/login',
+  requirePermission('tenants:read'),
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const tenantId = req.params.id;
+    if (!UUID_RE.test(tenantId)) throw badRequest('Invalid tenant ID');
+
+    const tenant = await one<{ id: string; code: string; name: string; mode: string; status: string }>(
+      'SELECT id, code, name, mode, status FROM tenants WHERE id = $1',
+      [tenantId],
+    );
+    if (!tenant) throw notFound('Tenant not found');
+    if (tenant.status === 'suspended') {
+      throw conflict('Suspended tenants cannot be accessed. Activate the tenant first.');
+    }
+
+    const ctx = await loadContext(req.ctx.userId, tenant.id);
+    if (!ctx) throw forbidden('Unable to open this workspace.');
+
+    const token = signToken({ sub: ctx.userId, tenantId: ctx.tenantId });
+
+    res.json({
+      data: {
+        token,
+        tenant: { id: tenant.id, code: tenant.code, name: tenant.name, mode: tenant.mode },
+      },
+    });
+  }),
+);
 
 router.delete(
   '/tenants/:id',
@@ -353,9 +388,13 @@ router.delete(
         }
       }
 
+      const auditTenantId =
+        req.ctx.tenantMode === 'internal'
+          ? req.ctx.tenantId
+          : (await client.query<{ id: string }>(`SELECT id FROM tenants WHERE mode = 'internal' ORDER BY created_at LIMIT 1`)).rows[0]?.id ?? req.ctx.tenantId;
       await recordAudit(
         {
-          tenantId: req.ctx.tenantId,
+          tenantId: auditTenantId,
           userId: req.ctx.userId,
           userName: req.ctx.userName,
           entity: 'tenants',

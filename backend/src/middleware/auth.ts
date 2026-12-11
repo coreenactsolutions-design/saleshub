@@ -57,21 +57,54 @@ export async function loadContext(userId: string, tenantId: string): Promise<Aut
       WHERE u.id = $1 AND t.id = $2 AND u.status = 'active' AND t.status <> 'suspended'`,
     [userId, tenantId],
   );
-  if (!row) return null;
+  if (row) {
+    return {
+      userId: row.id,
+      userName: row.full_name,
+      email: row.email,
+      tenantId: row.tenant_id,
+      tenantCode: row.code,
+      tenantName: row.name,
+      tenantMode: row.mode,
+      tenantStateCode: row.state_code,
+      roleCode: row.role_code,
+      roleName: row.role_name,
+      permissions: row.permissions ?? [],
+      isPlatformAdmin: row.is_platform_admin,
+      entitlements: row.modules ?? [],
+    };
+  }
+
+  // Platform administrators can directly access any non-suspended tenant without a tenant_users row.
+  const adminRow = await one<{
+    id: string; full_name: string; email: string; is_platform_admin: boolean;
+    tenant_id: string; code: string; name: string; mode: 'internal' | 'saas'; state_code: string;
+    modules: string[] | null;
+  }>(
+    `SELECT u.id, u.full_name, u.email, u.is_platform_admin,
+            t.id AS tenant_id, t.code, t.name, t.mode, t.state_code,
+            s.modules
+       FROM users u
+       JOIN tenants t ON t.id = $2
+       LEFT JOIN subscriptions s ON s.tenant_id = t.id
+      WHERE u.id = $1 AND u.status = 'active' AND u.is_platform_admin = true AND t.status <> 'suspended'`,
+    [userId, tenantId],
+  );
+  if (!adminRow) return null;
   return {
-    userId: row.id,
-    userName: row.full_name,
-    email: row.email,
-    tenantId: row.tenant_id,
-    tenantCode: row.code,
-    tenantName: row.name,
-    tenantMode: row.mode,
-    tenantStateCode: row.state_code,
-    roleCode: row.role_code,
-    roleName: row.role_name,
-    permissions: row.permissions ?? [],
-    isPlatformAdmin: row.is_platform_admin,
-    entitlements: row.modules ?? [],
+    userId: adminRow.id,
+    userName: adminRow.full_name,
+    email: adminRow.email,
+    tenantId: adminRow.tenant_id,
+    tenantCode: adminRow.code,
+    tenantName: adminRow.name,
+    tenantMode: adminRow.mode,
+    tenantStateCode: adminRow.state_code,
+    roleCode: 'platform_admin',
+    roleName: 'Platform Administrator',
+    permissions: ['*'],
+    isPlatformAdmin: true,
+    entitlements: adminRow.modules ?? [],
   };
 }
 

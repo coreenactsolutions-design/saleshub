@@ -172,6 +172,7 @@ Quotation line shape:
 | PATCH | `/admin/roles/:id` | tenant-owned roles only |
 | GET/POST | `/admin/tenants` | platform admin only |
 | PATCH/DELETE | `/admin/tenants/:id` | status, plan, module entitlements; permanent SaaS tenant removal |
+| POST | `/admin/tenants/:id/login` | platform admin direct sign-in to any active tenant |
 | GET/PATCH | `/admin/settings` | legal identity, GSTIN, branding |
 | GET | `/admin/audit` | last 200 entries, filter by entity or text |
 | GET | `/health` | liveness + database check |
