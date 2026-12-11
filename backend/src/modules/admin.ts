@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireAnyPermission, requirePermission } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { getPlanSpec, SAAS_PLANS } from '../core/plans';
 import { recordAudit } from '../core/audit';
@@ -293,6 +293,82 @@ router.patch(
       ]);
     }
     res.json({ data: row });
+  }),
+);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.delete(
+  '/tenants/:id',
+  requireAnyPermission('tenants:delete', 'tenants:write'),
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const tenantId = req.params.id;
+    if (!UUID_RE.test(tenantId)) throw badRequest('Invalid tenant ID');
+
+    await withTransaction(async (client) => {
+      const tRes = await client.query<{ id: string; code: string; name: string; mode: string }>(
+        'SELECT id, code, name, mode FROM tenants WHERE id = $1 FOR UPDATE',
+        [tenantId],
+      );
+      const tenant = tRes.rows[0];
+      if (!tenant) throw notFound('Tenant not found');
+      if (tenant.mode === 'internal') {
+        throw conflict('Internal workspaces cannot be deleted.');
+      }
+      if (tenant.id === req.ctx.tenantId) {
+        throw conflict('You cannot delete the currently active workspace. Switch to another workspace first.');
+      }
+
+      const memberRes = await client.query<{ user_id: string }>(
+        'SELECT user_id FROM tenant_users WHERE tenant_id = $1',
+        [tenant.id],
+      );
+      const formerUserIds = memberRes.rows.map((r) => r.user_id);
+
+      // Remove memberships first so cascading delete on roles does not hit tenant_users.role_id FK.
+      await client.query('DELETE FROM tenant_users WHERE tenant_id = $1', [tenant.id]);
+      await client.query('DELETE FROM notifications WHERE tenant_id = $1', [tenant.id]);
+      await client.query('DELETE FROM audit_log WHERE tenant_id = $1', [tenant.id]);
+      await client.query('DELETE FROM tenants WHERE id = $1', [tenant.id]);
+
+      // Clean up non-platform-admin users who no longer belong to any tenant so their emails can be reused.
+      let removedUsers = 0;
+      for (const uid of formerUserIds) {
+        await client.query('SAVEPOINT cleanup_orphan_user');
+        try {
+          const delUser = await client.query(
+            `DELETE FROM users
+              WHERE id = $1
+                AND is_platform_admin = false
+                AND NOT EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.user_id = users.id)
+              RETURNING id`,
+            [uid],
+          );
+          if (delUser.rows.length > 0) removedUsers += 1;
+          await client.query('RELEASE SAVEPOINT cleanup_orphan_user');
+        } catch (err: any) {
+          await client.query('ROLLBACK TO SAVEPOINT cleanup_orphan_user');
+          if (err?.code !== '23503') throw err;
+        }
+      }
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'tenants',
+          entityId: tenant.id,
+          action: 'delete',
+          summary: `Deleted tenant ${tenant.name} (${tenant.code})`,
+          changes: { id: tenant.id, code: tenant.code, name: tenant.name, removed_users: removedUsers },
+        },
+        client,
+      );
+    });
+
+    res.status(204).send();
   }),
 );
 

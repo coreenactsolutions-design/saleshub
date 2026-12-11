@@ -33,5 +33,13 @@ describe('permission engine', () => {
   it('builds the permission catalogue from the module list', () => {
     const expected = MODULES.reduce((sum, m) => sum + m.actions.length, 0);
     expect(ALL_PERMISSIONS.length).toBe(expected);
+    expect(ALL_PERMISSIONS).toContain('tenants:delete');
+  });
+
+  it('restricts tenant deletion to administrator roles', () => {
+    const platformAdmin = DEFAULT_ROLES.find((r) => r.code === 'platform_admin')!;
+    const salesDirector = DEFAULT_ROLES.find((r) => r.code === 'sales_director')!;
+    expect(can(platformAdmin.permissions, 'tenants:delete')).toBe(true);
+    expect(can(salesDirector.permissions, 'tenants:delete')).toBe(false);
   });
 });

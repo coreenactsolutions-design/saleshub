@@ -27,7 +27,7 @@ export const MODULES = [
   { key: 'reports', label: 'Reports & BI', actions: ['read', 'export'] },
   { key: 'users', label: 'Users', actions: ['read', 'write'] },
   { key: 'roles', label: 'Roles', actions: ['read', 'write'] },
-  { key: 'tenants', label: 'Tenants', actions: ['read', 'write'] },
+  { key: 'tenants', label: 'Tenants', actions: ['read', 'write', 'delete'] },
   { key: 'audit', label: 'Audit Log', actions: ['read'] },
   { key: 'portal', label: 'Customer Portal', actions: ['read', 'write'] },
 ];

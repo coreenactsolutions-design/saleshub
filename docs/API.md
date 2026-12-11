@@ -171,7 +171,7 @@ Quotation line shape:
 | GET/POST | `/admin/roles` | role catalogue + module/action matrix |
 | PATCH | `/admin/roles/:id` | tenant-owned roles only |
 | GET/POST | `/admin/tenants` | platform admin only |
-| PATCH | `/admin/tenants/:id` | status, plan, module entitlements |
+| PATCH/DELETE | `/admin/tenants/:id` | status, plan, module entitlements; permanent SaaS tenant removal |
 | GET/PATCH | `/admin/settings` | legal identity, GSTIN, branding |
 | GET | `/admin/audit` | last 200 entries, filter by entity or text |
 | GET | `/health` | liveness + database check |
