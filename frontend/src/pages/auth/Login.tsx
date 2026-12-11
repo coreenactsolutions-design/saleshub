@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Lock, Mail, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Lock, Mail, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 
@@ -115,6 +115,10 @@ export default function Login() {
           </div>
 
           <ApiBanner />
+
+          <Link to="/welcome" className="inline-flex items-center gap-1.5 text-[12.5px] muted hover:underline mb-4">
+            <ArrowLeft size={13} /> Back to Flo360 overview
+          </Link>
 
           <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in</h2>
           <p className="text-[13px] muted mt-1">Use your workspace credentials, or jump in with a demo persona.</p>

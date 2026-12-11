@@ -405,3 +405,200 @@ table.data tbody tr:last-child td { border-bottom: none; }
   .page { padding: 14px 14px 40px; }
   .topbar-wrap { padding: 10px 14px 0; }
 }
+
+/* ------------------------ marketing graphics & motion ----------------------- */
+@keyframes floEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes floFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes floPacketStream {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(48px, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(68px, 0, 0) scale(0.92);
+  }
+}
+
+@keyframes floBarGrow {
+  from {
+    opacity: 0.2;
+    transform: scaleY(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes floWaveLoop {
+  0%, 100% {
+    transform: scaleY(0.58);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes floSweepX {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes floFloatReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+@keyframes floSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes floHeatmapBreath {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes floRailTravel {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.9);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+    transform: translate3d(12%, 0, 0) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(340%, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(380%, 0, 0) scale(0.9);
+    opacity: 0;
+  }
+}
+
+.flo-enter {
+  animation: floEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flo-enter-delay-1 {
+  animation: floEnter 460ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+}
+
+.flo-enter-delay-2 {
+  animation: floEnter 480ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.flo-float-slow {
+  animation: floFloatSlow 5.5s ease-in-out infinite;
+}
+
+.flo-float-reverse {
+  animation: floFloatReverse 6.2s ease-in-out infinite;
+}
+
+.flo-packet {
+  animation: floPacketStream 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.flo-bar-grow {
+  transform-origin: bottom center;
+  animation: floBarGrow 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.flo-wave-bar {
+  transform-origin: bottom center;
+  animation: floWaveLoop 2.6s ease-in-out infinite;
+}
+
+.flo-sweep-x {
+  animation: floSweepX 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.flo-spin-slow {
+  transform-origin: center;
+  animation: floSpinSlow 18s linear infinite;
+}
+
+.flo-heatmap-cell {
+  transform-origin: center;
+  animation: floHeatmapBreath 3.2s ease-in-out infinite;
+}
+
+.flo-rail-travel {
+  animation: floRailTravel 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flo-enter,
+  .flo-enter-delay-1,
+  .flo-enter-delay-2,
+  .flo-float-slow,
+  .flo-float-reverse,
+  .flo-packet,
+  .flo-bar-grow,
+  .flo-wave-bar,
+  .flo-sweep-x,
+  .flo-spin-slow,
+  .flo-heatmap-cell,
+  .flo-rail-travel {
+    animation: none !important;
+  }
+}
+

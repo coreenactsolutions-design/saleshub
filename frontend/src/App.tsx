@@ -1,8 +1,13 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Primitives';
 
+import Landing from '@/pages/marketing/Landing';
+import PipelinePage from '@/pages/marketing/PipelinePage';
+import CapabilitiesPage from '@/pages/marketing/CapabilitiesPage';
+import ImpactPage from '@/pages/marketing/ImpactPage';
+import DemoPage from '@/pages/marketing/DemoPage';
 import Login from '@/pages/auth/Login';
 import Dashboard from '@/pages/workspace/Dashboard';
 import Activities from '@/pages/workspace/Activities';
@@ -48,8 +53,12 @@ import AdminSettings from '@/pages/admin/AdminSettings';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <div className="p-10"><Spinner label="Loading workspace" /></div>;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) {
+    if (location.pathname === '/') return <Landing />;
+    return <Navigate to="/login" replace />;
+  }
   return <>{children}</>;
 }
 
@@ -69,6 +78,11 @@ function Guarded({ permission, children }: { permission: string; children: React
 export default function App() {
   return (
     <Routes>
+      <Route path="/welcome" element={<Landing />} />
+      <Route path="/explore/pipeline" element={<PipelinePage />} />
+      <Route path="/explore/capabilities" element={<CapabilitiesPage />} />
+      <Route path="/explore/impact" element={<ImpactPage />} />
+      <Route path="/explore/demo" element={<DemoPage />} />
       <Route path="/login" element={<Login />} />
       <Route
         element={
