@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
 import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('automation'));
 
 router.use(
   '/workflows',

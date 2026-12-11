@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as XLSX from 'xlsx';
 import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
 import { recordAudit, notify } from '../core/audit';
 import { nextCode } from '../core/numbering';
@@ -10,6 +10,7 @@ import { can } from '../core/permissions';
 
 const router = Router();
 router.use(authenticate);
+router.use(['/leads', '/accounts', '/contacts', '/opportunities', '/activities'], requireModule('sales'));
 
 /* ------------------------------- LEADS ------------------------------- */
 const EXCEL_FIELD_ALIASES: Record<string, string[]> = {
@@ -572,7 +573,7 @@ router.use(
     },
     searchColumns: ['code', 'name', 'competitors'],
     filterColumns: ['stage', 'owner_id', 'account_id', 'source'],
-    sortable: ['created_at', 'amount', 'expected_close_on', 'stage'],
+    sortable: ['created_at', 'amount', 'expected_close_on', 'closed_on', 'stage'],
     defaultSort: 'created_at desc',
     select: `t.*, a.legal_name AS account_name, u.full_name AS owner_name,
              (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,

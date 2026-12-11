@@ -1,24 +1,41 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Spinner, useToast } from '@/components/ui/Primitives';
-import { fmtDate, titleCase } from '@/lib/format';
+import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { fmtDate, inr, titleCase } from '@/lib/format';
 
 export default function AdminSettings() {
   const { can, refresh, me } = useAuth();
   const { push } = useToast();
+  const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['admin-settings'], queryFn: () => api<{ data: any }>('/admin/settings') });
   const [form, setForm] = useState<Record<string, any> | null>(null);
 
   const save = useMutation({
     mutationFn: () => api('/admin/settings', { method: 'PATCH', body: form }),
-    onSuccess: () => { push('Workspace settings saved'); void refresh(); },
+    onSuccess: () => {
+      push('Workspace settings saved');
+      void refresh();
+    },
     onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const switchPlan = useMutation({
+    mutationFn: (plan: string) => api('/admin/subscription', { method: 'POST', body: { plan } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      await refresh();
+      push('Subscription plan updated');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update plan', 'error'),
   });
 
   if (settings.isLoading) return <Spinner />;
   const tenant = settings.data?.data?.tenant ?? {};
+  const sub = settings.data?.data?.subscription ?? me?.subscription ?? {};
+  const plans: any[] = settings.data?.data?.plans ?? [];
   const values = form ?? tenant;
   const set = (k: string, v: any) => setForm({ ...values, [k]: v });
 
@@ -27,7 +44,7 @@ export default function AdminSettings() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Workspace settings</h1>
-          <p className="page-sub">Legal identity, GST registration and branding used on invoices.</p>
+          <p className="page-sub">Legal identity, GST registration, branding and SaaS subscription.</p>
         </div>
         {can('tenants:write') ? (
           <button className="btn btn-primary btn-sm" disabled={!form || save.isPending} onClick={() => save.mutate()}>
@@ -95,11 +112,15 @@ export default function AdminSettings() {
           </div>
 
           <div className="card card-pad">
-            <div className="text-[14px] font-semibold mb-3">Subscription</div>
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-[14px] font-semibold">Subscription</div>
+              <Badge value={tenant.status ?? sub.status ?? 'active'} />
+            </div>
             <dl className="kv" style={{ gridTemplateColumns: '110px 1fr' }}>
-              <dt>Plan</dt><dd>{titleCase(me?.subscription?.plan ?? '—')}</dd>
-              <dt>Seats</dt><dd>{me?.subscription?.seats_used}/{me?.subscription?.seats}</dd>
-              <dt>Renews</dt><dd>{fmtDate(me?.subscription?.renews_on)}</dd>
+              <dt>Plan</dt><dd>{titleCase(sub.plan ?? '—')}</dd>
+              <dt>Seats</dt><dd>{sub.seats_used ?? 0}/{sub.seats ?? 0}</dd>
+              <dt>MRR</dt><dd>{Number(sub.mrr ?? 0) > 0 ? `${inr(sub.mrr)}/mo` : 'Internal / Free'}</dd>
+              <dt>Renews</dt><dd>{fmtDate(sub.renews_on ?? tenant.trial_ends_on)}</dd>
               <dt>Mode</dt><dd>{me?.tenant?.mode === 'internal' ? 'Internal workspace' : 'SaaS tenant'}</dd>
             </dl>
             <div className="mt-3 flex flex-wrap gap-1">
@@ -108,6 +129,55 @@ export default function AdminSettings() {
           </div>
         </div>
       </div>
+
+      {me?.tenant?.mode === 'saas' && plans.length > 0 ? (
+        <div className="card card-pad mt-4">
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles size={15} style={{ color: 'var(--brand)' }} />
+            <div className="text-[14px] font-semibold">Plans & billing</div>
+          </div>
+          <p className="text-[12.5px] muted mb-4">
+            Switch plans anytime to unlock additional modules and team seats for your workspace.
+          </p>
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+            {plans.map((p) => {
+              const isCurrent = (sub.plan ?? tenant.plan) === p.code;
+              return (
+                <div
+                  key={p.code}
+                  className="rounded-xl p-4 flex flex-col justify-between"
+                  style={{
+                    border: isCurrent ? '1.5px solid var(--brand)' : '1px solid var(--line)',
+                    background: isCurrent ? 'var(--brand-soft)' : 'var(--surface-2)',
+                  }}
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[14px] font-semibold">{p.name}</span>
+                      {isCurrent ? <span className="badge badge-brand">Current</span> : null}
+                    </div>
+                    <div className="text-[20px] font-bold mt-1">{inr(p.mrr)}<span className="text-[12px] font-normal muted">/mo</span></div>
+                    <div className="text-[12px] muted mt-1">{p.tagline}</div>
+                    <div className="mt-3 space-y-1 text-[12px]">
+                      <div className="flex items-center gap-1.5"><Check size={12} /> Up to {p.seats} seats</div>
+                      <div className="flex items-center gap-1.5"><Check size={12} /> {p.modules.length} modules included</div>
+                    </div>
+                  </div>
+                  {can('tenants:write') ? (
+                    <button
+                      className={`btn btn-sm mt-4 w-full ${isCurrent ? '' : 'btn-primary'}`}
+                      disabled={isCurrent || switchPlan.isPending}
+                      onClick={() => switchPlan.mutate(p.code)}
+                    >
+                      {isCurrent ? 'Active plan' : switchPlan.isPending ? 'Updating…' : `Switch to ${p.name}`}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

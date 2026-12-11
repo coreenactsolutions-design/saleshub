@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { asyncHandler } from '../core/http';
 import { query } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('analytics'));
 
 router.get(
   '/sales',

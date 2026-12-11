@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, BadgeIndianRupee, BarChart3, Bell, Building2, CalendarCheck, CheckSquare,
   ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Globe, Handshake,
-  Headphones, Layers, LayoutGrid, LogOut, Megaphone, Menu, Moon, Package,
+  Headphones, KeyRound, Layers, LayoutGrid, LogOut, Megaphone, Menu, Moon, Package,
   Plus, Search, Settings, ShieldCheck, Sun, Target, Users, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -14,7 +14,7 @@ import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
-interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; superAdminOnly?: boolean; badgeKey?: 'pending_registrations'; }
+interface NavItem { to: string; label: string; icon: React.ReactNode; permission: string; module?: string; superAdminOnly?: boolean; badgeKey?: 'pending_registrations'; }
 interface NavGroup { label: string; items: NavItem[]; }
 
 const NAV: NavGroup[] = [
@@ -22,56 +22,56 @@ const NAV: NavGroup[] = [
     label: 'Workspace',
     items: [
       { to: '/', label: 'Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
-      { to: '/activities', label: 'Tasks & Activity', icon: <CalendarCheck size={16} />, permission: 'activities:read' },
+      { to: '/activities', label: 'Tasks & Activity', icon: <CalendarCheck size={16} />, permission: 'activities:read', module: 'sales' },
     ],
   },
   {
     label: 'Customers & Sales',
     items: [
-      { to: '/leads', label: 'Leads', icon: <Target size={16} />, permission: 'leads:read' },
-      { to: '/accounts', label: 'Customers', icon: <Building2 size={16} />, permission: 'accounts:read' },
-      { to: '/contacts', label: 'Contacts', icon: <Users size={16} />, permission: 'contacts:read' },
-      { to: '/opportunities', label: 'Pipeline', icon: <Layers size={16} />, permission: 'opportunities:read' },
+      { to: '/leads', label: 'Leads', icon: <Target size={16} />, permission: 'leads:read', module: 'sales' },
+      { to: '/accounts', label: 'Customers', icon: <Building2 size={16} />, permission: 'accounts:read', module: 'sales' },
+      { to: '/contacts', label: 'Contacts', icon: <Users size={16} />, permission: 'contacts:read', module: 'sales' },
+      { to: '/opportunities', label: 'Pipeline', icon: <Layers size={16} />, permission: 'opportunities:read', module: 'sales' },
     ],
   },
   {
     label: 'Commercial',
     items: [
-      { to: '/products', label: 'Products', icon: <Package size={16} />, permission: 'products:read' },
-      { to: '/quotations', label: 'Quotations', icon: <FileText size={16} />, permission: 'quotations:read' },
-      { to: '/sales-orders', label: 'Sales orders', icon: <ClipboardList size={16} />, permission: 'orders:read' },
-      { to: '/contracts', label: 'Contracts & AMC', icon: <ShieldCheck size={16} />, permission: 'contracts:read' },
+      { to: '/products', label: 'Products', icon: <Package size={16} />, permission: 'products:read', module: 'commercial' },
+      { to: '/quotations', label: 'Quotations', icon: <FileText size={16} />, permission: 'quotations:read', module: 'commercial' },
+      { to: '/sales-orders', label: 'Sales orders', icon: <ClipboardList size={16} />, permission: 'orders:read', module: 'commercial' },
+      { to: '/contracts', label: 'Contracts & AMC', icon: <ShieldCheck size={16} />, permission: 'contracts:read', module: 'commercial' },
     ],
   },
   {
     label: 'Finance',
     items: [
-      { to: '/invoices', label: 'Invoices', icon: <BadgeIndianRupee size={16} />, permission: 'invoices:read' },
-      { to: '/payments', label: 'Payments', icon: <CreditCard size={16} />, permission: 'payments:read' },
-      { to: '/finance', label: 'GST & ageing', icon: <BarChart3 size={16} />, permission: 'invoices:read' },
+      { to: '/invoices', label: 'Invoices', icon: <BadgeIndianRupee size={16} />, permission: 'invoices:read', module: 'finance' },
+      { to: '/payments', label: 'Payments', icon: <CreditCard size={16} />, permission: 'payments:read', module: 'finance' },
+      { to: '/finance', label: 'GST & ageing', icon: <BarChart3 size={16} />, permission: 'invoices:read', module: 'finance' },
     ],
   },
   {
     label: 'Delivery & Support',
     items: [
-      { to: '/projects', label: 'Projects', icon: <FolderKanban size={16} />, permission: 'projects:read' },
-      { to: '/tickets', label: 'Support', icon: <Headphones size={16} />, permission: 'tickets:read' },
+      { to: '/projects', label: 'Projects', icon: <FolderKanban size={16} />, permission: 'projects:read', module: 'delivery' },
+      { to: '/tickets', label: 'Support', icon: <Headphones size={16} />, permission: 'tickets:read', module: 'support' },
     ],
   },
   {
     label: 'Growth & Automation',
     items: [
-      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone size={16} />, permission: 'campaigns:read' },
-      { to: '/partners', label: 'Partners', icon: <Handshake size={16} />, permission: 'partners:read' },
-      { to: '/approvals', label: 'Approvals', icon: <CheckSquare size={16} />, permission: 'approvals:read' },
-      { to: '/workflows', label: 'Workflows', icon: <Workflow size={16} />, permission: 'workflows:read' },
+      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone size={16} />, permission: 'campaigns:read', module: 'marketing' },
+      { to: '/partners', label: 'Partners', icon: <Handshake size={16} />, permission: 'partners:read', module: 'partners' },
+      { to: '/approvals', label: 'Approvals', icon: <CheckSquare size={16} />, permission: 'approvals:read', module: 'automation' },
+      { to: '/workflows', label: 'Workflows', icon: <Workflow size={16} />, permission: 'workflows:read', module: 'automation' },
     ],
   },
   {
     label: 'Insights & Admin',
     items: [
-      { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={16} />, permission: 'reports:read' },
-      { to: '/portal', label: 'Customer portal', icon: <Globe size={16} />, permission: 'portal:read' },
+      { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={16} />, permission: 'reports:read', module: 'analytics' },
+      { to: '/portal', label: 'Customer portal', icon: <Globe size={16} />, permission: 'portal:read', module: 'portal' },
       { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={16} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={16} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={16} />, permission: 'roles:read' },
@@ -328,6 +328,64 @@ function PriorityAssignModal({ open, onClose, team }: { open: boolean; onClose: 
   );
 }
 
+function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { push } = useToast();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  const submit = useMutation({
+    mutationFn: () =>
+      api('/auth/change-password', {
+        method: 'POST',
+        body: { currentPassword, newPassword },
+      }),
+    onSuccess: () => {
+      push('Password updated');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      onClose();
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update password', 'error'),
+  });
+
+  const mismatch = confirmPassword.length > 0 && confirmPassword !== newPassword;
+  const canSubmit = currentPassword.length > 0 && newPassword.length >= 8 && newPassword === confirmPassword && !submit.isPending;
+
+  return (
+    <Modal
+      open={open}
+      title="Change password"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn-sm" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary btn-sm" disabled={!canSubmit} onClick={() => submit.mutate()}>
+            {submit.isPending ? 'Updating…' : 'Update password'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div>
+          <label className="label">Current password</label>
+          <input className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">New password</label>
+          <input className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Minimum 8 characters" />
+        </div>
+        <div>
+          <label className="label">Confirm new password</label>
+          <input className="input" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+          {mismatch ? <div className="hint" style={{ color: 'var(--danger)' }}>Passwords do not match.</div> : null}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function AppShell() {
   const { me, theme, toggleTheme, logout, switchTenant } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
@@ -336,6 +394,7 @@ export function AppShell() {
   const [userMenu, setUserMenu] = useState(false);
   const [tenantMenu, setTenantMenu] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -358,10 +417,20 @@ export function AppShell() {
 
   useEffect(() => { setNotifOpen(false); setUserMenu(false); setTenantMenu(false); }, [location.pathname]);
 
+  const hasEntitlement = (moduleKey?: string) => {
+    if (!moduleKey) return true;
+    if (me?.tenant?.mode === 'internal') return true;
+    if (!me?.entitlements?.length) return true;
+    return me.entitlements.includes(moduleKey);
+  };
+
   const groups = NAV.map((g) => ({
     ...g,
     items: g.items.filter(
-      (i) => canWith(me?.permissions ?? [], i.permission) && (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin)),
+      (i) =>
+        canWith(me?.permissions ?? [], i.permission) &&
+        hasEntitlement(i.module) &&
+        (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin)),
     ),
   })).filter((g) => g.items.length);
 
@@ -551,6 +620,12 @@ export function AppShell() {
                       </div>
                       <button
                         className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
+                        onClick={() => { setUserMenu(false); setPasswordOpen(true); }}
+                      >
+                        <KeyRound size={14} /> Change password
+                      </button>
+                      <button
+                        className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
                         style={{ color: 'var(--danger)' }}
                         onClick={logout}
                       >
@@ -573,6 +648,25 @@ export function AppShell() {
 
         <main className="page">
           <ApiBanner compact />
+          {me?.tenant?.mode === 'saas' && me?.tenant?.status === 'trial' ? (
+            <div
+              className="card mb-4 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap"
+              style={{ background: 'var(--brand-soft)', borderColor: 'color-mix(in srgb, var(--brand) 30%, var(--line))' }}
+            >
+              <div className="text-[12.5px]">
+                <span className="font-semibold" style={{ color: 'var(--brand)' }}>
+                  {me.subscription?.plan ? `${me.subscription.plan.toUpperCase()} TRIAL` : 'FREE TRIAL'}
+                </span>
+                {' · '}
+                {me.tenant.trial_ends_on
+                  ? `Trial active until ${new Date(me.tenant.trial_ends_on).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+                  : '14-day SaaS trial active'}
+              </div>
+              <button className="btn btn-primary btn-sm" onClick={() => navigate('/admin/settings')}>
+                Manage plan
+              </button>
+            </div>
+          ) : null}
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
           </ErrorBoundary>
@@ -581,6 +675,7 @@ export function AppShell() {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
+      <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }

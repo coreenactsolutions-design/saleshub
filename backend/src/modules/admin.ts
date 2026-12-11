@@ -4,6 +4,7 @@ import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core
 import { one, query, withTransaction } from '../db';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
+import { getPlanSpec, SAAS_PLANS } from '../core/plans';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -57,6 +58,13 @@ router.post(
         [req.ctx.tenantId, user.rows[0].id],
       );
       if (existing.rows[0]) throw conflict('This person is already a member of the workspace');
+      const sub = await client.query<{ seats: number; seats_used: number }>(
+        'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+        [req.ctx.tenantId],
+      );
+      if (sub.rows[0] && sub.rows[0].seats_used >= sub.rows[0].seats) {
+        throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${sub.rows[0].seats}). Upgrade your plan or remove inactive members.`);
+      }
       const membership = await client.query(
         `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
          VALUES ($1,$2,$3,$4,'active') RETURNING *`,
@@ -187,7 +195,9 @@ router.get(
       `SELECT t.*, s.plan AS subscription_plan, s.modules, s.seats, s.seats_used, s.mrr, s.renews_on,
               (SELECT COUNT(*)::int FROM tenant_users tu WHERE tu.tenant_id = t.id) AS user_count,
               (SELECT COUNT(*)::int FROM accounts a WHERE a.tenant_id = t.id) AS account_count,
-              (SELECT COALESCE(SUM(i.total),0)::float FROM invoices i WHERE i.tenant_id = t.id AND i.status <> 'draft') AS billed
+              (SELECT COALESCE(SUM(i.total),0)::float FROM invoices i WHERE i.tenant_id = t.id AND i.status <> 'draft') AS billed,
+              (SELECT u.email FROM tenant_users tu JOIN users u ON u.id = tu.user_id JOIN roles r ON r.id = tu.role_id
+                WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin') ORDER BY tu.created_at LIMIT 1) AS admin_email
          FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id
         ORDER BY t.mode DESC, t.name`,
     );
@@ -200,8 +210,13 @@ router.post(
   requirePermission('tenants:write'),
   asyncHandler(async (req, res) => {
     if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
-    const { name, code, legalName, mode, plan, gstin, stateCode, adminEmail, modules } = req.body ?? {};
+    const { name, code, legalName, mode, plan, gstin, stateCode, adminEmail, adminPassword, modules } = req.body ?? {};
     if (!name || !code) throw badRequest('Tenant name and code are required');
+    const trimmedPassword = adminPassword !== undefined ? String(adminPassword).trim() : '';
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      throw badRequest('Admin password must be at least 6 characters');
+    }
+    const chosenPassword = trimmedPassword || 'Welcome@123';
     const created = await withTransaction(async (client) => {
       const tenant = await client.query(
         `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status)
@@ -222,18 +237,20 @@ router.post(
          VALUES ($1,$2,$3,$4,0,'active', CURRENT_DATE + INTERVAL '1 year')`,
         [tenantId, plan ?? 'growth', modules ?? MODULE_ENTITLEMENTS, 10],
       );
+      let createdNewUser = false;
       if (adminEmail) {
         const adminRole = await client.query(
           `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin'`, [tenantId],
         );
         let user = await client.query('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]);
         if (!user.rows[0]) {
-          const hash = await bcrypt.hash('Welcome@123', 10);
+          const hash = await bcrypt.hash(chosenPassword, 10);
           user = await client.query(
             `INSERT INTO users (email, full_name, password_hash, avatar_initials)
              VALUES (lower($1), $2, $3, $4) RETURNING id`,
             [adminEmail, adminEmail.split('@')[0], hash, adminEmail.slice(0, 2).toUpperCase()],
           );
+          createdNewUser = true;
         }
         await client.query(
           `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
@@ -248,7 +265,11 @@ router.post(
           summary: `Provisioned tenant ${name}` },
         client,
       );
-      return tenant.rows[0];
+      return {
+        ...tenant.rows[0],
+        admin_email: adminEmail ? String(adminEmail).toLowerCase() : null,
+        initial_password: createdNewUser ? chosenPassword : null,
+      };
     });
     res.status(201).json({ data: created });
   }),
@@ -281,7 +302,65 @@ router.get(
   asyncHandler(async (req, res) => {
     const tenant = await one('SELECT * FROM tenants WHERE id = $1', [req.ctx.tenantId]);
     const subscription = await one('SELECT * FROM subscriptions WHERE tenant_id = $1', [req.ctx.tenantId]);
-    res.json({ data: { tenant, subscription, entitlements: MODULE_ENTITLEMENTS } });
+    res.json({ data: { tenant, subscription, entitlements: MODULE_ENTITLEMENTS, plans: SAAS_PLANS } });
+  }),
+);
+
+router.get(
+  '/plans',
+  asyncHandler(async (_req, res) => {
+    res.json({ data: SAAS_PLANS });
+  }),
+);
+
+router.post(
+  '/subscription',
+  requirePermission('tenants:write'),
+  asyncHandler(async (req, res) => {
+    const { plan, seats } = req.body ?? {};
+    const planSpec = getPlanSpec(typeof plan === 'string' ? plan : undefined);
+    const updated = await withTransaction(async (client) => {
+      const subRes = await client.query<{ seats: number; seats_used: number }>(
+        'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+        [req.ctx.tenantId],
+      );
+      const current = subRes.rows[0];
+      const nextSeats = seats !== undefined ? Math.max(planSpec.seats, Number(seats)) : planSpec.seats;
+      if (current && nextSeats < current.seats_used) {
+        throw conflict(`Cannot reduce seats below active members (${current.seats_used}). Remove members first.`);
+      }
+      await client.query(
+        `UPDATE tenants SET plan = $2, status = 'active', updated_at = now() WHERE id = $1`,
+        [req.ctx.tenantId, planSpec.code],
+      );
+      const nextSub = await client.query(
+        `UPDATE subscriptions
+            SET plan = $2,
+                modules = $3,
+                seats = $4,
+                mrr = $5,
+                status = 'active',
+                renews_on = COALESCE(renews_on, CURRENT_DATE + INTERVAL '1 year')
+          WHERE tenant_id = $1
+          RETURNING *`,
+        [req.ctx.tenantId, planSpec.code, planSpec.modules, nextSeats, planSpec.mrr],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'subscriptions',
+          entityId: req.ctx.tenantId,
+          action: 'upgrade',
+          summary: `Updated plan to ${planSpec.name} (${nextSeats} seats)`,
+          changes: { plan: planSpec.code, seats: nextSeats, mrr: planSpec.mrr },
+        },
+        client,
+      );
+      return nextSub.rows[0];
+    });
+    res.json({ data: updated });
   }),
 );
 

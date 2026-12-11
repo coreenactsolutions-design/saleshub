@@ -10,6 +10,7 @@ import ImpactPage from '@/pages/marketing/ImpactPage';
 import DemoPage from '@/pages/marketing/DemoPage';
 import Login from '@/pages/auth/Login';
 import Register from '@/pages/auth/Register';
+import Signup from '@/pages/auth/Signup';
 import Dashboard from '@/pages/workspace/Dashboard';
 import Activities from '@/pages/workspace/Activities';
 
@@ -86,6 +87,7 @@ export default function App() {
       <Route path="/explore/impact" element={<ImpactPage />} />
       <Route path="/explore/demo" element={<DemoPage />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
       <Route path="/register" element={<Register />} />
       <Route
         element={

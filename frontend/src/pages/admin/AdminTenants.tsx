@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2 } from 'lucide-react';
+import { Building2, Eye, EyeOff } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
@@ -11,13 +11,24 @@ export default function AdminTenants() {
   const { push } = useToast();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', gstin: '', stateCode: '29' });
+  const [showPass, setShowPass] = useState(false);
+  const [form, setForm] = useState({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
 
   const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[] }>('/admin/tenants') });
 
   const create = useMutation({
-    mutationFn: () => api('/admin/tenants', { method: 'POST', body: form }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-tenants'] }); setOpen(false); push('Tenant provisioned with roles and subscription'); },
+    mutationFn: () => api<{ data: any }>('/admin/tenants', { method: 'POST', body: form }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['admin-tenants'] });
+      setOpen(false);
+      const d = res?.data;
+      if (d?.admin_email && d?.initial_password) {
+        push(`Tenant provisioned! Login: ${d.admin_email} / ${d.initial_password}`);
+      } else {
+        push('Tenant provisioned with roles and subscription');
+      }
+      setForm({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -71,7 +82,9 @@ export default function AdminTenants() {
                       </span>
                       <div>
                         <div className="cell-strong">{t.name}</div>
-                        <div className="cell-sub mono">{t.code} · {t.gstin ?? 'no GSTIN'}</div>
+                        <div className="cell-sub mono">
+                          {t.code} · {t.gstin ?? 'no GSTIN'}{t.admin_email ? ` · ${t.admin_email}` : ''}
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -144,6 +157,27 @@ export default function AdminTenants() {
           <div className="col-span-2">
             <label className="label">Workspace admin email</label>
             <input className="input" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="owner@company.in" />
+          </div>
+          <div className="col-span-2">
+            <label className="label">Workspace admin password (optional)</label>
+            <div className="relative">
+              <input
+                className="input pr-9"
+                type={showPass ? 'text' : 'password'}
+                value={form.adminPassword}
+                onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
+                placeholder="Defaults to Welcome@123 (min 6 chars)"
+                minLength={6}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-sm absolute right-1 top-1/2 -translate-y-1/2"
+                onClick={() => setShowPass((s) => !s)}
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+              >
+                {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
             <div className="hint">Creates the workspace, all default roles, a subscription and the first admin membership.</div>
           </div>
         </div>

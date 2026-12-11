@@ -193,10 +193,15 @@ export default function Login() {
             Demo accounts share the password <span className="mono">Flo360@123</span>.
           </p>
           <div className="mt-3 pt-3 text-[12.5px] flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
-            <span className="muted">Need your own demo access?</span>
-            <Link to="/register" className="font-semibold hover:underline" style={{ color: 'var(--accent-sky-strong)' }}>
-              Register for approval →
-            </Link>
+            <span className="muted">New to Flo360?</span>
+            <div className="flex items-center gap-3">
+              <Link to="/signup" className="font-semibold hover:underline" style={{ color: 'var(--brand)' }}>
+                Start free trial →
+              </Link>
+              <Link to="/register" className="text-[12px] muted hover:underline">
+                Demo approval
+              </Link>
+            </div>
           </div>
         </div>
       </div>

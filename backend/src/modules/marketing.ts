@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { asyncHandler, notFound } from '../core/http';
 import { one, query } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('marketing'));
 
 router.use(
   '/campaigns',

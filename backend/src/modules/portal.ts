@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler, badRequest, notFound } from '../core/http';
 import { one, query } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { nextCode } from '../core/numbering';
 import { recordAudit } from '../core/audit';
 
@@ -12,6 +12,7 @@ import { recordAudit } from '../core/audit';
  */
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('portal'));
 
 router.get(
   '/accounts',

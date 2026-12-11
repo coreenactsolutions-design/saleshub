@@ -4,7 +4,8 @@ import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, signToken } from '../middleware/auth';
 import { config } from '../config';
-import { MODULES } from '../core/permissions';
+import { DEFAULT_ROLES, MODULES } from '../core/permissions';
+import { getPlanSpec } from '../core/plans';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -73,6 +74,132 @@ router.post(
         user: { id: user.id, name: user.full_name, email },
         tenant: chosen,
         tenants,
+      },
+    });
+  }),
+);
+
+router.post(
+  '/signup',
+  asyncHandler(async (req, res) => {
+    const { workspaceName, fullName, email, password, plan, gstin, stateCode } = req.body ?? {};
+    const cleanWorkspace = String(workspaceName ?? '').trim();
+    const cleanName = String(fullName ?? '').trim();
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    const cleanPass = String(password ?? '');
+
+    if (!cleanWorkspace) throw badRequest('Workspace / company name is required');
+    if (!cleanName) throw badRequest('Full name is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw badRequest('Please enter a valid work email address');
+    }
+    if (cleanPass.length < 8) {
+      throw badRequest('Password must be at least 8 characters');
+    }
+
+    const existingUser = await one<{ id: string }>(
+      'SELECT id FROM users WHERE lower(email) = lower($1)',
+      [cleanEmail],
+    );
+    if (existingUser) {
+      throw conflict('An account with this work email already exists. Please sign in.');
+    }
+
+    const planSpec = getPlanSpec(typeof plan === 'string' ? plan : 'growth');
+    const baseCode = cleanWorkspace.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'WS';
+    const tenantCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
+    const initials = cleanWorkspace.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase() || 'WS';
+    const hash = await bcrypt.hash(cleanPass, 10);
+
+    const created = await withTransaction(async (client) => {
+      const tenantRes = await client.query<{
+        id: string; code: string; name: string; mode: string; plan: string;
+        logo_initials: string | null; brand_color: string | null;
+      }>(
+        `INSERT INTO tenants (code, name, legal_name, mode, status, plan, gstin, state_code, logo_initials, trial_ends_on)
+         VALUES ($1,$2,$3,'saas','trial',$4,$5,$6,$7, CURRENT_DATE + INTERVAL '14 days')
+         RETURNING id, code, name, mode, plan, logo_initials, brand_color`,
+        [
+          tenantCode,
+          cleanWorkspace,
+          cleanWorkspace,
+          planSpec.code,
+          gstin ? String(gstin).trim().toUpperCase() : null,
+          stateCode ? String(stateCode).trim() : '29',
+          initials,
+        ],
+      );
+      const tenant = tenantRes.rows[0];
+
+      for (const role of DEFAULT_ROLES) {
+        await client.query(
+          `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
+           VALUES ($1,$2,$3,$4,$5,true)`,
+          [tenant.id, role.code, role.name, role.description, role.permissions],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, renews_on)
+         VALUES ($1,$2,$3,$4,1,'trialing',$5, CURRENT_DATE + INTERVAL '14 days')`,
+        [tenant.id, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr],
+      );
+
+      const userInitials = cleanName.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase() || 'AD';
+      const userRes = await client.query<{ id: string; full_name: string; email: string }>(
+        `INSERT INTO users (email, full_name, password_hash, avatar_initials, last_login_at)
+         VALUES ($1,$2,$3,$4,now()) RETURNING id, full_name, email`,
+        [cleanEmail, cleanName, hash, userInitials],
+      );
+      const user = userRes.rows[0];
+
+      const adminRole = await client.query<{ id: string; name: string; code: string }>(
+        `SELECT id, name, code FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
+        [tenant.id],
+      );
+      await client.query(
+        `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
+         VALUES ($1,$2,$3,'Workspace Owner','active')`,
+        [tenant.id, user.id, adminRole.rows[0].id],
+      );
+
+      await client.query(
+        `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
+         VALUES ($1,$2,$3,$4,'success','/admin/settings')`,
+        [
+          tenant.id,
+          user.id,
+          `Welcome to Flo360 (${planSpec.name} trial)`,
+          'Your 14-day free trial is active. Invite your team or customize workspace settings.',
+        ],
+      );
+
+      await recordAudit(
+        {
+          tenantId: tenant.id,
+          userId: user.id,
+          userName: user.full_name,
+          entity: 'tenants',
+          entityId: tenant.id,
+          action: 'signup',
+          summary: `Self-serve SaaS workspace ${cleanWorkspace} created on ${planSpec.name} trial`,
+        },
+        client,
+      );
+
+      return {
+        user: { id: user.id, name: user.full_name, email: user.email },
+        tenant: { ...tenant, role_name: adminRole.rows[0].name, role_code: adminRole.rows[0].code },
+      };
+    });
+
+    const token = signToken({ sub: created.user.id, tenantId: created.tenant.id });
+    res.status(201).json({
+      data: {
+        token,
+        user: created.user,
+        tenant: created.tenant,
+        tenants: [created.tenant],
       },
     });
   }),
@@ -206,7 +333,7 @@ router.get(
     const ctx = req.ctx;
     const tenant = await one(
       `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, city, state,
-              logo_initials, brand_color, settings, status, currency
+              logo_initials, brand_color, settings, status, currency, trial_ends_on
          FROM tenants WHERE id = $1`,
       [ctx.tenantId],
     );

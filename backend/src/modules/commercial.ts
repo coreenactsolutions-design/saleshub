@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
 import { computeTotals, isInterstate, GST_STATES } from '../core/gst';
 import { nextCode } from '../core/numbering';
@@ -9,6 +9,7 @@ import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('commercial'));
 
 /* ------------------------------ PRODUCTS ----------------------------- */
 router.use(
@@ -74,6 +75,40 @@ router.post(
       [req.ctx.tenantId, req.params.id, productId, price, discountPct ?? 0],
     );
     res.status(201).json({ data: row });
+  }),
+);
+
+router.patch(
+  '/price-lists/:id/items/:itemId',
+  requirePermission('products:write'),
+  asyncHandler(async (req, res) => {
+    const { price, discountPct } = req.body ?? {};
+    if (price === undefined && discountPct === undefined) {
+      throw badRequest('price or discountPct is required');
+    }
+    const row = await one(
+      `UPDATE price_list_items
+          SET price = COALESCE($4, price),
+              discount_pct = COALESCE($5, discount_pct)
+        WHERE tenant_id = $1 AND price_list_id = $2 AND id = $3
+        RETURNING *`,
+      [req.ctx.tenantId, req.params.id, req.params.itemId, price ?? null, discountPct ?? null],
+    );
+    if (!row) throw notFound();
+    res.json({ data: row });
+  }),
+);
+
+router.delete(
+  '/price-lists/:id/items/:itemId',
+  requirePermission('products:delete'),
+  asyncHandler(async (req, res) => {
+    const deleted = await query(
+      'DELETE FROM price_list_items WHERE tenant_id = $1 AND price_list_id = $2 AND id = $3 RETURNING id',
+      [req.ctx.tenantId, req.params.id, req.params.itemId],
+    );
+    if (!deleted.length) throw notFound();
+    res.status(204).send();
   }),
 );
 

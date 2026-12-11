@@ -16,13 +16,23 @@ export interface TenantSummary {
 
 export interface Me {
   user: SessionUser;
-  tenant: TenantSummary & { gstin?: string; state_code?: string; city?: string; state?: string };
-  subscription?: { plan: string; modules: string[]; seats: number; seats_used: number; renews_on?: string; mrr?: string } | null;
+  tenant: TenantSummary & { gstin?: string; state_code?: string; city?: string; state?: string; status?: string; trial_ends_on?: string };
+  subscription?: { plan: string; modules: string[]; seats: number; seats_used: number; status?: string; renews_on?: string; mrr?: string } | null;
   permissions: string[];
   entitlements: string[];
   unread_notifications: number;
   pending_registrations?: number;
   tenants: TenantSummary[];
+}
+
+export interface SignupInput {
+  workspaceName: string;
+  fullName: string;
+  email: string;
+  password: string;
+  plan?: 'starter' | 'growth' | 'enterprise';
+  gstin?: string;
+  stateCode?: string;
 }
 
 interface AuthState {
@@ -31,6 +41,7 @@ interface AuthState {
   theme: 'light' | 'dark';
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
+  signup: (input: SignupInput) => Promise<void>;
   demoLogin: (email: string) => Promise<void>;
   logout: () => void;
   switchTenant: (tenantId: string) => Promise<void>;
@@ -86,6 +97,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  const signup = useCallback(async (input: SignupInput) => {
+    const res = await api<{ data: { token: string } }>('/auth/signup', {
+      method: 'POST',
+      body: input,
+    });
+    tokenStore.set(res.data.token);
+    setLoading(true);
+    await refresh();
+  }, [refresh]);
+
   const demoLogin = useCallback(async (email: string) => {
     const res = await api<{ data: { token: string } }>('/auth/demo-login', {
       method: 'POST',
@@ -127,13 +148,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       theme,
       can: (permission: string) => canWith(me?.permissions ?? [], permission),
       login,
+      signup,
       demoLogin,
       logout,
       switchTenant,
       refresh,
       toggleTheme,
     }),
-    [me, loading, theme, login, demoLogin, logout, switchTenant, refresh, toggleTheme],
+    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, refresh, toggleTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

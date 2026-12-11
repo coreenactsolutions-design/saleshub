@@ -34,6 +34,16 @@ export default function AdminUsers() {
     onError: (e: any) => push(e.message, 'error'),
   });
 
+  const remove = useMutation({
+    mutationFn: (userId: string) => api(`/admin/users/${userId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+      push('Member removed from workspace');
+    },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
   if (users.isLoading) return <Spinner />;
   const rows = users.data?.data ?? [];
 
@@ -88,13 +98,27 @@ export default function AdminUsers() {
                   <td className="muted">{u.last_login_at ? fmtDateTime(u.last_login_at) : 'Never'}</td>
                   <td className="num">
                     {can('users:write') && u.id !== me?.user?.id ? (
-                      <button
-                        className="btn btn-sm"
-                        style={{ color: u.status === 'active' ? 'var(--danger)' : 'var(--success)' }}
-                        onClick={() => update.mutate({ userId: u.id, patch: { status: u.status === 'active' ? 'disabled' : 'active' } })}
-                      >
-                        {u.status === 'active' ? 'Disable' : 'Enable'}
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          className="btn btn-sm"
+                          style={{ color: u.status === 'active' ? 'var(--danger)' : 'var(--success)' }}
+                          onClick={() => update.mutate({ userId: u.id, patch: { status: u.status === 'active' ? 'disabled' : 'active' } })}
+                        >
+                          {u.status === 'active' ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          style={{ color: 'var(--danger)' }}
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Remove ${u.full_name} from this workspace?`)) {
+                              remove.mutate(u.id);
+                            }
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
                     ) : null}
                   </td>
                 </tr>

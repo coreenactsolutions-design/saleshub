@@ -124,3 +124,14 @@ export function requireAnyPermission(...permissions: string[]) {
     next();
   };
 }
+
+export function requireModule(moduleKey: string) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.ctx) return next(unauthorized());
+    if (req.ctx.tenantMode === 'internal') return next();
+    if (req.ctx.entitlements.length > 0 && !req.ctx.entitlements.includes(moduleKey)) {
+      return next(forbidden(`Your current plan does not include the "${moduleKey}" module.`));
+    }
+    next();
+  };
+}

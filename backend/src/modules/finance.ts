@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { asyncHandler, badRequest, conflict, notFound, paginate } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requirePermission } from '../middleware/auth';
+import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { computeTotals, isInterstate } from '../core/gst';
 import { nextCode } from '../core/numbering';
 import { recordAudit, notify } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('finance'));
 
 async function recalcInvoice(tenantId: string, invoiceId: string, client: any) {
   const items = await client.query(
