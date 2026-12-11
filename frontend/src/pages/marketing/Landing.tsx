@@ -215,6 +215,101 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* 5 Signature flo AI Capabilities */}
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
+        <div className="flex items-end justify-between gap-4 flex-wrap mb-6">
+          <div className="max-w-[680px]">
+            <div className="text-[12.5px] font-semibold muted mb-2">Meet flo · Embedded AI Intelligence Layer</div>
+            <h2
+              className="text-[28px] sm:text-[34px] font-bold tracking-tight leading-tight"
+              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
+            >
+              AI that does not just report what happened — it helps your team act, with human approval.
+            </h2>
+          </div>
+          <Link to={me ? '/flo' : '/register'} className="btn btn-primary btn-sm whitespace-nowrap shrink-0">
+            {me ? 'Launch flo Command Centre' : 'Request flo AI Sandbox'} <ArrowRight size={13} />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
+          <div className="card card-pad md:col-span-3 flex flex-col justify-between">
+            <div>
+              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>01. flo360 Intelligence</div>
+              <h3 className="text-[19px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
+                Role-aware Customer 360 &amp; Conversational Q&amp;A
+              </h3>
+              <p className="text-[13.5px] muted mt-2 leading-relaxed">
+                Ask flo plain-language questions across sales, GST billing, projects, and support. Every answer is scoped strictly to the user’s tenant and permissions with live record citations.
+              </p>
+            </div>
+            <div className="text-[12px] muted mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+              Ask flo · Customer 360 briefs · Company knowledge grounding
+            </div>
+          </div>
+
+          <div className="card card-pad md:col-span-3 flex flex-col justify-between">
+            <div>
+              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>02. flo360 Predict</div>
+              <h3 className="text-[19px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
+                Lead Scoring, Quarterly Forecasts &amp; Risk Radar
+              </h3>
+              <p className="text-[13.5px] muted mt-2 leading-relaxed">
+                Score leads by conversion probability, flag stalled opportunities, project quarterly revenue vs target, and catch overdue collections, UAT delays, and renewal churn early.
+              </p>
+            </div>
+            <div className="text-[12px] muted mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+              Conversion scoring · Weighted forecast · Ageing &amp; churn alerts
+            </div>
+          </div>
+
+          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
+            <div>
+              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>03. flo360 Agents</div>
+              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
+                8 Controlled Business Agents
+              </h3>
+              <p className="text-[13px] muted mt-2 leading-relaxed">
+                Lead, Sales, Marketing, Support, Project, Finance, Renewal, and Management agents propose real CRM actions inside an approval queue.
+              </p>
+            </div>
+            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+              Human-in-the-loop approval · Full audit log
+            </div>
+          </div>
+
+          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
+            <div>
+              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>04. flo360 Copilot</div>
+              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
+                Contextual Module Drafting
+              </h3>
+              <p className="text-[13px] muted mt-2 leading-relaxed">
+                Open flo on any lead, deal, customer, ticket, project, or invoice to draft emails, WhatsApp follow-ups, status reports, and payment reminders.
+              </p>
+            </div>
+            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+              Email &amp; WhatsApp ready · Zero copy-paste hunting
+            </div>
+          </div>
+
+          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
+            <div>
+              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>05. flo360 Automation</div>
+              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
+                Permission-Safe Execution
+              </h3>
+              <p className="text-[13px] muted mt-2 leading-relaxed">
+                Assign leads, schedule follow-ups, escalate repeat support tickets, and stage draft campaigns — never deleting records autonomously.
+              </p>
+            </div>
+            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+              Strict tenant isolation · Role-checked mutations
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Interactive 4-Act Kinetic Commercial Flow */}
       <section id="capabilities" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="flex items-end justify-between gap-4 flex-wrap mb-7">

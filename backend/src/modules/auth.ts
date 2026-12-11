@@ -369,6 +369,10 @@ router.get(
     const pendingReg = ctx.isPlatformAdmin
       ? await one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
       : null;
+    const pendingAi = await one<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
+      [ctx.tenantId],
+    );
     res.json({
       data: {
         user: {
@@ -386,6 +390,7 @@ router.get(
         module_catalogue: MODULES,
         unread_notifications: Number(unread?.count ?? 0),
         pending_registrations: Number(pendingReg?.count ?? 0),
+        pending_ai_actions: Number(pendingAi?.count ?? 0),
         tenants,
       },
     });

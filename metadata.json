@@ -1,5 +1,8 @@
 {
   "name": "Peoplehub",
   "description": "Peoplehub — enterprise CRM, sales automation and commercial operations platform.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -20,4 +20,8 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',
+  ai: {
+    geminiApiKey: process.env.GEMINI_API_KEY ?? '',
+    model: process.env.FLO_AI_MODEL ?? 'gemini-4-hydrogen',
+  },
 };

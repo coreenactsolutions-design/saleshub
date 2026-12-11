@@ -733,3 +733,85 @@ CREATE TABLE IF NOT EXISTS demo_registrations (
   created_at         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_demo_registrations_status ON demo_registrations(status, created_at DESC);
+
+-- ---------------------------------------------------------------------
+-- FLO AI INTELLIGENCE LAYER (tenant-isolated, RBAC-audited)
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ai_conversations (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title       text NOT NULL DEFAULT 'New conversation',
+  module      text NOT NULL DEFAULT 'command_centre',
+  entity_type text,
+  entity_id   uuid,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_conversations_user ON ai_conversations(tenant_id, user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  conversation_id uuid NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+  role            text NOT NULL CHECK (role IN ('user','assistant','system')),
+  content         text NOT NULL,
+  citations       jsonb NOT NULL DEFAULT '[]'::jsonb,
+  suggested_actions jsonb NOT NULL DEFAULT '[]'::jsonb,
+  model           text,
+  tokens_used     int NOT NULL DEFAULT 0,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_messages_conv ON ai_messages(conversation_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS ai_actions (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  agent_key       text NOT NULL CHECK (agent_key IN ('lead','sales','marketing','support','project','finance','renewal','management','copilot')),
+  action_type     text NOT NULL CHECK (action_type IN ('create_task','assign_lead','draft_followup','escalate_ticket','create_campaign_draft','create_renewal_reminder','flag_collection_followup')),
+  title           text NOT NULL,
+  rationale       text NOT NULL,
+  confidence      int NOT NULL DEFAULT 80 CHECK (confidence BETWEEN 0 AND 100),
+  source_ref      text,
+  entity_type     text,
+  entity_id       uuid,
+  payload         jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','executed','rejected','failed')),
+  proposed_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at     timestamptz,
+  execution_result jsonb,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_actions_tenant_status ON ai_actions(tenant_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id         uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id           uuid REFERENCES users(id) ON DELETE SET NULL,
+  feature           text NOT NULL,
+  agent_key         text,
+  model             text NOT NULL,
+  prompt_tokens     int NOT NULL DEFAULT 0,
+  completion_tokens int NOT NULL DEFAULT 0,
+  total_tokens      int NOT NULL DEFAULT 0,
+  estimated_cost_inr numeric(12,4) NOT NULL DEFAULT 0,
+  latency_ms        int NOT NULL DEFAULT 0,
+  status            text NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','error','quota_blocked')),
+  error_message     text,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_tenant_date ON ai_usage_logs(tenant_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_knowledge_docs (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  title       text NOT NULL,
+  category    text NOT NULL DEFAULT 'product' CHECK (category IN ('product','pricing','support','policy','playbook')),
+  content     text NOT NULL,
+  created_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_knowledge_tenant ON ai_knowledge_docs(tenant_id, category, updated_at DESC);
+

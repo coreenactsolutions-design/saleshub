@@ -176,3 +176,21 @@ Quotation line shape:
 | GET/PATCH | `/admin/settings` | legal identity, GSTIN, branding |
 | GET | `/admin/audit` | last 200 entries, filter by entity or text |
 | GET | `/health` | liveness + database check |
+
+## flo AI Intelligence Layer
+
+All endpoints require authentication, strict tenant scoping, and `ai:*` permissions.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/ai/command-centre` | role-aware KPIs, deterministic predictive scoring, live recommendations, agent catalog & quota |
+| POST | `/ai/ask` | `{ message, conversationId?, module?, entityId? }` — Ask flo Q&A grounded in authorized live CRM data |
+| GET | `/ai/conversations`, `/ai/conversations/:id` | user's saved Ask flo sessions and messages |
+| POST | `/ai/copilot` | `{ module, task, entityId?, instructions? }` — contextual drafting, summaries, triage & status reports |
+| POST | `/ai/agents/:agentKey/run` | run one of 8 agents (`lead`, `sales`, `marketing`, `support`, `project`, `finance`, `renewal`, `management`) |
+| GET | `/ai/actions` | list AI-proposed CRM actions (`?status=pending\|executed\|rejected`) |
+| POST | `/ai/actions/:id/approve` | requires `ai:approve` + target module write permission; executes real CRM mutation and records audit log |
+| POST | `/ai/actions/:id/reject` | requires `ai:approve`; declines pending AI action |
+| GET | `/ai/analytics` | 30-day AI adoption, request/token metering, cost estimate, approval rate & control matrix |
+| GET/POST/DELETE | `/ai/knowledge`, `/ai/knowledge/:id` | tenant-scoped company knowledge base used by flo for support and sales grounding |
+

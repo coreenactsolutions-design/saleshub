@@ -22,7 +22,8 @@ DECLARE
     'sales_orders','contracts','invoices','invoice_items','payments','payment_allocations',
     'projects','project_milestones','project_tasks','tickets','ticket_comments',
     'campaigns','campaign_members','partners','deal_registrations',
-    'workflows','approvals','documents','portal_users','notifications','sequences'
+    'workflows','approvals','documents','portal_users','notifications','sequences',
+    'ai_conversations','ai_messages','ai_actions','ai_usage_logs','ai_knowledge_docs'
   ];
 BEGIN
   FOREACH t IN ARRAY tables LOOP

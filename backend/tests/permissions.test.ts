@@ -42,4 +42,15 @@ describe('permission engine', () => {
     expect(can(platformAdmin.permissions, 'tenants:delete')).toBe(true);
     expect(can(salesDirector.permissions, 'tenants:delete')).toBe(false);
   });
+
+  it('scopes flo AI approvals to managers and administrators', () => {
+    const salesRep = DEFAULT_ROLES.find((r) => r.code === 'sales_rep')!;
+    const salesManager = DEFAULT_ROLES.find((r) => r.code === 'sales_manager')!;
+    const finance = DEFAULT_ROLES.find((r) => r.code === 'finance_manager')!;
+    expect(ALL_PERMISSIONS).toContain('ai:approve');
+    expect(can(salesRep.permissions, 'ai:use')).toBe(true);
+    expect(can(salesRep.permissions, 'ai:approve')).toBe(false);
+    expect(can(salesManager.permissions, 'ai:approve')).toBe(true);
+    expect(can(finance.permissions, 'ai:approve')).toBe(true);
+  });
 });

@@ -30,6 +30,7 @@ export const MODULES = [
   { key: 'tenants', label: 'Tenants', actions: ['read', 'write', 'delete'] },
   { key: 'audit', label: 'Audit Log', actions: ['read'] },
   { key: 'portal', label: 'Customer Portal', actions: ['read', 'write'] },
+  { key: 'ai', label: 'flo AI Intelligence', actions: ['read', 'use', 'approve', 'admin'] },
 ];
 
 export const ALL_PERMISSIONS: string[] = MODULES.flatMap((m) =>
@@ -54,46 +55,48 @@ const salesRep = [
   'opportunities:*', 'activities:*', 'products:read', 'quotations:read',
   'quotations:write', 'orders:read', 'invoices:read', 'projects:read',
   'tickets:read', 'tickets:write', 'campaigns:read', 'reports:read', 'portal:read',
+  'ai:read', 'ai:use',
 ];
 
 const salesManager = [
   ...salesRep, 'quotations:approve', 'orders:write', 'reports:export', 'approvals:*',
-  'partners:read', 'contracts:read',
+  'partners:read', 'contracts:read', 'ai:approve',
 ];
 
 const finance = [
   'dashboard:read', 'accounts:read', 'accounts:write', 'contacts:read',
   'opportunities:read', 'products:*', 'quotations:read', 'quotations:approve',
   'orders:*', 'invoices:*', 'payments:*', 'contracts:*', 'reports:*',
-  'approvals:*', 'projects:read', 'audit:read',
+  'approvals:*', 'projects:read', 'audit:read', 'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const projectManager = [
   'dashboard:read', 'accounts:read', 'contacts:read', 'opportunities:read',
   'products:read', 'orders:read', 'invoices:read', 'projects:*', 'tickets:*',
-  'contracts:read', 'activities:*', 'reports:read',
+  'contracts:read', 'activities:*', 'reports:read', 'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const supportAgent = [
   'dashboard:read', 'accounts:read', 'contacts:read', 'tickets:*', 'contracts:read',
-  'projects:read', 'activities:*', 'reports:read', 'portal:read',
+  'projects:read', 'activities:*', 'reports:read', 'portal:read', 'ai:read', 'ai:use',
 ];
 
 const marketing = [
   'dashboard:read', 'leads:*', 'contacts:read', 'accounts:read', 'campaigns:*',
   'products:read', 'reports:read', 'reports:export', 'opportunities:read',
+  'ai:read', 'ai:use', 'ai:approve',
 ];
 
 const partnerManager = [
   'dashboard:read', 'partners:*', 'leads:read', 'leads:assign', 'opportunities:read',
-  'accounts:read', 'reports:read', 'approvals:read',
+  'accounts:read', 'reports:read', 'approvals:read', 'ai:read', 'ai:use',
 ];
 
 const analyst = [
   'dashboard:read', 'leads:read', 'accounts:read', 'contacts:read', 'opportunities:read',
   'quotations:read', 'orders:read', 'invoices:read', 'payments:read', 'projects:read',
   'tickets:read', 'contracts:read', 'campaigns:read', 'partners:read', 'reports:read',
-  'reports:export',
+  'reports:export', 'ai:read', 'ai:use',
 ];
 
 export interface RoleSeed {

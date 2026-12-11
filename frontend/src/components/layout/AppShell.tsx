@@ -5,13 +5,14 @@ import {
   Activity, BadgeIndianRupee, BarChart3, Bell, Building2, CalendarCheck, CheckSquare,
   ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Globe, Handshake,
   Headphones, KeyRound, Layers, LayoutGrid, LogOut, Megaphone, Menu, Moon, Package,
-  Plus, Search, Settings, ShieldCheck, Sun, Target, Users, Workflow, X,
+  Plus, Search, Settings, ShieldCheck, Sparkles, Sun, Target, Users, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { FloCopilotDrawer } from '@/components/ai/FloCopilotDrawer';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -23,6 +24,7 @@ const NAV: NavGroup[] = [
     label: 'Workspace',
     items: [
       { to: '/', label: 'Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
+      { to: '/flo', label: 'flo AI', icon: <Sparkles size={16} />, permission: 'ai:read' },
       { to: '/activities', label: 'Tasks & Activity', icon: <CalendarCheck size={16} />, permission: 'activities:read', module: 'sales' },
     ],
   },
@@ -385,6 +387,7 @@ export function AppShell() {
   const [tenantMenu, setTenantMenu] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -625,8 +628,19 @@ export function AppShell() {
                 ) : null}
               </div>
 
+              {canWith(me?.permissions ?? [], 'ai:use') ? (
+                <button
+                  type="button"
+                  className="btn btn-sm whitespace-nowrap shrink-0 ml-1"
+                  onClick={() => setCopilotOpen(true)}
+                  title="Open contextual flo Copilot for this page"
+                >
+                  <Sparkles size={14} style={{ color: 'var(--accent-sky-strong)' }} /> Ask flo
+                </button>
+              ) : null}
+
               <button
-                className="btn btn-primary btn-sm whitespace-nowrap shrink-0 ml-1"
+                className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
                 onClick={() => navigate('/opportunities')}
               >
                 <Plus size={14} /> Add deal
@@ -665,6 +679,7 @@ export function AppShell() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      <FloCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
     </div>
   );
 }

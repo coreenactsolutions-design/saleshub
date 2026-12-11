@@ -32,6 +32,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       WEB_ORIGIN: http://localhost:8080
       DEMO_MODE: ${DEMO_MODE:-true}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      FLO_AI_MODEL: ${FLO_AI_MODEL:-gemini-4-hydrogen}
     depends_on:
       db:
         condition: service_healthy
