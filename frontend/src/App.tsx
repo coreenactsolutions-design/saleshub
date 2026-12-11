@@ -72,9 +72,20 @@ function Protected({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function Guarded({ permission, children }: { permission: string; children: React.ReactNode }) {
+function Guarded({
+  permission,
+  anyPermissions,
+  children,
+}: {
+  permission: string;
+  anyPermissions?: string[];
+  children: React.ReactNode;
+}) {
   const { can } = useAuth();
-  if (!can(permission)) {
+  const allowed = anyPermissions?.length
+    ? can(permission) && anyPermissions.some((p) => can(p))
+    : can(permission);
+  if (!allowed) {
     return (
       <div className="card empty">
         <div className="serif text-[22px]">You do not have access to this area</div>
@@ -110,20 +121,31 @@ export default function App() {
 
         <Route path="/tasks" element={<Guarded permission="tasks:read"><TasksHub key="tasks-overview" initialMode="overview" /></Guarded>} />
         <Route path="/tasks/my" element={<Guarded permission="tasks:read"><TasksHub key="tasks-my" initialMode="my" /></Guarded>} />
-        <Route path="/tasks/team" element={<Guarded permission="tasks:read"><TasksHub key="tasks-team" initialMode="team" /></Guarded>} />
+        <Route path="/tasks/team" element={<Guarded permission="tasks:read" anyPermissions={['tasks:view_team', 'tasks:view_all']}><TasksHub key="tasks-team" initialMode="team" /></Guarded>} />
+        <Route path="/tasks/assigned-by-me" element={<Guarded permission="tasks:assign"><TasksHub key="tasks-assigned" initialMode="assigned_by_me" /></Guarded>} />
+        <Route path="/tasks/all" element={<Guarded permission="tasks:read"><TasksHub key="tasks-all" initialMode="all" /></Guarded>} />
         <Route path="/tasks/board" element={<Guarded permission="tasks:read"><TasksHub key="tasks-board" initialMode="board" /></Guarded>} />
         <Route path="/tasks/recurring" element={<Guarded permission="tasks:read"><TasksHub key="tasks-recurring" initialMode="recurring" /></Guarded>} />
+        <Route path="/tasks/templates" element={<Guarded permission="tenants:write"><TasksHub key="tasks-templates" initialMode="templates" /></Guarded>} />
         <Route path="/tasks/calendar" element={<Guarded permission="tasks:read"><CalendarScheduling /></Guarded>} />
+        <Route path="/tasks/reminders" element={<Guarded permission="tasks:read" anyPermissions={['workflows:read', 'tasks:view_team', 'tasks:view_all']}><ProductivityReportsAndSettings key="prod-reminders" section="automation" /></Guarded>} />
         <Route path="/tasks/automation" element={<Guarded permission="workflows:read"><ProductivityReportsAndSettings key="prod-auto" section="automation" /></Guarded>} />
         <Route path="/tasks/reports" element={<Guarded permission="reports:read"><ProductivityReportsAndSettings key="prod-reports" section="reports" /></Guarded>} />
-        <Route path="/tasks/settings" element={<Guarded permission="tasks:read"><ProductivityReportsAndSettings key="prod-settings" section="settings" /></Guarded>} />
+        <Route path="/tasks/settings" element={<Guarded permission="tenants:write"><ProductivityReportsAndSettings key="prod-settings" section="settings" /></Guarded>} />
 
         <Route path="/activities" element={<Guarded permission="activities:read"><ActivityHub key="act-all" initialGroup="all" /></Guarded>} />
-        <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls" initialGroup="calls_meetings" /></Guarded>} />
+        <Route path="/activities/calls" element={<Guarded permission="activities:read"><ActivityHub key="act-calls" initialType="call" /></Guarded>} />
+        <Route path="/activities/meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-meetings" initialGroup="meetings" /></Guarded>} />
+        <Route path="/activities/emails" element={<Guarded permission="activities:read"><ActivityHub key="act-emails" initialType="email" /></Guarded>} />
+        <Route path="/activities/whatsapp" element={<Guarded permission="activities:read"><ActivityHub key="act-whatsapp" initialType="whatsapp" /></Guarded>} />
+        <Route path="/activities/notes-documents" element={<Guarded permission="activities:read"><ActivityHub key="act-notes" initialGroup="notes_documents" /></Guarded>} />
+        <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls-meetings" initialGroup="calls_meetings" /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read"><Leads /></Guarded>} />
-        <Route path="/leads/allocation" element={<Guarded permission="leads:read"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
-        <Route path="/leads/transfer" element={<Guarded permission="leads:read"><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
+        <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']}><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
+        <Route path="/leads/transfer" element={<Guarded permission="leads:read" anyPermissions={['leads:transfer', 'leads:bulk_transfer']}><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
+        <Route path="/leads/allocation-rules" element={<Guarded permission="tenants:write"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
+        <Route path="/leads/allocation-history" element={<Guarded permission="leads:read" anyPermissions={['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules']}><LeadAllocationHub key="lead-history" initialTab="batches" /></Guarded>} />
         <Route path="/accounts" element={<Guarded permission="accounts:read"><Accounts /></Guarded>} />
         <Route path="/accounts/:id" element={<Guarded permission="accounts:read"><AccountDetail /></Guarded>} />
         <Route path="/contacts" element={<Guarded permission="contacts:read"><Contacts /></Guarded>} />

@@ -624,13 +624,13 @@ router.get(
     }
 
     // RBAC scope enforcement
-    if (!canSeeAll || view === 'my') {
+    if (view === 'assigned_by_me') {
+      params.push(req.ctx.userId);
+      where.push(`tk.created_by = $${params.length}`);
+    } else if (!canSeeAll || view === 'my') {
       params.push(req.ctx.userId);
       const p = `$${params.length}`;
       where.push(`(tk.owner_id = ${p} OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tk.id AND ta.user_id = ${p}))`);
-    } else if (view === 'assigned_by_me') {
-      params.push(req.ctx.userId);
-      where.push(`tk.created_by = $${params.length}`);
     }
 
     if (view === 'today') {

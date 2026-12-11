@@ -118,6 +118,10 @@ router.get(
 
     if (req.query.group === 'calls_meetings') {
       where.push(`t.type IN ('call','meeting','demo','site_visit')`);
+    } else if (req.query.group === 'meetings') {
+      where.push(`t.type IN ('meeting','demo','site_visit')`);
+    } else if (req.query.group === 'notes_documents') {
+      where.push(`t.type IN ('note','document_shared')`);
     }
 
     const eqFilters: Array<[string, string]> = [

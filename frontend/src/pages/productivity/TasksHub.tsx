@@ -11,7 +11,7 @@ import { Avatar, Badge, EmptyState, KpiCard, Modal, Progress, Spinner, useToast 
 import { ProductivityNav } from '@/components/productivity/ProductivityNav';
 
 interface Props {
-  initialMode?: 'overview' | 'my' | 'team' | 'board' | 'recurring';
+  initialMode?: 'overview' | 'my' | 'team' | 'assigned_by_me' | 'all' | 'board' | 'recurring' | 'templates';
 }
 
 const KANBAN_COLS = [
@@ -36,10 +36,24 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
   const qc = useQueryClient();
 
   const [view, setView] = useState<string>(
-    initialMode === 'my' ? 'my' : initialMode === 'team' ? 'team' : 'all',
+    initialMode === 'my'
+      ? 'my'
+      : initialMode === 'team'
+      ? 'team'
+      : initialMode === 'assigned_by_me'
+      ? 'assigned_by_me'
+      : initialMode === 'templates'
+      ? 'templates'
+      : 'all',
   );
-  const [displayMode, setDisplayMode] = useState<'list' | 'board' | 'timeline' | 'workload' | 'recurring'>(
-    initialMode === 'board' ? 'board' : initialMode === 'recurring' ? 'recurring' : 'list',
+  const [displayMode, setDisplayMode] = useState<'list' | 'board' | 'timeline' | 'workload' | 'recurring' | 'templates'>(
+    initialMode === 'board'
+      ? 'board'
+      : initialMode === 'recurring'
+      ? 'recurring'
+      : initialMode === 'templates'
+      ? 'templates'
+      : 'list',
   );
   const [category, setCategory] = useState('all');
   const [priority, setPriority] = useState('all');
@@ -98,13 +112,15 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
   const { data: leadsRes } = useQuery({ queryKey: ['leads-mini'], enabled: createOpen, queryFn: () => api<{ data: any[] }>('/leads?pageSize=50') });
   const { data: accountsRes } = useQuery({ queryKey: ['accounts-mini'], enabled: createOpen, queryFn: () => api<{ data: any[] }>('/accounts?pageSize=50') });
 
+  const effectiveView = displayMode === 'templates' ? 'templates' : view;
+
   const { data: tasksRes, isLoading } = useQuery({
-    queryKey: ['tasks', view, category, priority, statusFilter, q, displayMode],
+    queryKey: ['tasks', effectiveView, category, priority, statusFilter, q, displayMode],
     enabled: displayMode !== 'workload' && displayMode !== 'recurring',
     queryFn: () =>
       api<{ data: any[]; meta: { total: number; summary: any } }>(
         `/tasks${qs({
-          view,
+          view: effectiveView,
           category,
           priority,
           status: statusFilter,
@@ -153,6 +169,7 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
           reviewer_id: newTask.reviewer_id || null,
           assignee_ids: newTask.assignee_ids,
           estimated_hours: Number(newTask.estimated_hours) || 0,
+          is_template: displayMode === 'templates',
           lead_id: newTask.lead_id || null,
           account_id: newTask.account_id || null,
           opportunity_id: newTask.opportunity_id || null,
@@ -307,14 +324,20 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">
-            {displayMode === 'recurring'
-              ? 'Recurring Tasks & Templates'
+            {displayMode === 'templates'
+              ? 'Task Templates'
+              : displayMode === 'recurring'
+              ? 'Recurring Tasks'
               : displayMode === 'board'
               ? 'Task Board'
               : initialMode === 'my'
               ? 'My Tasks'
               : initialMode === 'team'
               ? 'Team Tasks'
+              : initialMode === 'assigned_by_me'
+              ? 'Assigned by Me'
+              : initialMode === 'all'
+              ? 'All Tasks'
               : 'Tasks & Work Management'}
           </h1>
           <p className="muted text-[13px] mt-0.5">
@@ -334,7 +357,7 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
           )}
           {displayMode !== 'recurring' && can('tasks:write') && (
             <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-              <Plus size={14} /> New Task
+              <Plus size={14} /> {displayMode === 'templates' ? 'New Template' : 'New Task'}
             </button>
           )}
         </div>
@@ -364,10 +387,10 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
             ].map((v) => (
               <button
                 key={v.id}
-                className={`btn btn-sm ${view === v.id && displayMode !== 'workload' && displayMode !== 'recurring' ? 'btn-primary' : 'btn-ghost'}`}
+                className={`btn btn-sm ${view === v.id && displayMode !== 'workload' && displayMode !== 'recurring' && displayMode !== 'templates' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => {
                   setView(v.id);
-                  if (displayMode === 'workload' || displayMode === 'recurring') setDisplayMode('list');
+                  if (displayMode === 'workload' || displayMode === 'recurring' || displayMode === 'templates') setDisplayMode('list');
                 }}
               >
                 {v.label}
@@ -382,6 +405,7 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
               { id: 'timeline', label: 'Timeline' },
               { id: 'workload', label: 'Workload' },
               { id: 'recurring', label: 'Recurring' },
+              { id: 'templates', label: 'Templates' },
             ].map((m) => (
               <button
                 key={m.id}
@@ -868,17 +892,17 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
         </>
       )}
 
-      {/* Create Task Modal */}
+      {/* Create Task / Template Modal */}
       <Modal
         open={createOpen}
-        title="Create Task"
+        title={displayMode === 'templates' ? 'Create Task Template' : 'Create Task'}
         width={640}
         onClose={() => setCreateOpen(false)}
         footer={
           <>
             <button className="btn btn-secondary" onClick={() => setCreateOpen(false)}>Cancel</button>
             <button className="btn btn-primary" disabled={!newTask.title.trim() || createTask.isPending} onClick={() => createTask.mutate()}>
-              {createTask.isPending ? 'Creating…' : 'Create Task'}
+              {createTask.isPending ? 'Saving…' : displayMode === 'templates' ? 'Save Template' : 'Create Task'}
             </button>
           </>
         }

@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, ArrowLeftRight, BadgeIndianRupee, BarChart3, Bell, Building2, Calendar,
-  CheckSquare, ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban,
-  Globe, Handshake, Headphones, Kanban, KeyRound, Layers, LayoutGrid, ListChecks,
-  LogOut, Megaphone, Menu, Moon, Package, Plus, Search, Settings, ShieldCheck,
-  Sparkles, Sun, Target, UserCheck, Users, Workflow, X,
+  Activity, ArrowLeftRight, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
+  Building2, Calendar, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
+  ClipboardList, CreditCard, FileStack, FileText, FolderKanban, Globe, Handshake,
+  Headphones, History, Kanban, KeyRound, Layers, LayoutGrid, LayoutList, ListChecks,
+  LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, PhoneCall, Plus,
+  RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Sparkles, StickyNote,
+  Sun, Target, TrendingUp, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
@@ -27,95 +29,231 @@ interface NavItem {
   superAdminOnly?: boolean;
   badgeKey?: 'pending_registrations';
 }
-interface NavGroup { label: string; items: NavItem[]; }
+
+interface NavSubgroup {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  items: NavItem[];
+}
+
+interface NavGroup {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  items?: NavItem[];
+  subgroups?: NavSubgroup[];
+}
 
 const NAV: NavGroup[] = [
   {
+    key: 'my_workspace',
     label: 'My Workspace',
+    icon: <LayoutGrid size={16} />,
     items: [
-      { to: '/', label: 'My Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
-      { to: '/tasks/my', label: 'My Tasks', icon: <ListChecks size={16} />, permission: 'tasks:read' },
-      { to: '/leads?mine=1', label: 'My Leads', icon: <Target size={16} />, permission: 'leads:read', module: 'sales' },
-      { to: '/opportunities?mine=1', label: 'My Opportunities', icon: <Layers size={16} />, permission: 'opportunities:read', module: 'sales' },
-      { to: '/ai/recommendations', label: 'AI Recommendations', icon: <Sparkles size={16} />, permission: 'ai:read' },
-      { to: '/flo', label: 'AI Command Centre', icon: <Sparkles size={16} />, permission: 'ai:read' },
-      { to: '/tasks/calendar', label: 'My Calendar', icon: <Calendar size={16} />, permission: 'tasks:read' },
+      { to: '/', label: 'My Dashboard', icon: <LayoutGrid size={15} />, permission: 'dashboard:read' },
+      { to: '/leads?mine=1', label: 'My Leads', icon: <Target size={15} />, permission: 'leads:read', module: 'sales' },
+      { to: '/opportunities?mine=1', label: 'My Opportunities', icon: <Layers size={15} />, permission: 'opportunities:read', module: 'sales' },
+      { to: '/ai/recommendations', label: 'AI Recommendations', icon: <Sparkles size={15} />, permission: 'ai:read' },
+      { to: '/flo', label: 'AI Command Centre', icon: <Sparkles size={15} />, permission: 'ai:read' },
       {
         to: '/team-dashboard',
         label: 'Team Dashboard',
-        icon: <Users size={16} />,
+        icon: <Users size={15} />,
         permission: 'dashboard:read',
         anyPermissions: ['tasks:view_team', 'tasks:view_all', 'audit:read'],
       },
     ],
   },
   {
+    key: 'tasks_activities',
     label: 'Tasks & Activities',
-    items: [
-      { to: '/tasks', label: 'All Tasks', icon: <ListChecks size={16} />, permission: 'tasks:read' },
-      { to: '/tasks/board', label: 'Task board', icon: <Kanban size={16} />, permission: 'tasks:read' },
-      { to: '/activities', label: 'Activity timeline', icon: <Activity size={16} />, permission: 'activities:read' },
-      { to: '/leads/allocation', label: 'Lead allocation', icon: <UserCheck size={16} />, permission: 'leads:read', module: 'sales' },
-      { to: '/leads/transfer', label: 'Lead transfer', icon: <ArrowLeftRight size={16} />, permission: 'leads:read', module: 'sales' },
-      { to: '/tasks/reports', label: 'Productivity BI', icon: <BarChart3 size={16} />, permission: 'reports:read' },
+    icon: <CheckSquare size={16} />,
+    subgroups: [
+      {
+        key: 'ta_workspace',
+        label: 'WORKSPACE',
+        icon: <Briefcase size={13} />,
+        items: [
+          { to: '/tasks', label: 'Overview', icon: <LayoutList size={15} />, permission: 'tasks:read' },
+          { to: '/tasks/my', label: 'My Tasks', icon: <CheckSquare size={15} />, permission: 'tasks:read' },
+          {
+            to: '/tasks/team',
+            label: 'Team Tasks',
+            icon: <Users size={15} />,
+            permission: 'tasks:read',
+            anyPermissions: ['tasks:view_team', 'tasks:view_all'],
+          },
+          { to: '/tasks/assigned-by-me', label: 'Assigned by Me', icon: <UserPlus size={15} />, permission: 'tasks:assign' },
+        ],
+      },
+      {
+        key: 'ta_task_management',
+        label: 'TASK MANAGEMENT',
+        icon: <ListChecks size={13} />,
+        items: [
+          { to: '/tasks/all', label: 'All Tasks', icon: <ListChecks size={15} />, permission: 'tasks:read' },
+          { to: '/tasks/board', label: 'Task Board', icon: <Kanban size={15} />, permission: 'tasks:read' },
+          { to: '/tasks/calendar', label: 'Task Calendar', icon: <Calendar size={15} />, permission: 'tasks:read' },
+          { to: '/tasks/recurring', label: 'Recurring Tasks', icon: <RefreshCw size={15} />, permission: 'tasks:read' },
+          { to: '/tasks/templates', label: 'Task Templates', icon: <FileStack size={15} />, permission: 'tenants:write' },
+        ],
+      },
+      {
+        key: 'ta_activity_management',
+        label: 'ACTIVITY MANAGEMENT',
+        icon: <Activity size={13} />,
+        items: [
+          { to: '/activities', label: 'All Activities', icon: <Activity size={15} />, permission: 'activities:read' },
+          { to: '/activities/calls', label: 'Calls', icon: <PhoneCall size={15} />, permission: 'activities:read' },
+          { to: '/activities/meetings', label: 'Meetings', icon: <Video size={15} />, permission: 'activities:read' },
+          { to: '/activities/emails', label: 'Emails', icon: <Mail size={15} />, permission: 'activities:read' },
+          { to: '/activities/whatsapp', label: 'WhatsApp', icon: <MessageSquare size={15} />, permission: 'activities:read' },
+          { to: '/activities/notes-documents', label: 'Notes & Documents', icon: <StickyNote size={15} />, permission: 'activities:read' },
+        ],
+      },
+      {
+        key: 'ta_lead_operations',
+        label: 'LEAD OPERATIONS',
+        icon: <UserCheck size={13} />,
+        items: [
+          {
+            to: '/leads/allocation',
+            label: 'Lead Allocation',
+            icon: <UserCheck size={15} />,
+            permission: 'leads:read',
+            anyPermissions: ['leads:assign', 'leads:bulk_assign'],
+            module: 'sales',
+          },
+          {
+            to: '/leads/transfer',
+            label: 'Lead Transfer',
+            icon: <ArrowLeftRight size={15} />,
+            permission: 'leads:read',
+            anyPermissions: ['leads:transfer', 'leads:bulk_transfer'],
+            module: 'sales',
+          },
+          {
+            to: '/leads/allocation-rules',
+            label: 'Auto Allocation Rules',
+            icon: <SlidersHorizontal size={15} />,
+            permission: 'tenants:write',
+            module: 'sales',
+          },
+          {
+            to: '/leads/allocation-history',
+            label: 'Allocation History',
+            icon: <History size={15} />,
+            permission: 'leads:read',
+            anyPermissions: ['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules'],
+            module: 'sales',
+          },
+        ],
+      },
+      {
+        key: 'ta_analytics_config',
+        label: 'ANALYTICS & CONFIGURATION',
+        icon: <BarChart3 size={13} />,
+        items: [
+          { to: '/tasks/reports', label: 'Reports & Analytics', icon: <BarChart3 size={15} />, permission: 'reports:read' },
+          {
+            to: '/tasks/reminders',
+            label: 'Reminders & Escalations',
+            icon: <BellRing size={15} />,
+            permission: 'tasks:read',
+            anyPermissions: ['workflows:read', 'tasks:view_team', 'tasks:view_all'],
+          },
+          { to: '/tasks/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
+        ],
+      },
     ],
   },
   {
+    key: 'customers_sales',
     label: 'Customers & Sales',
+    icon: <Target size={16} />,
     items: [
-      { to: '/leads', label: 'Leads', icon: <Target size={16} />, permission: 'leads:read', module: 'sales' },
-      { to: '/accounts', label: 'Customers', icon: <Building2 size={16} />, permission: 'accounts:read', module: 'sales' },
-      { to: '/contacts', label: 'Contacts', icon: <Users size={16} />, permission: 'contacts:read', module: 'sales' },
-      { to: '/opportunities', label: 'Pipeline', icon: <Layers size={16} />, permission: 'opportunities:read', module: 'sales' },
+      { to: '/leads', label: 'Leads', icon: <Target size={15} />, permission: 'leads:read', module: 'sales' },
+      { to: '/accounts', label: 'Customers', icon: <Building2 size={15} />, permission: 'accounts:read', module: 'sales' },
+      { to: '/contacts', label: 'Contacts', icon: <Users size={15} />, permission: 'contacts:read', module: 'sales' },
+      { to: '/opportunities', label: 'Pipeline', icon: <Layers size={15} />, permission: 'opportunities:read', module: 'sales' },
     ],
   },
   {
+    key: 'commercial',
     label: 'Commercial',
+    icon: <Package size={16} />,
     items: [
-      { to: '/products', label: 'Products', icon: <Package size={16} />, permission: 'products:read', module: 'commercial' },
-      { to: '/quotations', label: 'Quotations', icon: <FileText size={16} />, permission: 'quotations:read', module: 'commercial' },
-      { to: '/sales-orders', label: 'Sales orders', icon: <ClipboardList size={16} />, permission: 'orders:read', module: 'commercial' },
-      { to: '/contracts', label: 'Contracts & AMC', icon: <ShieldCheck size={16} />, permission: 'contracts:read', module: 'commercial' },
+      { to: '/products', label: 'Products', icon: <Package size={15} />, permission: 'products:read', module: 'commercial' },
+      { to: '/quotations', label: 'Quotations', icon: <FileText size={15} />, permission: 'quotations:read', module: 'commercial' },
+      { to: '/sales-orders', label: 'Sales orders', icon: <ClipboardList size={15} />, permission: 'orders:read', module: 'commercial' },
+      { to: '/contracts', label: 'Contracts & AMC', icon: <ShieldCheck size={15} />, permission: 'contracts:read', module: 'commercial' },
     ],
   },
   {
+    key: 'finance',
     label: 'Finance',
+    icon: <BadgeIndianRupee size={16} />,
     items: [
-      { to: '/invoices', label: 'Invoices', icon: <BadgeIndianRupee size={16} />, permission: 'invoices:read', module: 'finance' },
-      { to: '/payments', label: 'Payments', icon: <CreditCard size={16} />, permission: 'payments:read', module: 'finance' },
-      { to: '/finance', label: 'GST & ageing', icon: <BarChart3 size={16} />, permission: 'invoices:read', module: 'finance' },
+      { to: '/invoices', label: 'Invoices', icon: <BadgeIndianRupee size={15} />, permission: 'invoices:read', module: 'finance' },
+      { to: '/payments', label: 'Payments', icon: <CreditCard size={15} />, permission: 'payments:read', module: 'finance' },
+      { to: '/finance', label: 'GST & ageing', icon: <BarChart3 size={15} />, permission: 'invoices:read', module: 'finance' },
     ],
   },
   {
+    key: 'delivery_support',
     label: 'Delivery & Support',
+    icon: <FolderKanban size={16} />,
     items: [
-      { to: '/projects', label: 'Projects', icon: <FolderKanban size={16} />, permission: 'projects:read', module: 'delivery' },
-      { to: '/tickets', label: 'Support', icon: <Headphones size={16} />, permission: 'tickets:read', module: 'support' },
+      { to: '/projects', label: 'Projects', icon: <FolderKanban size={15} />, permission: 'projects:read', module: 'delivery' },
+      { to: '/tickets', label: 'Support', icon: <Headphones size={15} />, permission: 'tickets:read', module: 'support' },
     ],
   },
   {
+    key: 'growth_automation',
     label: 'Growth & Automation',
+    icon: <TrendingUp size={16} />,
     items: [
-      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone size={16} />, permission: 'campaigns:read', module: 'marketing' },
-      { to: '/partners', label: 'Partners', icon: <Handshake size={16} />, permission: 'partners:read', module: 'partners' },
-      { to: '/approvals', label: 'Approvals', icon: <CheckSquare size={16} />, permission: 'approvals:read', module: 'automation' },
-      { to: '/workflows', label: 'Workflows', icon: <Workflow size={16} />, permission: 'workflows:read', module: 'automation' },
+      { to: '/campaigns', label: 'Campaigns', icon: <Megaphone size={15} />, permission: 'campaigns:read', module: 'marketing' },
+      { to: '/partners', label: 'Partners', icon: <Handshake size={15} />, permission: 'partners:read', module: 'partners' },
+      { to: '/approvals', label: 'Approvals', icon: <CheckSquare size={15} />, permission: 'approvals:read', module: 'automation' },
+      { to: '/workflows', label: 'Workflows', icon: <Workflow size={15} />, permission: 'workflows:read', module: 'automation' },
     ],
   },
   {
+    key: 'insights_admin',
     label: 'Insights & Admin',
+    icon: <ShieldCheck size={16} />,
     items: [
-      { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={16} />, permission: 'reports:read', module: 'analytics' },
-      { to: '/portal', label: 'Customer portal', icon: <Globe size={16} />, permission: 'portal:read', module: 'portal' },
-      { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={16} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
-      { to: '/admin/users', label: 'Users', icon: <Users size={16} />, permission: 'users:read' },
-      { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={16} />, permission: 'roles:read' },
-      { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={16} />, permission: 'tenants:read' },
-      { to: '/admin/audit', label: 'Audit log', icon: <Activity size={16} />, permission: 'audit:read' },
-      { to: '/admin/settings', label: 'Settings', icon: <Settings size={16} />, permission: 'tenants:write' },
+      { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={15} />, permission: 'reports:read', module: 'analytics' },
+      { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
+      { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
+      { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
+      { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
+      { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read' },
+      { to: '/admin/audit', label: 'Audit log', icon: <Activity size={15} />, permission: 'audit:read' },
+      { to: '/admin/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
     ],
   },
 ];
+
+function flattenGroupItems(group: NavGroup): NavItem[] {
+  if (group.subgroups?.length) return group.subgroups.flatMap((s) => s.items);
+  return group.items ?? [];
+}
+
+function isNavItemActive(itemTo: string, pathname: string, search: string): boolean {
+  const currentFull = `${pathname}${search}`;
+  if (itemTo.includes('?')) return currentFull === itemTo;
+  if (itemTo === '/') return pathname === '/';
+  if (itemTo === '/leads' || itemTo === '/opportunities') {
+    return pathname === itemTo && !search.includes('mine=1');
+  }
+  if (itemTo === '/tasks' || itemTo === '/activities') {
+    return pathname === itemTo;
+  }
+  return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
+}
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
@@ -124,7 +262,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   const inputRef = useRef<HTMLInputElement>(null);
 
   const navMatches = useMemo(() => {
-    const all = NAV.flatMap((g) => g.items);
+    const all = NAV.flatMap((g) => flattenGroupItems(g));
     if (!q) return all.slice(0, 6);
     return all.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
   }, [q]);
@@ -449,20 +587,63 @@ export function AppShell() {
     return me.entitlements.includes(moduleKey);
   };
 
-  const groups = NAV.map((g) => ({
-    ...g,
-    items: g.items.filter(
-      (i) =>
-        canWith(me?.permissions ?? [], i.permission) &&
-        (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p))) &&
-        hasEntitlement(i.module) &&
-        (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin)),
-    ),
-  })).filter((g) => g.items.length);
+  const canSeeItem = (i: NavItem) =>
+    canWith(me?.permissions ?? [], i.permission) &&
+    (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p))) &&
+    hasEntitlement(i.module) &&
+    (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin));
+
+  const groups = NAV.map((g) => {
+    if (g.subgroups) {
+      const subgroups = g.subgroups
+        .map((sg) => ({ ...sg, items: sg.items.filter(canSeeItem) }))
+        .filter((sg) => sg.items.length > 0);
+      return { ...g, subgroups };
+    }
+    return { ...g, items: (g.items ?? []).filter(canSeeItem) };
+  }).filter((g) => flattenGroupItems(g).length > 0);
+
+  // All sidebar module groups collapsed by default; user expands groups or navigates to activate
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openSubgroups, setOpenSubgroups] = useState<Record<string, boolean>>({
+    ta_workspace: true,
+    ta_task_management: true,
+    ta_activity_management: true,
+    ta_lead_operations: true,
+    ta_analytics_config: true,
+  });
+
+  // Automatically expand the active group/subgroup when navigating directly to a page
+  useEffect(() => {
+    for (const group of groups) {
+      const groupItems = flattenGroupItems(group);
+      const hasActive = groupItems.some((item) => isNavItemActive(item.to, location.pathname, location.search));
+      if (hasActive) {
+        setOpenGroups((prev) => (prev[group.key] ? prev : { ...prev, [group.key]: true }));
+        if (group.subgroups) {
+          for (const sg of group.subgroups) {
+            if (sg.items.some((item) => isNavItemActive(item.to, location.pathname, location.search))) {
+              setOpenSubgroups((prev) => (prev[sg.key] ? prev : { ...prev, [sg.key]: true }));
+            }
+          }
+        }
+      }
+    }
+  }, [location.pathname, location.search]);
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleSubgroup = (key: string) => {
+    setOpenSubgroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const currentFull = `${location.pathname}${location.search}`;
   const pageName =
-    NAV.flatMap((g) => g.items).find((i) => i.to === currentFull || i.to === location.pathname)?.label ?? 'Flo360';
+    NAV.flatMap((g) => flattenGroupItems(g)).find(
+      (i) => i.to === currentFull || i.to === location.pathname,
+    )?.label ?? 'Flo360';
 
   return (
     <div className="shell" data-collapsed={collapsed}>
@@ -509,36 +690,96 @@ export function AppShell() {
         ) : null}
 
         <nav className="flex-1 overflow-y-auto px-1 pb-3">
-          {groups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <div className="nav-label">{group.label}</div>
-              {group.items.map((item) => {
-                const badgeCount = item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0;
-                const hasQuery = item.to.includes('?');
-                const exactQueryMatch = hasQuery && currentFull === item.to;
-                const basePathMatchWithoutMine = !hasQuery && location.pathname === item.to && !location.search.includes('mine=1');
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.to === '/' || item.to === '/tasks' || item.to === '/leads' || item.to === '/opportunities'}
-                    className={({ isActive }) => {
-                      const active = hasQuery
-                        ? exactQueryMatch
-                        : item.to === '/leads' || item.to === '/opportunities'
-                          ? basePathMatchWithoutMine
-                          : isActive;
-                      return `nav-item ${active ? 'active' : ''}`;
+          {groups.map((group) => {
+            const groupItems = flattenGroupItems(group);
+            const groupHasActive = groupItems.some((item) =>
+              isNavItemActive(item.to, location.pathname, location.search),
+            );
+            const isOpen = collapsed ? false : Boolean(openGroups[group.key]);
+
+            const renderNavLink = (item: NavItem) => {
+              const badgeCount = item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0;
+              const active = isNavItemActive(item.to, location.pathname, location.search);
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={() => `nav-item ${active ? 'active' : ''}`}
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                  {badgeCount > 0 ? <span className="count">{badgeCount}</span> : null}
+                </NavLink>
+              );
+            };
+
+            if (collapsed) {
+              return (
+                <div className="nav-group" key={group.key}>
+                  <button
+                    type="button"
+                    className={`nav-group-toggle ${groupHasActive ? 'has-active' : ''}`}
+                    onClick={() => {
+                      setCollapsed(false);
+                      setOpenGroups((prev) => ({ ...prev, [group.key]: true }));
                     }}
+                    title={group.label}
                   >
-                    {item.icon}
-                    <span className="truncate">{item.label}</span>
-                    {badgeCount > 0 ? <span className="count">{badgeCount}</span> : null}
-                  </NavLink>
-                );
-              })}
-            </div>
-          ))}
+                    <span className="nav-group-icon">{group.icon}</span>
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div className="nav-group" key={group.key}>
+                <button
+                  type="button"
+                  className={`nav-group-toggle ${groupHasActive ? 'has-active' : ''}`}
+                  onClick={() => toggleGroup(group.key)}
+                  aria-expanded={isOpen}
+                >
+                  <span className="nav-group-icon">{group.icon}</span>
+                  <span className="nav-group-title truncate">{group.label}</span>
+                  <span className="nav-group-chevron">
+                    {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </span>
+                </button>
+
+                {isOpen ? (
+                  group.subgroups ? (
+                    <div className="nav-subgroups">
+                      {group.subgroups.map((sg) => {
+                        const sgOpen = Boolean(openSubgroups[sg.key]);
+                        const sgHasActive = sg.items.some((item) =>
+                          isNavItemActive(item.to, location.pathname, location.search),
+                        );
+                        return (
+                          <div className="nav-subgroup" key={sg.key}>
+                            <button
+                              type="button"
+                              className={`nav-subgroup-toggle ${sgHasActive ? 'has-active' : ''}`}
+                              onClick={() => toggleSubgroup(sg.key)}
+                              aria-expanded={sgOpen}
+                            >
+                              <span className="nav-subgroup-icon">{sg.icon}</span>
+                              <span className="truncate">{sg.label}</span>
+                              <span className="nav-group-chevron">
+                                {sgOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                              </span>
+                            </button>
+                            {sgOpen ? <div className="nav-subgroup-items">{sg.items.map(renderNavLink)}</div> : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="nav-group-items">{(group.items ?? []).map(renderNavLink)}</div>
+                  )
+                ) : null}
+              </div>
+            );
+          })}
 
           {team.length > 0 && !collapsed ? (
             <div className="sidebar-members px-3 pt-4 pb-2">

@@ -10,19 +10,28 @@ import { Avatar, Badge, EmptyState, KpiCard, Modal, Spinner, useToast } from '@/
 import { ProductivityNav } from '@/components/productivity/ProductivityNav';
 
 interface Props {
-  initialGroup?: 'all' | 'calls_meetings';
+  initialGroup?: 'all' | 'calls_meetings' | 'meetings' | 'notes_documents';
+  initialType?: 'call' | 'meeting' | 'email' | 'whatsapp' | 'note' | 'document_shared';
 }
 
 const TYPES = [
   'call', 'meeting', 'email', 'whatsapp', 'demo', 'site_visit', 'follow_up', 'note', 'document_shared', 'system_event',
 ];
 
-export default function ActivityHub({ initialGroup = 'all' }: Props) {
+function defaultChannelForType(type?: string) {
+  if (type === 'email') return 'email';
+  if (type === 'whatsapp') return 'whatsapp';
+  if (type === 'meeting') return 'teams';
+  if (type === 'note' || type === 'document_shared') return 'internal';
+  return 'phone';
+}
+
+export default function ActivityHub({ initialGroup = 'all', initialType }: Props) {
   const { can, me } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();
 
-  const [typeFilter, setTypeFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState(initialType ?? 'all');
   const [directionFilter, setDirectionFilter] = useState('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -36,9 +45,11 @@ export default function ActivityHub({ initialGroup = 'all' }: Props) {
   const [completeNextAction, setCompleteNextAction] = useState('');
   const [completeCreateTask, setCompleteCreateTask] = useState(false);
 
+  const defaultType = initialType ?? (initialGroup === 'meetings' ? 'meeting' : initialGroup === 'notes_documents' ? 'note' : 'call');
+
   const [form, setForm] = useState({
-    type: initialGroup === 'calls_meetings' ? 'call' : 'call',
-    channel: 'phone',
+    type: defaultType as string,
+    channel: defaultChannelForType(defaultType),
     direction: 'outgoing',
     subject: '',
     notes: '',
@@ -66,11 +77,11 @@ export default function ActivityHub({ initialGroup = 'all' }: Props) {
   const { data: accountsRes } = useQuery({ queryKey: ['acc-act'], enabled: logOpen, queryFn: () => api<{ data: any[] }>('/accounts?pageSize=50') });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['activities', initialGroup, typeFilter, directionFilter, ownerFilter, statusFilter, q],
+    queryKey: ['activities', initialGroup, initialType, typeFilter, directionFilter, ownerFilter, statusFilter, q],
     queryFn: () =>
       api<{ data: any[]; meta: { total: number } }>(
         `/activities${qs({
-          group: initialGroup === 'calls_meetings' ? 'calls_meetings' : undefined,
+          group: initialGroup !== 'all' ? initialGroup : undefined,
           type: typeFilter,
           direction: directionFilter,
           owner_id: ownerFilter,
@@ -169,7 +180,19 @@ export default function ActivityHub({ initialGroup = 'all' }: Props) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">
-            {initialGroup === 'calls_meetings' ? 'Calls, Meetings & Demos' : 'Activity Timeline & Interactions'}
+            {initialType === 'call'
+              ? 'Calls'
+              : initialType === 'email'
+              ? 'Emails'
+              : initialType === 'whatsapp'
+              ? 'WhatsApp'
+              : initialGroup === 'meetings' || initialType === 'meeting'
+              ? 'Meetings & Demos'
+              : initialGroup === 'notes_documents'
+              ? 'Notes & Documents'
+              : initialGroup === 'calls_meetings'
+              ? 'Calls, Meetings & Demos'
+              : 'All Activities'}
           </h1>
           <p className="muted text-[13px] mt-0.5">
             Track every call, meeting, email, WhatsApp message, demo, site visit, and shared commercial document across CRM records.

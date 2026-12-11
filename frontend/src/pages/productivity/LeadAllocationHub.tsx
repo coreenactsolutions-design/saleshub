@@ -11,7 +11,7 @@ import { Avatar, Badge, EmptyState, KpiCard, Modal, Progress, Spinner, useToast 
 import { ProductivityNav } from '@/components/productivity/ProductivityNav';
 
 interface Props {
-  initialTab?: 'allocate' | 'transfer';
+  initialTab?: 'allocate' | 'transfer' | 'rules' | 'capacity' | 'batches';
 }
 
 export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
@@ -19,9 +19,7 @@ export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
   const toast = useToast();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<'allocate' | 'transfer' | 'rules' | 'capacity' | 'batches'>(
-    initialTab === 'transfer' ? 'transfer' : 'allocate',
-  );
+  const [tab, setTab] = useState<'allocate' | 'transfer' | 'rules' | 'capacity' | 'batches'>(initialTab);
 
   // Filters & Selection
   const [statusFilter, setStatusFilter] = useState('all');
@@ -330,7 +328,15 @@ export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">
-            {tab === 'transfer' ? 'Lead Transfer & Ownership Governance' : 'Lead Allocation & Distribution Engine'}
+            {tab === 'transfer'
+              ? 'Lead Transfer & Ownership Governance'
+              : tab === 'rules'
+              ? 'Auto Allocation Rules'
+              : tab === 'batches'
+              ? 'Allocation History & Batch Audit'
+              : tab === 'capacity'
+              ? 'Rep Weights & Lead Capacity'
+              : 'Lead Allocation & Distribution Engine'}
           </h1>
           <p className="muted text-[13px] mt-0.5">
             Single, bulk, and rule-based lead assignment & transfer with live preview, capacity protection, append-only ownership history, and rollback.
