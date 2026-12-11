@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Ban, UserCheck } from 'lucide-react';
+import { ArrowRightLeft, Ban, FileSpreadsheet, UserCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
 import { ResourcePage } from '@/components/crud/ResourcePage';
+import { LeadBulkUploadModal } from '@/components/crm/LeadBulkUploadModal';
 import { useToast } from '@/components/ui/Primitives';
 
 function LeadActions({ record }: { record: any }) {
@@ -114,10 +115,23 @@ function LeadActions({ record }: { record: any }) {
 }
 
 export default function Leads() {
+  const { can } = useAuth();
+  const [bulkOpen, setBulkOpen] = useState(false);
+
   return (
-    <ResourcePage
-      config={RESOURCES.leads}
-      renderDrawerExtra={(record) => (record?.id ? <LeadActions record={record} /> : null)}
-    />
+    <>
+      <ResourcePage
+        config={RESOURCES.leads}
+        actions={
+          can('leads:write') ? (
+            <button className="btn btn-sm" onClick={() => setBulkOpen(true)}>
+              <FileSpreadsheet size={14} /> Import Excel
+            </button>
+          ) : null
+        }
+        renderDrawerExtra={(record) => (record?.id ? <LeadActions record={record} /> : null)}
+      />
+      <LeadBulkUploadModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
+    </>
   );
 }

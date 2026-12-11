@@ -1,5 +1,5 @@
 -- =====================================================================
--- Peoplehub - enterprise CRM & commercial operations platform
+-- Flo360 - enterprise CRM & commercial operations platform
 -- Core schema. Multi-tenant: every business table carries tenant_id.
 -- =====================================================================
 -- gen_random_uuid() is built into PostgreSQL 13+, so no extension is required.

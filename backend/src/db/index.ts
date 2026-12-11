@@ -144,7 +144,7 @@ async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
     "SELECT to_regclass('public.tenants') AS tbl",
   );
   if (!check.rows[0]?.tbl) {
-    console.log('[db] initializing Peoplehub schema on external PostgreSQL...');
+    console.log('[db] initializing Flo360 schema on external PostgreSQL...');
     await candidate.query(loadSchemaSql());
   }
   const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');

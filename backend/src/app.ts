@@ -34,7 +34,7 @@ export function createApp() {
       },
     }),
   );
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/v1/health', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -42,7 +42,7 @@ export function createApp() {
       await pool.query('SELECT 1');
       res.json({
         status: 'ok',
-        service: 'peoplehub-api',
+        service: 'flo360-api',
         database: getDbMode(),
         time: new Date().toISOString(),
       });
@@ -51,7 +51,7 @@ export function createApp() {
       console.error('[api] /health check failed:', err?.message ?? err);
       res.status(503).json({
         status: dbStatus.initializing ? 'starting' : 'degraded',
-        service: 'peoplehub-api',
+        service: 'flo360-api',
         error: err?.message ?? dbStatus.lastError ?? 'Database check failed',
       });
     }
@@ -72,7 +72,7 @@ export function createApp() {
     });
   } else {
     app.get('/', (_req, res) => {
-      res.json({ status: 'ok', service: 'peoplehub-api', health: '/api/v1/health' });
+      res.json({ status: 'ok', service: 'flo360-api', health: '/api/v1/health' });
     });
   }
 

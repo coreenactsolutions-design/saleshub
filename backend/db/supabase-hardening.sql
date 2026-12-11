@@ -1,12 +1,12 @@
 -- =====================================================================
 -- Hardening for hosted Postgres (Supabase, Neon, RDS, ...).
 --
--- Supabase exposes the `public` schema through PostgREST. Peoplehub owns its
+-- Supabase exposes the `public` schema through PostgREST. Flo360 owns its
 -- own authentication and connects as the `postgres` role, which bypasses RLS —
 -- but the `anon` and `authenticated` API roles must not be able to read CRM
 -- data straight from the REST endpoint.
 --
--- This enables row-level security on every Peoplehub table with NO policies
+-- This enables row-level security on every Flo360 table with NO policies
 -- (deny everything for API roles) and revokes their table privileges.
 -- The application is unaffected because it connects as the owner.
 --

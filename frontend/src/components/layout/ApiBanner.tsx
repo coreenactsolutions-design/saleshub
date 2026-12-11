@@ -73,7 +73,7 @@ export function ApiBanner({ compact }: { compact?: boolean }) {
         <PlugZap size={16} style={{ color: 'var(--danger)', marginTop: 2, flex: 'none' }} />
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold" style={{ color: 'var(--danger)' }}>
-            Cannot reach the Peoplehub API
+            Cannot reach the Flo360 API
           </div>
           <div className="text-[12.5px] mt-1" style={{ color: 'var(--ink)' }}>
             {health.message}

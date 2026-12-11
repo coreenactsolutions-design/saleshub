@@ -65,7 +65,7 @@ function unreachable(path: string, body: string, status: number, contentType: st
 
   return new ApiError(
     status || 0,
-    `The Peoplehub API did not respond with JSON (HTTP ${status || 'no response'}).`,
+    `The Flo360 API did not respond with JSON (HTTP ${status || 'no response'}).`,
     'api_unreachable',
     true,
     hint + (snippet ? ` Response began: "${snippet}"` : ''),
@@ -88,14 +88,14 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   } catch {
     throw new ApiError(
       0,
-      `Cannot reach the Peoplehub API at ${apiBase}${path}. ` +
+      `Cannot reach the Flo360 API at ${apiBase}${path}. ` +
         'Check that the backend is running and that this origin is allowed to call it.',
       'network_error',
       true,
     );
   }
 
-  if (res.status === 401) {
+  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/demo-login')) {
     tokenStore.clear();
     if (!location.pathname.startsWith('/login')) location.href = '/login';
     throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');

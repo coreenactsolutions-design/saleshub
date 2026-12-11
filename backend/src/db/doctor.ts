@@ -15,7 +15,7 @@ async function main() {
       ? `postgresql://${config.pg.user}:***@${config.pg.host}:${config.pg.port}/${config.pg.database}`
       : '(embedded PGlite fallback)';
 
-  console.log('\nPeoplehub — connection check');
+  console.log('\nFlo360 — connection check');
   console.log('─'.repeat(60));
   console.log('mode        :', config.env);
   console.log('api port    :', config.port);
@@ -43,8 +43,8 @@ async function main() {
       console.log('    or start your local Postgres service, then re-run this check.');
     } else if (/does not exist/.test(String(err?.message))) {
       console.log('  · The database or role is missing. Create it:');
-      console.log("      CREATE ROLE peoplehub LOGIN PASSWORD 'peoplehub';");
-      console.log('      CREATE DATABASE peoplehub OWNER peoplehub;');
+      console.log("      CREATE ROLE flo360 LOGIN PASSWORD 'flo360';");
+      console.log('      CREATE DATABASE flo360 OWNER flo360;');
     } else if (/password|authentication/.test(String(err?.message))) {
       console.log('  · Credentials are wrong. Fix DATABASE_URL in .env.');
     } else if (/ENOTFOUND|getaddrinfo/.test(String(err?.message))) {

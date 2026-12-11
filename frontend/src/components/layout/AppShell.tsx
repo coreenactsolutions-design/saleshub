@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, BadgeIndianRupee, BarChart3, Bell, Building2, CalendarCheck, CheckSquare,
-  ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Gauge, Handshake,
-  Headphones, Layers, LifeBuoy, LogOut, Megaphone, Menu, Moon, Package, PanelLeftClose,
-  PanelLeftOpen, Search, Settings, ShieldCheck, Sun, Target, Ticket, Users, Workflow, X, Globe,
+  ChevronsUpDown, ClipboardList, CreditCard, FileText, FolderKanban, Globe, Handshake,
+  Headphones, Layers, LayoutGrid, LogOut, Megaphone, Menu, Moon, Package,
+  Plus, Search, Settings, ShieldCheck, Sun, Target, Users, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
-import { fmtDateTime, initials, relative } from '@/lib/format';
+import { inrShort, relative } from '@/lib/format';
+import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -20,17 +21,17 @@ const NAV: NavGroup[] = [
   {
     label: 'Workspace',
     items: [
-      { to: '/', label: 'Dashboard', icon: <Gauge size={16} />, permission: 'dashboard:read' },
-      { to: '/activities', label: 'Activities', icon: <CalendarCheck size={16} />, permission: 'activities:read' },
+      { to: '/', label: 'Dashboard', icon: <LayoutGrid size={16} />, permission: 'dashboard:read' },
+      { to: '/activities', label: 'Tasks & Activity', icon: <CalendarCheck size={16} />, permission: 'activities:read' },
     ],
   },
   {
-    label: 'Sales CRM',
+    label: 'Customers & Sales',
     items: [
       { to: '/leads', label: 'Leads', icon: <Target size={16} />, permission: 'leads:read' },
-      { to: '/accounts', label: 'Accounts', icon: <Building2 size={16} />, permission: 'accounts:read' },
+      { to: '/accounts', label: 'Customers', icon: <Building2 size={16} />, permission: 'accounts:read' },
       { to: '/contacts', label: 'Contacts', icon: <Users size={16} />, permission: 'contacts:read' },
-      { to: '/opportunities', label: 'Opportunities', icon: <Layers size={16} />, permission: 'opportunities:read' },
+      { to: '/opportunities', label: 'Pipeline', icon: <Layers size={16} />, permission: 'opportunities:read' },
     ],
   },
   {
@@ -51,36 +52,26 @@ const NAV: NavGroup[] = [
     ],
   },
   {
-    label: 'Delivery & support',
+    label: 'Delivery & Support',
     items: [
       { to: '/projects', label: 'Projects', icon: <FolderKanban size={16} />, permission: 'projects:read' },
       { to: '/tickets', label: 'Support', icon: <Headphones size={16} />, permission: 'tickets:read' },
     ],
   },
   {
-    label: 'Growth',
+    label: 'Growth & Automation',
     items: [
       { to: '/campaigns', label: 'Campaigns', icon: <Megaphone size={16} />, permission: 'campaigns:read' },
       { to: '/partners', label: 'Partners', icon: <Handshake size={16} />, permission: 'partners:read' },
-    ],
-  },
-  {
-    label: 'Automation',
-    items: [
       { to: '/approvals', label: 'Approvals', icon: <CheckSquare size={16} />, permission: 'approvals:read' },
       { to: '/workflows', label: 'Workflows', icon: <Workflow size={16} />, permission: 'workflows:read' },
     ],
   },
   {
-    label: 'Insight',
+    label: 'Insights & Admin',
     items: [
       { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={16} />, permission: 'reports:read' },
       { to: '/portal', label: 'Customer portal', icon: <Globe size={16} />, permission: 'portal:read' },
-    ],
-  },
-  {
-    label: 'Administration',
-    items: [
       { to: '/admin/users', label: 'Users', icon: <Users size={16} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={16} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={16} />, permission: 'tenants:read' },
@@ -89,6 +80,17 @@ const NAV: NavGroup[] = [
     ],
   },
 ];
+
+function BrandEmblem() {
+  return (
+    <div className="brand-mark" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2.2" strokeDasharray="38 14" />
+        <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2.2" />
+      </svg>
+    </div>
+  );
+}
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
@@ -129,7 +131,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
           <input
             ref={inputRef}
             value={q}
-            placeholder="Search leads, accounts, invoices, tickets or jump to a page…"
+            placeholder="Search customers, deals, leads, invoices or jump to a page…"
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               const total = navMatches.length + results.length;
@@ -211,7 +213,7 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
         className="card fixed z-50"
-        style={{ top: 58, right: 20, width: 360, maxHeight: '70vh', overflow: 'auto', boxShadow: 'var(--shadow-lg)' }}
+        style={{ top: 76, right: 24, width: 360, maxHeight: '70vh', overflow: 'auto', boxShadow: 'var(--shadow-lg)' }}
       >
         <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
           <div className="font-semibold text-[13.5px]">Notifications</div>
@@ -233,7 +235,7 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
                   className="mt-1.5 dot"
                   style={{
                     color: n.kind === 'danger' ? 'var(--danger)' : n.kind === 'warning' ? 'var(--warning)' :
-                           n.kind === 'success' ? 'var(--success)' : 'var(--info)',
+                           n.kind === 'success' ? 'var(--success)' : 'var(--accent-sky-strong)',
                   }}
                 />
                 <div className="min-w-0">
@@ -250,14 +252,97 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
+function PriorityAssignModal({ open, onClose, team }: { open: boolean; onClose: () => void; team: any[] }) {
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const [oppId, setOppId] = useState('');
+  const [ownerId, setOwnerId] = useState('');
+
+  const { data: opps } = useQuery({
+    queryKey: ['priority-opps-assign'],
+    enabled: open,
+    queryFn: () => api<{ data: any[] }>('/opportunities?pageSize=12&sort=amount&dir=desc'),
+  });
+
+  const openOpps = (opps?.data ?? []).filter((o) => o.stage !== 'won' && o.stage !== 'lost');
+
+  useEffect(() => {
+    if (open && openOpps.length && !oppId) setOppId(openOpps[0].id);
+    if (open && team.length && !ownerId) setOwnerId(team[0].id);
+  }, [open, openOpps, team, oppId, ownerId]);
+
+  const assign = useMutation({
+    mutationFn: () => api(`/opportunities/${oppId}`, { method: 'PATCH', body: { owner_id: ownerId } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['opportunities'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      push('Priority deal assigned');
+      onClose();
+    },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  return (
+    <Modal
+      open={open}
+      title="Assign priority deal"
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          <button className="btn btn-sm" onClick={onClose}>Cancel</button>
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={!oppId || !ownerId || assign.isPending}
+            onClick={() => assign.mutate()}
+          >
+            {assign.isPending ? 'Assigning…' : 'Assign manager'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="label">Pipeline deal</label>
+          <select className="select" value={oppId} onChange={(e) => setOppId(e.target.value)}>
+            {openOpps.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name} · {inrShort(o.amount)} ({o.owner_name ?? 'Unassigned'})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label">Assign manager</label>
+          <select className="select" value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.full_name} · {m.title ?? m.role_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function AppShell() {
-  const { me, can, logout, theme, toggleTheme, switchTenant } = useAuth();
+  const { me, theme, toggleTheme, logout, switchTenant } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const [tenantMenu, setTenantMenu] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const { data: teamRes } = useQuery({
+    queryKey: ['ref', 'team'],
+    queryFn: () => api<{ data: any[] }>('/team'),
+  });
+  const team = teamRes?.data ?? [];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -277,62 +362,54 @@ export function AppShell() {
     items: g.items.filter((i) => canWith(me?.permissions ?? [], i.permission)),
   })).filter((g) => g.items.length);
 
-  const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Peoplehub';
+  const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Flo360';
 
   return (
     <div className="shell" data-collapsed={collapsed}>
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="brand-mark">P</div>
-          <div className="brand-text min-w-0">
-            <div className="text-[15px] font-semibold text-white leading-tight">Peoplehub</div>
-            <div className="text-[11px]" style={{ color: 'var(--sidebar-muted)' }}>Enterprise CRM</div>
+          <BrandEmblem />
+          <div className="brand-text min-w-0 flex-1">
+            <div className="text-[17px] font-bold tracking-tight leading-tight" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
+              Flo360
+            </div>
           </div>
-        </div>
-
-        <div className="px-3 pb-2 relative">
           <button
-            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left"
-            style={{ background: 'rgba(255,255,255,.05)' }}
+            className="btn btn-ghost btn-icon btn-sm"
+            style={{ width: 28, height: 28 }}
             onClick={() => setTenantMenu((s) => !s)}
+            title="Switch workspace"
           >
-            <span
-              className="grid place-items-center rounded-md text-[11px] font-bold"
-              style={{ width: 24, height: 24, background: me?.tenant?.brand_color ?? '#4f46e5', color: '#fff', flex: 'none' }}
-            >
-              {me?.tenant?.logo_initials ?? 'PH'}
-            </span>
-            <span className="min-w-0 flex-1 nav-item" style={{ padding: 0, background: 'none' }}>
-              <span className="truncate text-[12.5px] text-white">{me?.tenant?.name ?? 'Workspace'}</span>
-            </span>
-            <ChevronsUpDown size={13} style={{ color: 'var(--sidebar-muted)' }} />
+            <ChevronsUpDown size={14} />
           </button>
-          {tenantMenu ? (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setTenantMenu(false)} />
-              <div className="card absolute left-3 right-3 z-50 mt-1 p-1" style={{ boxShadow: 'var(--shadow-lg)' }}>
-                <div className="px-2.5 py-1.5 text-[10.5px] uppercase tracking-wider muted">Workspaces</div>
-                {(me?.tenants ?? []).map((t) => (
-                  <button
-                    key={t.id}
-                    className="w-full text-left px-2.5 py-2 rounded-md text-[12.5px] flex items-center gap-2"
-                    style={{ background: t.id === me?.tenant?.id ? 'var(--surface-3)' : 'transparent' }}
-                    onClick={() => { if (t.id !== me?.tenant?.id) void switchTenant(t.id); }}
-                  >
-                    <span className="grid place-items-center rounded text-[10px] font-bold"
-                          style={{ width: 20, height: 20, background: t.brand_color ?? '#4f46e5', color: '#fff' }}>
-                      {(t.name ?? '?').slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="flex-1 truncate">{t.name}</span>
-                    {t.mode === 'internal' ? <span className="badge badge-brand">Internal</span> : null}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : null}
         </div>
 
-        <nav className="flex-1 overflow-y-auto pb-4">
+        {tenantMenu ? (
+          <div className="px-3 pb-2 relative">
+            <div className="fixed inset-0 z-40" onClick={() => setTenantMenu(false)} />
+            <div className="card relative z-50 p-1.5" style={{ boxShadow: 'var(--shadow-lg)' }}>
+              <div className="px-2.5 py-1 text-[10.5px] uppercase tracking-wider muted">Workspaces</div>
+              {(me?.tenants ?? []).map((t) => (
+                <button
+                  key={t.id}
+                  className="w-full text-left px-2.5 py-2 rounded-lg text-[12.5px] flex items-center gap-2"
+                  style={{ background: t.id === me?.tenant?.id ? 'var(--surface-3)' : 'transparent', color: 'var(--ink)' }}
+                  onClick={() => { if (t.id !== me?.tenant?.id) void switchTenant(t.id); setTenantMenu(false); }}
+                >
+                  <span
+                    className="grid place-items-center rounded-md text-[10px] font-bold"
+                    style={{ width: 20, height: 20, background: '#212327', color: '#fff' }}
+                  >
+                    {(t.name ?? '?').slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="flex-1 truncate font-medium">{t.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <nav className="flex-1 overflow-y-auto px-1 pb-3">
           {groups.map((group) => (
             <div className="nav-group" key={group.label}>
               <div className="nav-label">{group.label}</div>
@@ -344,93 +421,148 @@ export function AppShell() {
                   className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </NavLink>
               ))}
             </div>
           ))}
+
+          {team.length > 0 && !collapsed ? (
+            <div className="sidebar-members px-3 pt-4 pb-2">
+              <div className="text-[12px] font-semibold px-2 pb-2" style={{ color: 'var(--ink)' }}>
+                Members
+              </div>
+              <div className="space-y-1">
+                {team.slice(0, 4).map((m) => (
+                  <button
+                    key={m.id}
+                    className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors hover:bg-black/5"
+                    onClick={() => navigate('/opportunities')}
+                    title={`${m.full_name} · ${m.title ?? m.role_name}`}
+                  >
+                    <Avatar name={m.full_name} size={28} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-medium truncate" style={{ color: 'var(--ink)' }}>
+                        {m.full_name}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </nav>
 
-        <div className="sidebar-footer">
-          <button className="nav-item w-full" onClick={() => setCollapsed((c) => !c)}>
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            <span>{collapsed ? 'Expand' : 'Collapse'}</span>
-          </button>
+        <div className="sidebar-footer space-y-2">
+          <div className="sidebar-callout">
+            <div className="text-[14px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)' }}>
+              Priority deal
+            </div>
+            <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: '#b4b8c2' }}>
+              Active pipeline deals are ready for review. Assign a manager and continue.
+            </p>
+            <button
+              className="mt-3 w-full h-9 rounded-xl text-[12.5px] font-semibold transition-opacity hover:opacity-90"
+              style={{ background: '#ffffff', color: '#181a1e' }}
+              onClick={() => setAssignOpen(true)}
+            >
+              Assign
+            </button>
+          </div>
         </div>
       </aside>
 
       <div className="main">
-        <header className="topbar">
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setCollapsed((c) => !c)} aria-label="Toggle navigation">
-            <Menu size={17} />
-          </button>
-          <div className="text-[13.5px] font-medium">{pageName}</div>
-
-          <button
-            className="ml-auto flex items-center gap-2 px-3 h-9 rounded-lg text-[13px]"
-            style={{ background: 'var(--surface-3)', color: 'var(--ink-muted)', minWidth: 240 }}
-            onClick={() => setPaletteOpen(true)}
-          >
-            <Search size={14} />
-            <span className="flex-1 text-left">Search everything…</span>
-            <kbd className="text-[10.5px] px-1.5 py-0.5 rounded"
-                 style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>⌘K</kbd>
-          </button>
-
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={toggleTheme} aria-label="Toggle theme">
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-
-          <div className="relative">
-            <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setNotifOpen((o) => !o)} aria-label="Notifications">
-              <Bell size={16} />
-              {me?.unread_notifications ? (
-                <span
-                  className="absolute -top-0.5 -right-0.5 grid place-items-center rounded-full text-[9px] font-bold text-white"
-                  style={{ width: 15, height: 15, background: 'var(--danger)' }}
-                >
-                  {me.unread_notifications > 9 ? '9+' : me.unread_notifications}
-                </span>
-              ) : null}
+        <div className="topbar-wrap">
+          <header className="topbar">
+            <button
+              className="btn btn-ghost btn-icon btn-sm"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label="Toggle navigation"
+            >
+              <Menu size={16} />
             </button>
-            <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
-          </div>
 
-          <div className="relative">
-            <button className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg" onClick={() => setUserMenu((s) => !s)}>
-              <span className="grid place-items-center rounded-full text-[11px] font-semibold"
-                    style={{ width: 28, height: 28, background: 'var(--brand-soft)', color: 'var(--brand)' }}>
-                {initials(me?.user?.name)}
+            <button
+              className="flex items-center gap-2.5 px-2.5 h-9 rounded-xl text-[13px] flex-1 max-w-[440px]"
+              style={{ color: 'var(--ink-muted)' }}
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Search size={15} />
+              <span className="truncate text-left">Search customer, lead or deal…</span>
+              <kbd
+                className="ml-auto text-[10.5px] px-1.5 py-0.5 rounded-md hidden sm:inline-block"
+                style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
+              >
+                ⌘K
+              </kbd>
+            </button>
+
+            <div className="ml-auto flex items-center gap-1.5 shrink-0">
+              <span className="hidden lg:inline-block text-[12px] muted px-2 whitespace-nowrap">
+                {me?.tenant?.name} · {pageName}
               </span>
-              <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} />
-            </button>
-            {userMenu ? (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setUserMenu(false)} />
-                <div className="card absolute right-0 z-50 mt-1 p-1" style={{ width: 260, boxShadow: 'var(--shadow-lg)' }}>
-                  <div className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
-                    <div className="text-[13px] font-semibold">{me?.user?.name}</div>
-                    <div className="text-[11.5px] muted">{me?.user?.email}</div>
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      <span className="badge badge-brand">{me?.user?.role_name}</span>
-                      {me?.user?.is_platform_admin ? <span className="badge badge-info">Platform admin</span> : null}
+
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={toggleTheme} aria-label="Toggle theme">
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+
+              <div className="relative">
+                <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setNotifOpen((o) => !o)} aria-label="Notifications">
+                  <Bell size={15} />
+                  {me?.unread_notifications ? (
+                    <span
+                      className="absolute -top-0.5 -right-0.5 grid place-items-center rounded-full text-[9px] font-bold text-white"
+                      style={{ width: 15, height: 15, background: 'var(--danger)' }}
+                    >
+                      {me.unread_notifications > 9 ? '9+' : me.unread_notifications}
+                    </span>
+                  ) : null}
+                </button>
+                <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
+              </div>
+
+              <div className="relative">
+                <button className="flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-xl hover:bg-black/5" onClick={() => setUserMenu((s) => !s)}>
+                  <Avatar name={me?.user?.name} size={28} />
+                  <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} />
+                </button>
+                {userMenu ? (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setUserMenu(false)} />
+                    <div className="card absolute right-0 z-50 mt-1 p-1.5" style={{ width: 260, boxShadow: 'var(--shadow-lg)' }}>
+                      <div className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
+                        <div className="text-[13px] font-semibold">{me?.user?.name}</div>
+                        <div className="text-[11.5px] muted">{me?.user?.email}</div>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          <span className="badge badge-info">{me?.user?.role_name}</span>
+                          {me?.user?.is_platform_admin ? <span className="badge badge-brand">Platform admin</span> : null}
+                        </div>
+                      </div>
+                      <div className="px-3 py-2 text-[11.5px] muted">
+                        Workspace · {me?.tenant?.name}
+                      </div>
+                      <button
+                        className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
+                        style={{ color: 'var(--danger)' }}
+                        onClick={logout}
+                      >
+                        <LogOut size={14} /> Sign out
+                      </button>
                     </div>
-                  </div>
-                  <div className="px-3 py-2 text-[11.5px] muted">
-                    Workspace · {me?.tenant?.name} ({me?.tenant?.mode === 'internal' ? 'internal' : 'SaaS'})
-                  </div>
-                  <button
-                    className="w-full text-left px-3 py-2 rounded-md text-[13px] flex items-center gap-2"
-                    style={{ color: 'var(--danger)' }}
-                    onClick={logout}
-                  >
-                    <LogOut size={14} /> Sign out
-                  </button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </header>
+                  </>
+                ) : null}
+              </div>
+
+              <button
+                className="btn btn-primary btn-sm whitespace-nowrap shrink-0 ml-1"
+                onClick={() => navigate('/opportunities')}
+              >
+                <Plus size={14} /> Add deal
+              </button>
+            </div>
+          </header>
+        </div>
 
         <main className="page">
           <ApiBanner compact />
@@ -441,6 +573,7 @@ export function AppShell() {
       </div>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
     </div>
   );
 }
