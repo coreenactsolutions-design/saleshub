@@ -207,3 +207,104 @@ function escapeHtml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+
+export async function sendPlanChangeRequestEmail(params: {
+  admins: string[];
+  tenantName: string;
+  tenantCode: string;
+  requesterName: string;
+  requesterEmail: string;
+  currentPlan: string;
+  requestedPlan: string;
+  requestedSeats: number;
+}): Promise<boolean> {
+  const targets = new Set<string>(params.admins.filter(Boolean));
+  if (config.smtp.adminNotifyEmail) {
+    for (const addr of config.smtp.adminNotifyEmail.split(',')) {
+      const clean = addr.trim();
+      if (clean) targets.add(clean);
+    }
+  }
+  const to = [...targets];
+  if (!to.length) return false;
+
+  const baseUrl = (config.appUrl || config.webOrigin || 'http://localhost:5173').replace(/\/+$/, '');
+  const reviewUrl = `${baseUrl}/admin/tenants`;
+
+  return sendMail({
+    to,
+    subject: `[Flo360] Plan change request: ${params.tenantName} (${params.currentPlan} → ${params.requestedPlan})`,
+    text: [
+      'A SaaS workspace has requested a subscription plan change awaiting Super Admin approval.',
+      '',
+      `Workspace     : ${params.tenantName} (${params.tenantCode})`,
+      `Requested by  : ${params.requesterName} <${params.requesterEmail}>`,
+      `Current plan  : ${params.currentPlan.toUpperCase()}`,
+      `Requested plan: ${params.requestedPlan.toUpperCase()} (${params.requestedSeats} seats)`,
+      '',
+      `Review and approve here: ${reviewUrl}`,
+    ].join('\n'),
+    html: `
+      <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">Plan Change Approval Request</h2>
+        <p style="margin:0 0 16px;color:#475569;font-size:14px;">
+          A workspace administrator has requested a plan change that requires your approval.
+        </p>
+        <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px;">
+          <tr><td style="padding:6px 0;color:#64748b;width:130px;">Workspace</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(params.tenantName)} (${escapeHtml(params.tenantCode)})</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;">Requested By</td><td style="padding:6px 0;">${escapeHtml(params.requesterName)} (${escapeHtml(params.requesterEmail)})</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;">Current Plan</td><td style="padding:6px 0;">${escapeHtml(params.currentPlan.toUpperCase())}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;">Requested Plan</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(params.requestedPlan.toUpperCase())} (${params.requestedSeats} seats)</td></tr>
+        </table>
+        <a href="${reviewUrl}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px;">
+          Review in Tenants Admin
+        </a>
+      </div>
+    `,
+  });
+}
+
+export async function sendPlanChangeDecisionEmail(params: {
+  to: string;
+  fullName: string;
+  tenantName: string;
+  requestedPlan: string;
+  approved: boolean;
+  reason?: string | null;
+}): Promise<boolean> {
+  const baseUrl = (config.appUrl || config.webOrigin || 'http://localhost:5173').replace(/\/+$/, '');
+  const settingsUrl = `${baseUrl}/admin/settings`;
+  const planUpper = params.requestedPlan.toUpperCase();
+
+  return sendMail({
+    to: params.to,
+    subject: params.approved
+      ? `[Flo360] Plan change approved — ${params.tenantName} is now on ${planUpper}`
+      : `[Flo360] Plan change request declined — ${params.tenantName}`,
+    text: params.approved
+      ? `Hi ${params.fullName},\n\nYour request to switch ${params.tenantName} to the ${planUpper} plan has been approved by Super Admin and is now active.\n\nView your workspace settings: ${settingsUrl}`
+      : `Hi ${params.fullName},\n\nYour request to switch ${params.tenantName} to the ${planUpper} plan was declined.${params.reason ? `\nReason: ${params.reason}` : ''}`,
+    html: params.approved
+      ? `
+        <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#0f172a;">Plan Change Approved</h2>
+          <p style="margin:0 0 16px;color:#475569;font-size:14px;">
+            Hi ${escapeHtml(params.fullName)},<br/><br/>
+            Your request to move <strong>${escapeHtml(params.tenantName)}</strong> to the <strong>${escapeHtml(planUpper)}</strong> plan has been approved and is now active.
+          </p>
+          <a href="${settingsUrl}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px;">
+            Open Workspace Settings
+          </a>
+        </div>
+      `
+      : `
+        <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+          <h2 style="margin:0 0 8px;color:#0f172a;">Plan Change Declined</h2>
+          <p style="margin:0 0 12px;color:#475569;font-size:14px;">
+            Hi ${escapeHtml(params.fullName)}, your request to move <strong>${escapeHtml(params.tenantName)}</strong> to <strong>${escapeHtml(planUpper)}</strong> was declined.
+          </p>
+          ${params.reason ? `<p style="margin:0;color:#0f172a;font-size:14px;"><strong>Reason:</strong> ${escapeHtml(params.reason)}</p>` : ''}
+        </div>
+      `,
+  });
+}

@@ -23,11 +23,16 @@ export default function AdminSettings() {
   });
 
   const switchPlan = useMutation({
-    mutationFn: (plan: string) => api('/admin/subscription', { method: 'POST', body: { plan } }),
-    onSuccess: async () => {
+    mutationFn: (plan: string) => api<{ data: any }>('/admin/subscription', { method: 'POST', body: { plan } }),
+    onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      await qc.invalidateQueries({ queryKey: ['admin-plan-requests'] });
       await refresh();
-      push('Subscription plan updated');
+      if (res?.data?.pendingApproval) {
+        push('Plan change request sent to Super Admin for approval');
+      } else {
+        push('Subscription plan updated');
+      }
     },
     onError: (e: any) => push(e.message ?? 'Could not update plan', 'error'),
   });
@@ -35,7 +40,9 @@ export default function AdminSettings() {
   if (settings.isLoading) return <Spinner />;
   const tenant = settings.data?.data?.tenant ?? {};
   const sub = settings.data?.data?.subscription ?? me?.subscription ?? {};
+  const pendingPlanRequest = settings.data?.data?.pendingPlanRequest ?? null;
   const plans: any[] = settings.data?.data?.plans ?? [];
+  const isSuperAdmin = Boolean(me?.user?.is_platform_admin);
   const values = form ?? tenant;
   const set = (k: string, v: any) => setForm({ ...values, [k]: v });
 
@@ -137,11 +144,27 @@ export default function AdminSettings() {
             <div className="text-[14px] font-semibold">Plans & billing</div>
           </div>
           <p className="text-[12.5px] muted mb-4">
-            Switch plans anytime to unlock additional modules and team seats for your workspace.
+            {isSuperAdmin
+              ? 'Switch plans anytime to unlock additional modules and team seats for your workspace.'
+              : 'Request a plan change anytime. Changes take effect once approved by the Super Admin.'}
           </p>
+          {pendingPlanRequest ? (
+            <div
+              className="rounded-xl px-4 py-3 mb-4 flex items-center justify-between gap-3 flex-wrap"
+              style={{ background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 40%, var(--line))' }}
+            >
+              <div className="text-[12.5px]">
+                <span className="font-semibold">Pending Super Admin approval:</span>{' '}
+                switch from <strong>{titleCase(pendingPlanRequest.current_plan)}</strong> to{' '}
+                <strong>{titleCase(pendingPlanRequest.requested_plan)}</strong> ({pendingPlanRequest.requested_seats} seats)
+              </div>
+              <span className="badge badge-warning">Pending</span>
+            </div>
+          ) : null}
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
             {plans.map((p) => {
               const isCurrent = (sub.plan ?? tenant.plan) === p.code;
+              const isRequested = pendingPlanRequest?.requested_plan === p.code;
               return (
                 <div
                   key={p.code}
@@ -155,6 +178,7 @@ export default function AdminSettings() {
                     <div className="flex items-center justify-between">
                       <span className="text-[14px] font-semibold">{p.name}</span>
                       {isCurrent ? <span className="badge badge-brand">Current</span> : null}
+                      {!isCurrent && isRequested ? <span className="badge badge-warning">Requested</span> : null}
                     </div>
                     <div className="text-[20px] font-bold mt-1">{inr(p.mrr)}<span className="text-[12px] font-normal muted">/mo</span></div>
                     <div className="text-[12px] muted mt-1">{p.tagline}</div>
@@ -165,11 +189,20 @@ export default function AdminSettings() {
                   </div>
                   {can('tenants:write') ? (
                     <button
-                      className={`btn btn-sm mt-4 w-full ${isCurrent ? '' : 'btn-primary'}`}
-                      disabled={isCurrent || switchPlan.isPending}
+                      className={`btn btn-sm mt-4 w-full ${isCurrent || pendingPlanRequest ? '' : 'btn-primary'}`}
+                      disabled={isCurrent || Boolean(pendingPlanRequest) || switchPlan.isPending}
+                      title={pendingPlanRequest && !isCurrent && !isRequested ? 'Another plan change request is currently pending' : undefined}
                       onClick={() => switchPlan.mutate(p.code)}
                     >
-                      {isCurrent ? 'Active plan' : switchPlan.isPending ? 'Updating…' : `Switch to ${p.name}`}
+                      {isCurrent
+                        ? 'Active plan'
+                        : isRequested
+                          ? 'Awaiting approval'
+                          : switchPlan.isPending && switchPlan.variables === p.code
+                            ? 'Submitting…'
+                            : isSuperAdmin
+                              ? `Switch to ${p.name}`
+                              : `Request ${p.name}`}
                     </button>
                   ) : null}
                 </div>

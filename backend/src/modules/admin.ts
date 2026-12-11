@@ -5,7 +5,12 @@ import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, requireAnyPermission, requirePermission, signToken } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { getPlanSpec, SAAS_PLANS } from '../core/plans';
-import { sendApprovalAcceptedEmail, sendApprovalRejectedEmail } from '../core/mailer';
+import {
+  sendApprovalAcceptedEmail,
+  sendApprovalRejectedEmail,
+  sendPlanChangeDecisionEmail,
+  sendPlanChangeRequestEmail,
+} from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -416,9 +421,26 @@ router.delete(
 router.get(
   '/settings',
   asyncHandler(async (req, res) => {
-    const tenant = await one('SELECT * FROM tenants WHERE id = $1', [req.ctx.tenantId]);
-    const subscription = await one('SELECT * FROM subscriptions WHERE tenant_id = $1', [req.ctx.tenantId]);
-    res.json({ data: { tenant, subscription, entitlements: MODULE_ENTITLEMENTS, plans: SAAS_PLANS } });
+    const [tenant, subscription, pendingPlanRequest] = await Promise.all([
+      one('SELECT * FROM tenants WHERE id = $1', [req.ctx.tenantId]),
+      one('SELECT * FROM subscriptions WHERE tenant_id = $1', [req.ctx.tenantId]),
+      one(
+        `SELECT id, current_plan, requested_plan, requested_seats, status, created_at
+           FROM plan_change_requests
+          WHERE tenant_id = $1 AND status = 'pending'
+          ORDER BY created_at DESC LIMIT 1`,
+        [req.ctx.tenantId],
+      ),
+    ]);
+    res.json({
+      data: {
+        tenant,
+        subscription,
+        pendingPlanRequest,
+        entitlements: MODULE_ENTITLEMENTS,
+        plans: SAAS_PLANS,
+      },
+    });
   }),
 );
 
@@ -429,54 +451,302 @@ router.get(
   }),
 );
 
+async function applyTenantPlanChange(
+  client: any,
+  tenantId: string,
+  planCode: string,
+  requestedSeats: number | undefined,
+  actor: { userId: string; userName: string },
+) {
+  const planSpec = getPlanSpec(planCode);
+  const subRes = await client.query(
+    'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+    [tenantId],
+  ) as { rows: Array<{ seats: number; seats_used: number }> };
+  const current = subRes.rows[0];
+  const nextSeats = requestedSeats !== undefined ? Math.max(planSpec.seats, Number(requestedSeats)) : planSpec.seats;
+  if (current && nextSeats < current.seats_used) {
+    throw conflict(`Cannot reduce seats below active members (${current.seats_used}). Remove members first.`);
+  }
+  await client.query(
+    `UPDATE tenants SET plan = $2, status = 'active', updated_at = now() WHERE id = $1`,
+    [tenantId, planSpec.code],
+  );
+  const nextSub = await client.query(
+    `UPDATE subscriptions
+        SET plan = $2,
+            modules = $3,
+            seats = $4,
+            mrr = $5,
+            status = 'active',
+            renews_on = COALESCE(renews_on, CURRENT_DATE + INTERVAL '1 year')
+      WHERE tenant_id = $1
+      RETURNING *`,
+    [tenantId, planSpec.code, planSpec.modules, nextSeats, planSpec.mrr],
+  );
+  await recordAudit(
+    {
+      tenantId,
+      userId: actor.userId,
+      userName: actor.userName,
+      entity: 'subscriptions',
+      entityId: tenantId,
+      action: 'upgrade',
+      summary: `Updated plan to ${planSpec.name} (${nextSeats} seats)`,
+      changes: { plan: planSpec.code, seats: nextSeats, mrr: planSpec.mrr },
+    },
+    client,
+  );
+  return nextSub.rows[0];
+}
+
 router.post(
   '/subscription',
   requirePermission('tenants:write'),
   asyncHandler(async (req, res) => {
-    const { plan, seats } = req.body ?? {};
+    const { plan, seats, notes } = req.body ?? {};
     const planSpec = getPlanSpec(typeof plan === 'string' ? plan : undefined);
-    const updated = await withTransaction(async (client) => {
-      const subRes = await client.query<{ seats: number; seats_used: number }>(
-        'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+
+    if (req.ctx.isPlatformAdmin) {
+      const updated = await withTransaction((client) =>
+        applyTenantPlanChange(client, req.ctx.tenantId, planSpec.code, seats, req.ctx),
+      );
+      return res.json({ data: updated });
+    }
+
+    const { requestRow, adminEmails } = await withTransaction(async (client) => {
+      const subRes = await client.query<{ plan: string; seats_used: number }>(
+        'SELECT plan, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
         [req.ctx.tenantId],
       );
-      const current = subRes.rows[0];
+      const sub = subRes.rows[0];
+      const currentPlan = sub?.plan ?? 'growth';
       const nextSeats = seats !== undefined ? Math.max(planSpec.seats, Number(seats)) : planSpec.seats;
-      if (current && nextSeats < current.seats_used) {
-        throw conflict(`Cannot reduce seats below active members (${current.seats_used}). Remove members first.`);
+      if (sub && nextSeats < sub.seats_used) {
+        throw conflict(`Cannot request a plan with fewer seats than active members (${sub.seats_used}).`);
       }
-      await client.query(
-        `UPDATE tenants SET plan = $2, status = 'active', updated_at = now() WHERE id = $1`,
-        [req.ctx.tenantId, planSpec.code],
+
+      const existingPending = await client.query<{ id: string }>(
+        `SELECT id FROM plan_change_requests WHERE tenant_id = $1 AND status = 'pending' LIMIT 1`,
+        [req.ctx.tenantId],
       );
-      const nextSub = await client.query(
-        `UPDATE subscriptions
-            SET plan = $2,
-                modules = $3,
-                seats = $4,
-                mrr = $5,
-                status = 'active',
-                renews_on = COALESCE(renews_on, CURRENT_DATE + INTERVAL '1 year')
-          WHERE tenant_id = $1
-          RETURNING *`,
-        [req.ctx.tenantId, planSpec.code, planSpec.modules, nextSeats, planSpec.mrr],
+      if (existingPending.rows[0]) {
+        throw conflict('A plan change request is already pending Super Admin approval.');
+      }
+
+      const reqRes = await client.query(
+        `INSERT INTO plan_change_requests (tenant_id, requested_by, current_plan, requested_plan, requested_seats, notes, status)
+         VALUES ($1,$2,$3,$4,$5,$6,'pending') RETURNING *`,
+        [req.ctx.tenantId, req.ctx.userId, currentPlan, planSpec.code, nextSeats, notes ? String(notes).trim() : null],
       );
+      const createdReq = reqRes.rows[0];
+
+      const admins = await client.query<{ user_id: string; tenant_id: string; email: string }>(
+        `SELECT DISTINCT ON (u.id) u.id AS user_id, tu.tenant_id, u.email
+           FROM users u
+           JOIN tenant_users tu ON tu.user_id = u.id
+          WHERE u.is_platform_admin = true AND u.status = 'active'`,
+      );
+      for (const adm of admins.rows) {
+        await client.query(
+          `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
+           VALUES ($1,$2,$3,$4,'info','/admin/tenants')`,
+          [
+            adm.tenant_id,
+            adm.user_id,
+            `Plan change request: ${req.ctx.tenantName}`,
+            `${req.ctx.userName} requested switch from ${currentPlan.toUpperCase()} to ${planSpec.name}.`,
+          ],
+        );
+      }
+
       await recordAudit(
         {
           tenantId: req.ctx.tenantId,
           userId: req.ctx.userId,
           userName: req.ctx.userName,
-          entity: 'subscriptions',
-          entityId: req.ctx.tenantId,
-          action: 'upgrade',
-          summary: `Updated plan to ${planSpec.name} (${nextSeats} seats)`,
-          changes: { plan: planSpec.code, seats: nextSeats, mrr: planSpec.mrr },
+          entity: 'plan_change_requests',
+          entityId: createdReq.id,
+          action: 'request',
+          summary: `Requested plan change from ${currentPlan} to ${planSpec.code}`,
         },
         client,
       );
-      return nextSub.rows[0];
+
+      return {
+        requestRow: createdReq,
+        adminEmails: admins.rows.map((a) => a.email).filter(Boolean),
+      };
     });
-    res.json({ data: updated });
+
+    await sendPlanChangeRequestEmail({
+      admins: adminEmails,
+      tenantName: req.ctx.tenantName,
+      tenantCode: req.ctx.tenantCode,
+      requesterName: req.ctx.userName,
+      requesterEmail: req.ctx.email,
+      currentPlan: requestRow.current_plan,
+      requestedPlan: requestRow.requested_plan,
+      requestedSeats: requestRow.requested_seats,
+    });
+
+    res.status(202).json({ data: { request: requestRow, pendingApproval: true } });
+  }),
+);
+
+router.get(
+  '/plan-requests',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const rows = await query(
+      `SELECT pcr.*, t.name AS tenant_name, t.code AS tenant_code,
+              u.full_name AS requester_name, u.email AS requester_email,
+              rev.full_name AS reviewed_by_name
+         FROM plan_change_requests pcr
+         JOIN tenants t ON t.id = pcr.tenant_id
+         LEFT JOIN users u ON u.id = pcr.requested_by
+         LEFT JOIN users rev ON rev.id = pcr.reviewed_by
+        ORDER BY CASE WHEN pcr.status = 'pending' THEN 0 ELSE 1 END, pcr.created_at DESC`,
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.post(
+  '/plan-requests/:id/approve',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const result = await withTransaction(async (client) => {
+      const reqRes = await client.query(
+        'SELECT * FROM plan_change_requests WHERE id = $1 FOR UPDATE',
+        [req.params.id],
+      );
+      const pcr = reqRes.rows[0];
+      if (!pcr) throw notFound('Plan change request not found');
+      if (pcr.status !== 'pending') throw conflict(`This request has already been ${pcr.status}`);
+
+      const sub = await applyTenantPlanChange(
+        client,
+        pcr.tenant_id,
+        pcr.requested_plan,
+        pcr.requested_seats,
+        req.ctx,
+      );
+
+      const upd = await client.query(
+        `UPDATE plan_change_requests
+            SET status = 'approved', reviewed_by = $2, reviewed_at = now()
+          WHERE id = $1 RETURNING *`,
+        [pcr.id, req.ctx.userId],
+      );
+
+      if (pcr.requested_by) {
+        await client.query(
+          `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
+           VALUES ($1,$2,$3,$4,'success','/admin/settings')`,
+          [
+            pcr.tenant_id,
+            pcr.requested_by,
+            'Plan change approved',
+            `Your workspace is now on the ${String(pcr.requested_plan).toUpperCase()} plan.`,
+          ],
+        );
+      }
+
+      const tenantMeta = await client.query<{ name: string }>(
+        'SELECT name FROM tenants WHERE id = $1',
+        [pcr.tenant_id],
+      );
+      const requesterMeta = pcr.requested_by
+        ? await client.query<{ email: string; full_name: string }>(
+            'SELECT email, full_name FROM users WHERE id = $1',
+            [pcr.requested_by],
+          )
+        : { rows: [] };
+
+      return {
+        request: upd.rows[0],
+        subscription: sub,
+        tenantName: tenantMeta.rows[0]?.name ?? 'Workspace',
+        requesterEmail: requesterMeta.rows[0]?.email ?? null,
+        requesterName: requesterMeta.rows[0]?.full_name ?? 'Workspace Admin',
+      };
+    });
+
+    if (result.requesterEmail) {
+      await sendPlanChangeDecisionEmail({
+        to: result.requesterEmail,
+        fullName: result.requesterName,
+        tenantName: result.tenantName,
+        requestedPlan: result.request.requested_plan,
+        approved: true,
+      });
+    }
+
+    res.json({ data: result.request });
+  }),
+);
+
+router.post(
+  '/plan-requests/:id/reject',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const reason = req.body?.reason ? String(req.body.reason).trim() : null;
+    const result = await withTransaction(async (client) => {
+      const reqRes = await client.query(
+        `UPDATE plan_change_requests
+            SET status = 'rejected', rejection_reason = $2, reviewed_by = $3, reviewed_at = now()
+          WHERE id = $1 AND status = 'pending'
+          RETURNING *`,
+        [req.params.id, reason, req.ctx.userId],
+      );
+      const pcr = reqRes.rows[0];
+      if (!pcr) throw notFound('Pending plan change request not found');
+
+      if (pcr.requested_by) {
+        await client.query(
+          `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
+           VALUES ($1,$2,$3,$4,'warning','/admin/settings')`,
+          [
+            pcr.tenant_id,
+            pcr.requested_by,
+            'Plan change declined',
+            reason ? `Plan request declined: ${reason}` : 'Your plan change request was declined.',
+          ],
+        );
+      }
+
+      const tenantMeta = await client.query<{ name: string }>(
+        'SELECT name FROM tenants WHERE id = $1',
+        [pcr.tenant_id],
+      );
+      const requesterMeta = pcr.requested_by
+        ? await client.query<{ email: string; full_name: string }>(
+            'SELECT email, full_name FROM users WHERE id = $1',
+            [pcr.requested_by],
+          )
+        : { rows: [] };
+
+      return {
+        request: pcr,
+        tenantName: tenantMeta.rows[0]?.name ?? 'Workspace',
+        requesterEmail: requesterMeta.rows[0]?.email ?? null,
+        requesterName: requesterMeta.rows[0]?.full_name ?? 'Workspace Admin',
+      };
+    });
+
+    if (result.requesterEmail) {
+      await sendPlanChangeDecisionEmail({
+        to: result.requesterEmail,
+        fullName: result.requesterName,
+        tenantName: result.tenantName,
+        requestedPlan: result.request.requested_plan,
+        approved: false,
+        reason,
+      });
+    }
+
+    res.json({ data: result.request });
   }),
 );
 

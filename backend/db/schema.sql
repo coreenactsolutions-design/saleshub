@@ -737,6 +737,25 @@ ALTER TABLE demo_registrations ADD COLUMN IF NOT EXISTS requested_plan text NOT 
 CREATE INDEX IF NOT EXISTS idx_demo_registrations_status ON demo_registrations(status, created_at DESC);
 
 -- ---------------------------------------------------------------------
+-- PLAN CHANGE REQUESTS (tenant request -> Super Admin approval)
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS plan_change_requests (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id        uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  requested_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  current_plan     text NOT NULL,
+  requested_plan   text NOT NULL,
+  requested_seats  int NOT NULL,
+  notes            text,
+  status           text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  reviewed_by      uuid REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at      timestamptz,
+  rejection_reason text,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plan_change_requests_status ON plan_change_requests(status, created_at DESC);
+
+-- ---------------------------------------------------------------------
 -- FLO AI INTELLIGENCE LAYER (tenant-isolated, RBAC-audited)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ai_conversations (

@@ -24,7 +24,8 @@ DECLARE
     'campaigns','campaign_members','partners','deal_registrations',
     'workflows','approvals','documents','portal_users','notifications','sequences',
     'tenants','users','roles','tenant_users','subscriptions','audit_log','demo_registrations',
-    'ai_conversations','ai_messages','ai_actions','ai_usage_logs','ai_knowledge_docs'
+    'ai_conversations','ai_messages','ai_actions','ai_usage_logs','ai_knowledge_docs',
+    'plan_change_requests'
   ];
 BEGIN
   FOREACH t IN ARRAY tables LOOP

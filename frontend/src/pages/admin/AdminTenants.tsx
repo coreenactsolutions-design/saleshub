@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Building2, Eye, EyeOff, LogIn, Trash2 } from 'lucide-react';
+import { AlertTriangle, Building2, Check, Eye, EyeOff, LogIn, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { initials, inr, titleCase } from '@/lib/format';
+import { fmtDateTime, initials, inr, titleCase } from '@/lib/format';
 
 export default function AdminTenants() {
   const { me, refresh, directLoginTenant } = useAuth();
@@ -18,6 +18,36 @@ export default function AdminTenants() {
   const [loggingInId, setLoggingInId] = useState<string | null>(null);
 
   const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[] }>('/admin/tenants') });
+  const planRequests = useQuery({
+    queryKey: ['admin-plan-requests'],
+    queryFn: () => api<{ data: any[] }>('/admin/plan-requests'),
+    enabled: Boolean(me?.user?.is_platform_admin),
+  });
+
+  const approvePlanReq = useMutation({
+    mutationFn: (id: string) => api(`/admin/plan-requests/${id}/approve`, { method: 'POST', body: {} }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['admin-plan-requests'] });
+      await qc.invalidateQueries({ queryKey: ['admin-tenants'] });
+      await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      await refresh();
+      push('Plan change approved and activated');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not approve plan request', 'error'),
+  });
+
+  const rejectPlanReq = useMutation({
+    mutationFn: (id: string) => {
+      const reason = window.prompt('Optional reason for declining this plan change:') ?? '';
+      return api(`/admin/plan-requests/${id}/reject`, { method: 'POST', body: { reason } });
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['admin-plan-requests'] });
+      await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      push('Plan change request declined');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not decline plan request', 'error'),
+  });
 
   const create = useMutation({
     mutationFn: () => api<{ data: any }>('/admin/tenants', { method: 'POST', body: form }),
@@ -78,6 +108,7 @@ export default function AdminTenants() {
     );
   }
   const rows = tenants.data?.data ?? [];
+  const pendingPlanReqs = (planRequests.data?.data ?? []).filter((r: any) => r.status === 'pending');
   const deleteConfirmed =
     Boolean(deleteTarget) &&
     confirmCode.trim().toUpperCase() === String(deleteTarget.code ?? '').trim().toUpperCase();
@@ -93,6 +124,50 @@ export default function AdminTenants() {
           <button className="btn btn-primary btn-sm" onClick={() => setOpen(true)}><Building2 size={14} /> Provision tenant</button>
         ) : null}
       </div>
+
+      {pendingPlanReqs.length > 0 ? (
+        <div className="card mb-4">
+          <div className="px-4 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+            <div>
+              <div className="text-[13.5px] font-semibold">Pending plan change requests</div>
+              <div className="text-[12px] muted">{pendingPlanReqs.length} awaiting Super Admin approval</div>
+            </div>
+            <span className="badge badge-warning">{pendingPlanReqs.length} pending</span>
+          </div>
+          <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+            {pendingPlanReqs.map((r: any) => (
+              <div key={r.id} className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold">
+                    {r.tenant_name} <span className="mono muted">({r.tenant_code})</span>
+                  </div>
+                  <div className="text-[12px] muted mt-0.5">
+                    {titleCase(r.current_plan)} → <strong>{titleCase(r.requested_plan)}</strong> ({r.requested_seats} seats)
+                    {' · '}requested by {r.requester_name ?? r.requester_email ?? 'Workspace Admin'} · {fmtDateTime(r.created_at)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={approvePlanReq.isPending}
+                    onClick={() => approvePlanReq.mutate(r.id)}
+                  >
+                    <Check size={13} /> Approve
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    style={{ color: 'var(--danger)' }}
+                    disabled={rejectPlanReq.isPending}
+                    onClick={() => rejectPlanReq.mutate(r.id)}
+                  >
+                    <X size={13} /> Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="card">
         <div className="table-wrap">
