@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, Moon, Sun } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 function CrmGeometricBackground({ isDark }: { isDark: boolean }) {
   const strokeMain = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.13)';
@@ -490,14 +491,8 @@ export default function Login() {
       {/* Centered Login Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-8">
         <div className="w-full max-w-[428px] login-card-elevated p-7 sm:p-9 flo-enter">
-          <div className="flex items-center gap-2.5 mb-6">
-            <div className="brand-mark" aria-hidden="true">F</div>
-            <span
-              className="text-[19px] font-bold tracking-tight whitespace-nowrap"
-              style={{ fontFamily: 'var(--display)' }}
-            >
-              Flo360
-            </span>
+          <div className="mb-6">
+            <BrandLogo height={36} />
           </div>
 
           <h1

@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Lock, Mail, Sparkles, User } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 const PLANS = [
   {
@@ -60,12 +61,9 @@ export default function Signup() {
       <div className="login-art">
         <div className="grid-lines" />
         <div className="relative">
-          <Link to="/welcome" className="flex items-center gap-2.5 text-white no-underline">
-            <div className="brand-mark">F</div>
-            <div>
-              <div className="text-[17px] font-semibold leading-tight">Flo360</div>
-              <div className="text-[11.5px]" style={{ color: '#94a3b8' }}>by Coreenact Solutions</div>
-            </div>
+          <Link to="/welcome" className="inline-flex flex-col items-start gap-1 text-white no-underline">
+            <BrandLogo height={34} inverted />
+            <div className="text-[11.5px] pl-0.5" style={{ color: '#94a3b8' }}>by Coreenact Solutions</div>
           </Link>
         </div>
 
@@ -90,6 +88,9 @@ export default function Signup() {
 
       <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface)' }}>
         <div className="w-full max-w-[430px]">
+          <div className="lg:hidden mb-5">
+            <BrandLogo height={30} />
+          </div>
           <ApiBanner />
 
           <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Create your workspace</h2>

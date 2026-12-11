@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -81,17 +82,6 @@ const NAV: NavGroup[] = [
     ],
   },
 ];
-
-function BrandEmblem() {
-  return (
-    <div className="brand-mark" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="2.2" strokeDasharray="38 14" />
-        <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="2.2" />
-      </svg>
-    </div>
-  );
-}
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
@@ -440,20 +430,19 @@ export function AppShell() {
     <div className="shell" data-collapsed={collapsed}>
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <BrandEmblem />
-          <div className="brand-text min-w-0 flex-1">
-            <div className="text-[17px] font-bold tracking-tight leading-tight" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
-              Flo360
-            </div>
+          <div className="min-w-0 flex-1 flex items-center">
+            <BrandLogo height={collapsed ? 32 : 30} iconOnly={collapsed} />
           </div>
-          <button
-            className="btn btn-ghost btn-icon btn-sm"
-            style={{ width: 28, height: 28 }}
-            onClick={() => setTenantMenu((s) => !s)}
-            title="Switch workspace"
-          >
-            <ChevronsUpDown size={14} />
-          </button>
+          {!collapsed ? (
+            <button
+              className="btn btn-ghost btn-icon btn-sm"
+              style={{ width: 28, height: 28 }}
+              onClick={() => setTenantMenu((s) => !s)}
+              title="Switch workspace"
+            >
+              <ChevronsUpDown size={14} />
+            </button>
+          ) : null}
         </div>
 
         {tenantMenu ? (
