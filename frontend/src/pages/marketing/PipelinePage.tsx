@@ -74,7 +74,7 @@ export default function PipelinePage() {
   return (
     <MarketingLayout>
       {/* Hero + Breadcrumb */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pt-10 pb-8 flo-enter">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-10 pb-8 flo-enter">
         <Link
           to="/welcome"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium mb-6 hover:underline underline-offset-4"
@@ -121,7 +121,7 @@ export default function PipelinePage() {
       </section>
 
       {/* Interactive Animated Pipeline Stage Simulator */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 py-6 flo-enter-delay-1">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 py-6 flo-enter-delay-1">
         <div className="card card-pad">
           <div className="flex items-center justify-between gap-4 flex-wrap pb-5" style={{ borderBottom: '1px solid var(--line)' }}>
             <div>
@@ -317,7 +317,7 @@ export default function PipelinePage() {
             </div>
             <div className="flex sm:justify-end">
               <Link
-                to={me ? '/opportunities' : '/login?demo=shalv@coreenact.in'}
+                to={me ? '/opportunities' : '/register'}
                 className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
                 style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
               >
@@ -329,7 +329,7 @@ export default function PipelinePage() {
       </section>
 
       {/* Animated Velocity Bars + Interactive Cadence Matrix */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 py-8 flo-enter-delay-2">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8 flo-enter-delay-2">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Animated Quarterly Velocity Graph */}
           <div className="card card-pad flex flex-col justify-between">
@@ -455,7 +455,7 @@ export default function PipelinePage() {
       </section>
 
       {/* Editorial Mechanics Grid */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 py-8">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {PIPELINE_MECHANICS.map((item) => (
             <div key={item.num} className="card card-pad">

@@ -9,6 +9,7 @@ import CapabilitiesPage from '@/pages/marketing/CapabilitiesPage';
 import ImpactPage from '@/pages/marketing/ImpactPage';
 import DemoPage from '@/pages/marketing/DemoPage';
 import Login from '@/pages/auth/Login';
+import Register from '@/pages/auth/Register';
 import Dashboard from '@/pages/workspace/Dashboard';
 import Activities from '@/pages/workspace/Activities';
 
@@ -46,6 +47,7 @@ import Reports from '@/pages/insights/Reports';
 import Portal from '@/pages/insights/Portal';
 
 import AdminUsers from '@/pages/admin/AdminUsers';
+import AdminRegistrations from '@/pages/admin/AdminRegistrations';
 import AdminRoles from '@/pages/admin/AdminRoles';
 import AdminTenants from '@/pages/admin/AdminTenants';
 import AdminAudit from '@/pages/admin/AdminAudit';
@@ -84,6 +86,7 @@ export default function App() {
       <Route path="/explore/impact" element={<ImpactPage />} />
       <Route path="/explore/demo" element={<DemoPage />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
       <Route
         element={
           <Protected>
@@ -127,6 +130,7 @@ export default function App() {
         <Route path="/reports" element={<Guarded permission="reports:read"><Reports /></Guarded>} />
         <Route path="/portal" element={<Guarded permission="portal:read"><Portal /></Guarded>} />
 
+        <Route path="/admin/registrations" element={<Guarded permission="tenants:read"><AdminRegistrations /></Guarded>} />
         <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
         <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />

@@ -232,7 +232,7 @@ button { font-family: inherit; }
 
 .main { min-width: 0; display: flex; flex-direction: column; background: var(--surface-2); }
 .topbar-wrap {
-  padding: 14px 22px 0; position: sticky; top: 0; z-index: 30;
+  padding: 10px 14px 0; position: sticky; top: 0; z-index: 30;
   background: linear-gradient(180deg, var(--surface-2) 78%, transparent 100%);
 }
 .topbar {
@@ -240,7 +240,7 @@ button { font-family: inherit; }
   border: 1px solid var(--line); border-radius: 16px;
   background: var(--surface); box-shadow: var(--shadow-sm);
 }
-.page { padding: 16px 22px 48px; max-width: 1560px; width: 100%; margin: 0 auto; }
+.page { padding: 12px 14px 36px; width: 100%; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
 .page-title { font-family: var(--display); font-size: 22px; font-weight: 650; letter-spacing: -.025em; margin: 0; }
 .page-sub { font-size: 13px; color: var(--ink-muted); margin-top: 3px; }

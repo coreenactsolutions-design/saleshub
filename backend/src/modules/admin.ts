@@ -336,4 +336,204 @@ router.get(
   }),
 );
 
+/* ----------------------- DEMO REGISTRATIONS (SUPERADMIN) --------------- */
+router.get(
+  '/registrations',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const rows = await query(
+      `SELECT dr.id, dr.full_name, dr.email, dr.phone, dr.company_name, dr.team_size,
+              dr.focus_area, dr.notes, dr.status, dr.assigned_tenant_id, dr.assigned_role_id,
+              dr.reviewed_by, dr.reviewed_at, dr.rejection_reason, dr.created_user_id, dr.created_at,
+              t.name AS assigned_tenant_name, r.name AS assigned_role_name,
+              rev.full_name AS reviewed_by_name
+         FROM demo_registrations dr
+         LEFT JOIN tenants t ON t.id = dr.assigned_tenant_id
+         LEFT JOIN roles r ON r.id = dr.assigned_role_id
+         LEFT JOIN users rev ON rev.id = dr.reviewed_by
+        ORDER BY CASE WHEN dr.status = 'pending' THEN 0 ELSE 1 END, dr.created_at DESC`,
+    );
+    const workspaces = await query(
+      `SELECT id, name, code, mode, plan FROM tenants WHERE status = 'active' ORDER BY mode DESC, name`,
+    );
+    const roles = await query(
+      `SELECT id, tenant_id, code, name FROM roles ORDER BY is_system DESC, name`,
+    );
+    const pendingCount = rows.filter((r: any) => r.status === 'pending').length;
+    res.json({ data: rows, meta: { pendingCount, workspaces, roles } });
+  }),
+);
+
+router.post(
+  '/registrations/:id/approve',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const { tenantId, roleId, provisionWorkspace, workspaceName } = req.body ?? {};
+
+    const result = await withTransaction(async (client) => {
+      const regRes = await client.query(
+        'SELECT * FROM demo_registrations WHERE id = $1 FOR UPDATE',
+        [req.params.id],
+      );
+      const reg = regRes.rows[0];
+      if (!reg) throw notFound('Registration not found');
+      if (reg.status !== 'pending') {
+        throw conflict(`This registration has already been ${reg.status}`);
+      }
+
+      let targetTenantId: string = tenantId || req.ctx.tenantId;
+      let targetRoleId: string | null = roleId || null;
+
+      if (provisionWorkspace) {
+        const wsName = String(workspaceName || reg.company_name).trim();
+        const baseCode = wsName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'DEMO';
+        const uniqueCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
+        const tRes = await client.query(
+          `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status)
+           VALUES ($1,$2,$3,'saas','growth','29',$4,'active') RETURNING id`,
+          [uniqueCode, wsName, wsName, wsName.slice(0, 2).toUpperCase()],
+        );
+        targetTenantId = tRes.rows[0].id;
+        for (const role of DEFAULT_ROLES) {
+          await client.query(
+            `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
+             VALUES ($1,$2,$3,$4,$5,true)`,
+            [targetTenantId, role.code, role.name, role.description, role.permissions],
+          );
+        }
+        await client.query(
+          `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, renews_on)
+           VALUES ($1,'growth',$2,25,0,'active', CURRENT_DATE + INTERVAL '1 year')`,
+          [targetTenantId, MODULE_ENTITLEMENTS],
+        );
+        const adminRole = await client.query<{ id: string }>(
+          `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
+          [targetTenantId],
+        );
+        targetRoleId = adminRole.rows[0]?.id ?? null;
+      }
+
+      if (!targetRoleId) {
+        const defaultRole = await client.query<{ id: string }>(
+          `SELECT id FROM roles
+            WHERE tenant_id = $1 AND code IN ('sales_director', 'sales_manager', 'tenant_admin', 'account_executive')
+            ORDER BY CASE code WHEN 'sales_director' THEN 0 WHEN 'sales_manager' THEN 1 WHEN 'tenant_admin' THEN 2 ELSE 3 END
+            LIMIT 1`,
+          [targetTenantId],
+        );
+        if (defaultRole.rows[0]) {
+          targetRoleId = defaultRole.rows[0].id;
+        } else {
+          const anyRole = await client.query<{ id: string }>(
+            'SELECT id FROM roles WHERE tenant_id = $1 OR tenant_id IS NULL LIMIT 1',
+            [targetTenantId],
+          );
+          if (!anyRole.rows[0]) throw badRequest('No role found for the selected workspace');
+          targetRoleId = anyRole.rows[0].id;
+        }
+      }
+
+      let userRes = await client.query('SELECT * FROM users WHERE lower(email) = lower($1)', [reg.email]);
+      if (!userRes.rows[0]) {
+        const initials = String(reg.full_name)
+          .split(' ')
+          .map((s: string) => s[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+        userRes = await client.query(
+          `INSERT INTO users (email, full_name, password_hash, phone, avatar_initials, status)
+           VALUES (lower($1), $2, $3, $4, $5, 'active') RETURNING *`,
+          [reg.email, reg.full_name, reg.password_hash, reg.phone ?? null, initials || 'FL'],
+        );
+      }
+      const user = userRes.rows[0];
+
+      const existingMember = await client.query(
+        'SELECT id FROM tenant_users WHERE tenant_id = $1 AND user_id = $2',
+        [targetTenantId, user.id],
+      );
+      if (!existingMember.rows[0]) {
+        await client.query(
+          `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
+           VALUES ($1,$2,$3,$4,'active')`,
+          [targetTenantId, user.id, targetRoleId, reg.focus_area ?? 'Demo Access'],
+        );
+        await client.query(
+          'UPDATE subscriptions SET seats_used = seats_used + 1 WHERE tenant_id = $1',
+          [targetTenantId],
+        );
+      }
+
+      const updated = await client.query(
+        `UPDATE demo_registrations
+            SET status = 'approved',
+                assigned_tenant_id = $2,
+                assigned_role_id = $3,
+                reviewed_by = $4,
+                reviewed_at = now(),
+                created_user_id = $5
+          WHERE id = $1
+          RETURNING id, full_name, email, phone, company_name, team_size, focus_area, notes,
+                    status, assigned_tenant_id, assigned_role_id, reviewed_by, reviewed_at, created_user_id, created_at`,
+        [reg.id, targetTenantId, targetRoleId, req.ctx.userId, user.id],
+      );
+
+      await client.query(
+        `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
+         VALUES ($1,$2,'Welcome to Flo360','Your workspace registration has been approved.','success','/')`,
+        [targetTenantId, user.id],
+      );
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'registrations',
+          entityId: reg.id,
+          action: 'approve',
+          summary: `Approved live demo registration for ${reg.full_name} (${reg.company_name})`,
+          changes: { tenant_id: targetTenantId, role_id: targetRoleId, provisionWorkspace: Boolean(provisionWorkspace) },
+        },
+        client,
+      );
+
+      return updated.rows[0];
+    });
+
+    res.json({ data: result });
+  }),
+);
+
+router.post(
+  '/registrations/:id/reject',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const { reason } = req.body ?? {};
+    const row = await one(
+      `UPDATE demo_registrations
+          SET status = 'rejected',
+              rejection_reason = $2,
+              reviewed_by = $3,
+              reviewed_at = now()
+        WHERE id = $1 AND status = 'pending'
+        RETURNING id, full_name, email, company_name, status, rejection_reason, reviewed_at`,
+      [req.params.id, reason ? String(reason).trim() : null, req.ctx.userId],
+    );
+    if (!row) throw notFound('Pending registration not found');
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'registrations',
+      entityId: req.params.id,
+      action: 'reject',
+      summary: `Declined live demo registration for ${row.full_name} (${row.company_name})`,
+      changes: { reason: reason ?? null },
+    });
+    res.json({ data: row });
+  }),
+);
+
 export default router;

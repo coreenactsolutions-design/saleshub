@@ -20,9 +20,9 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
       {/* Top Bar Contract: 3 zones — Wordmark | 4 concise single-line nav links | 1 primary CTA */}
-      <div className="sticky top-0 z-40 px-4 sm:px-8 pt-3">
+      <div className="sticky top-0 z-40 px-3 sm:px-5 pt-2">
         <header
-          className="max-w-[1320px] mx-auto flex items-center justify-between gap-8 px-5 h-16 rounded-2xl"
+          className="max-w-[1520px] mx-auto flex items-center justify-between gap-8 px-4 sm:px-5 h-16 rounded-2xl"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-sm)' }}
         >
           <Link
@@ -69,7 +69,7 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1">{children}</main>
 
       {/* Quiet Footer */}
-      <footer className="max-w-[1320px] w-full mx-auto px-4 sm:px-8 py-8 mt-8" style={{ borderTop: '1px solid var(--line)' }}>
+      <footer className="max-w-[1520px] w-full mx-auto px-3 sm:px-5 py-6 mt-4" style={{ borderTop: '1px solid var(--line)' }}>
         <div className="flex items-center justify-between gap-4 flex-wrap text-[12.5px]" style={{ color: 'var(--ink-muted)' }}>
           <Link to="/welcome" className="flex items-center gap-2 font-semibold" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
             Flo360 · Enterprise Sales &amp; Commercial Operations

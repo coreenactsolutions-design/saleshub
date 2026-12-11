@@ -79,7 +79,7 @@ export default function CapabilitiesPage() {
   return (
     <MarketingLayout>
       {/* Page Header */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pt-10 pb-8 flo-enter">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-10 pb-8 flo-enter">
         <Link
           to="/welcome"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium mb-6 hover:underline underline-offset-4"
@@ -137,7 +137,7 @@ export default function CapabilitiesPage() {
       </section>
 
       {/* Interactive Module Showcase with Animated Graphics */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pb-10">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pb-10">
         <div key={activeTab} className="card card-pad flo-enter">
           <div className="flex items-start justify-between gap-6 flex-wrap pb-6" style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="max-w-[680px]">
@@ -152,7 +152,7 @@ export default function CapabilitiesPage() {
               </p>
             </div>
             <Link
-              to={me ? (activeTab === 'excel' ? '/leads' : activeTab === 'gst' ? '/invoices' : activeTab === 'delivery' ? '/projects' : '/admin/roles') : '/login?demo=shalv@coreenact.in'}
+              to={me ? (activeTab === 'excel' ? '/leads' : activeTab === 'gst' ? '/invoices' : activeTab === 'delivery' ? '/projects' : '/admin/roles') : '/register'}
               className="btn btn-primary shrink-0"
             >
               Open Live Module <ArrowRight size={14} />
@@ -488,7 +488,7 @@ export default function CapabilitiesPage() {
       </section>
 
       {/* Comparison Matrix */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pb-10">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pb-10">
         <div className="card card-pad">
           <h2 className="text-[20px] font-bold tracking-tight mb-4" style={{ fontFamily: 'var(--display)' }}>
             Why Teams Replace Disconnected Tools with Flo360

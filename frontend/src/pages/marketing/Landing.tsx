@@ -5,6 +5,7 @@ import {
   MessageSquare, Paperclip, Pause, Play, Receipt, ShieldCheck, SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
 import { Avatar } from '@/components/ui/Primitives';
 import { inr, inrShort } from '@/lib/format';
@@ -144,6 +145,8 @@ export default function Landing() {
   const [leadEmail, setLeadEmail] = useState('');
   const [leadCompany, setLeadCompany] = useState('');
   const [teamSize, setTeamSize] = useState('25-100');
+  const [leadPassword, setLeadPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
@@ -162,7 +165,7 @@ export default function Landing() {
   const annualGain = (projectedLiftRevenue - currentPipelineRevenue) * 12;
   const baselineRatio = Math.max(0.45, Math.min(0.85, currentPipelineRevenue / Math.max(1, projectedLiftRevenue)));
 
-  const handleDemoSubmit = (e: React.FormEvent) => {
+  const handleDemoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     if (!leadName.trim() || !leadCompany.trim()) {
@@ -173,13 +176,35 @@ export default function Landing() {
       setFormError('Please enter a valid work email address.');
       return;
     }
-    setSubmitted(true);
+    if (leadPassword.length < 6) {
+      setFormError('Please create a password with at least 6 characters.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await api('/auth/register-demo', {
+        method: 'POST',
+        body: {
+          fullName: leadName.trim(),
+          email: leadEmail.trim(),
+          companyName: leadCompany.trim(),
+          teamSize,
+          focusArea: 'Pipeline & CRM',
+          password: leadPassword,
+        },
+      });
+      setSubmitted(true);
+    } catch (err: any) {
+      setFormError(err?.message ?? 'Could not submit registration.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <MarketingLayout>
       {/* Kinetic Hero Stage */}
-      <section id="top" className="max-w-[1320px] mx-auto px-4 sm:px-8 pt-10 pb-10">
+      <section id="top" className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-6 pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-[1.02fr_0.98fr] gap-8 items-stretch">
           {/* Left Hero Copy + Stage Controls */}
           <div className="flex flex-col justify-between py-2 flo-enter">
@@ -203,7 +228,7 @@ export default function Landing() {
 
               <div className="mt-8 flex items-center gap-5 flex-wrap">
                 <Link
-                  to={me ? '/' : '/login?demo=shalv@coreenact.in'}
+                  to={me ? '/' : '/register'}
                   className="btn btn-primary h-11 px-6 text-[14px] whitespace-nowrap shrink-0"
                 >
                   Open Live Demo <ArrowRight size={15} />
@@ -456,7 +481,7 @@ export default function Landing() {
       </section>
 
       {/* Interactive 4-Act Kinetic Commercial Flow */}
-      <section id="capabilities" className="max-w-[1320px] mx-auto px-4 sm:px-8 py-12">
+      <section id="capabilities" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="flex items-end justify-between gap-4 flex-wrap mb-7">
           <div className="max-w-[660px]">
             <div className="text-[12.5px] font-semibold muted mb-2">End-to-End Revenue Architecture</div>
@@ -673,7 +698,7 @@ export default function Landing() {
       </section>
 
       {/* Living Activity Heatmap + Proof + Interactive ROI Calculator */}
-      <section id="impact" className="max-w-[1320px] mx-auto px-4 sm:px-8 py-12">
+      <section id="impact" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.05fr] gap-6 items-stretch">
           {/* Left: Live Breathing Activity Matrix + Customer Case Proof */}
           <div className="space-y-4 flex flex-col justify-between">
@@ -830,7 +855,7 @@ export default function Landing() {
               </div>
               <div className="flex items-end justify-end">
                 <Link
-                  to={me ? '/' : '/login?demo=shalv@coreenact.in'}
+                  to={me ? '/' : '/register'}
                   className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
                   style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
                 >
@@ -843,7 +868,7 @@ export default function Landing() {
       </section>
 
       {/* Lead Capture / Demo Request Section */}
-      <section id="demo-request" className="max-w-[1320px] mx-auto px-4 sm:px-8 py-12">
+      <section id="demo-request" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
         <div className="card card-pad grid grid-cols-1 lg:grid-cols-[1fr_1fr] gap-8 items-center">
           <div>
             <div className="text-[12.5px] font-semibold muted mb-2">7-Day Guided Launch</div>
@@ -851,10 +876,10 @@ export default function Landing() {
               className="text-[26px] sm:text-[32px] font-bold tracking-tight leading-tight"
               style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
             >
-              Schedule a guided sales pipeline walkthrough.
+              Register for your guided Flo360 sandbox.
             </h2>
             <p className="mt-3 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              Share your team details and we will configure a multi-tenant Flo360 sandbox pre-loaded with your product catalogue, GST state codes, and Excel lead import templates.
+              Submit your company details below. Your request goes straight to our Super Admin for approval and workspace role setup.
             </p>
             <div className="mt-5 space-y-2 text-[13px]" style={{ color: 'var(--ink-soft)' }}>
               <div className="flex items-center gap-2"><Check size={15} style={{ color: 'var(--success)' }} /> Day 1: Excel lead &amp; customer master migration</div>
@@ -866,14 +891,14 @@ export default function Landing() {
           {submitted ? (
             <div className="rounded-2xl p-6 flo-enter" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
               <div className="text-[18px] font-semibold" style={{ fontFamily: 'var(--display)' }}>
-                Walkthrough request received
+                Registration sent for Super Admin approval
               </div>
               <p className="mt-2 text-[13.5px]" style={{ color: 'var(--ink-soft)' }}>
-                Thanks, {leadName}. Your request for <strong>{leadCompany}</strong> ({teamSize} seats) is logged for {leadEmail}. You can also explore the live workspace right now.
+                Thanks, {leadName}. Your registration for <strong>{leadCompany}</strong> ({teamSize} seats) is now in the Super Admin queue. Once approved, sign in using <strong>{leadEmail}</strong>.
               </p>
               <div className="mt-5 flex items-center gap-3 flex-wrap">
-                <Link to="/login?demo=shalv@coreenact.in" className="btn btn-primary btn-sm">
-                  Explore Live Workspace <ArrowRight size={14} />
+                <Link to="/login" className="btn btn-primary btn-sm">
+                  Sign in once approved <ArrowRight size={14} />
                 </Link>
                 <button
                   type="button"
@@ -883,6 +908,7 @@ export default function Landing() {
                     setLeadName('');
                     setLeadEmail('');
                     setLeadCompany('');
+                    setLeadPassword('');
                   }}
                 >
                   Submit another
@@ -915,7 +941,7 @@ export default function Landing() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
                   <label className="label" htmlFor="landing-company">Company name</label>
                   <input
@@ -940,6 +966,17 @@ export default function Landing() {
                     <option value="500+">500+ reps</option>
                   </select>
                 </div>
+                <div>
+                  <label className="label" htmlFor="landing-pass">Password</label>
+                  <input
+                    id="landing-pass"
+                    type="password"
+                    className="input"
+                    placeholder="Min 6 chars"
+                    value={leadPassword}
+                    onChange={(e) => setLeadPassword(e.target.value)}
+                  />
+                </div>
               </div>
 
               {formError ? (
@@ -948,8 +985,8 @@ export default function Landing() {
                 </div>
               ) : null}
 
-              <button type="submit" className="btn btn-primary w-full h-11">
-                Schedule Discovery Call <ArrowRight size={15} />
+              <button type="submit" className="btn btn-primary w-full h-11" disabled={submitting}>
+                {submitting ? 'Submitting for approval…' : 'Register for Demo Approval'} <ArrowRight size={15} />
               </button>
             </form>
           )}

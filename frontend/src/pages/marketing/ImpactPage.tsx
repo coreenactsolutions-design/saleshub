@@ -97,7 +97,7 @@ export default function ImpactPage() {
   return (
     <MarketingLayout>
       {/* Header */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pt-10 pb-8 flo-enter">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-10 pb-8 flo-enter">
         <Link
           to="/welcome"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium mb-6 hover:underline underline-offset-4"
@@ -127,7 +127,7 @@ export default function ImpactPage() {
       </section>
 
       {/* Interactive Cohort Trajectory Chart + ROI Estimator */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pb-10 flo-enter-delay-1">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pb-10 flo-enter-delay-1">
         <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-6 items-stretch">
           {/* Animated Cohort Comparison Chart */}
           <div className="card card-pad flex flex-col justify-between">
@@ -298,7 +298,7 @@ export default function ImpactPage() {
               </div>
               <div className="flex justify-end">
                 <Link
-                  to={me ? '/reports' : '/login?demo=shalv@coreenact.in'}
+                  to={me ? '/reports' : '/register'}
                   className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
                   style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
                 >
@@ -311,7 +311,7 @@ export default function ImpactPage() {
       </section>
 
       {/* Case Studies with Mini SVG Trajectory Sparklines */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pb-12 flo-enter-delay-2">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pb-12 flo-enter-delay-2">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {CASE_STUDIES.map((cs) => (
             <div key={cs.headline} className="card card-pad flex flex-col justify-between">

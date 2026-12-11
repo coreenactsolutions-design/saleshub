@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Calendar, Check } from 'lucide-react';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
+import { api } from '@/lib/api';
 
 const FOCUS_TRACKS = [
   {
@@ -33,13 +34,15 @@ export default function DemoPage() {
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
   const [teamSize, setTeamSize] = useState('25-100');
+  const [password, setPassword] = useState('');
   const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   const track = FOCUS_TRACKS.find((f) => f.id === focusId) ?? FOCUS_TRACKS[0];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!name.trim() || !company.trim()) {
@@ -50,13 +53,36 @@ export default function DemoPage() {
       setError('Please enter a valid work email address.');
       return;
     }
-    setSubmitted(true);
+    if (password.length < 6) {
+      setError('Please choose a password with at least 6 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/auth/register-demo', {
+        method: 'POST',
+        body: {
+          fullName: name.trim(),
+          email: email.trim(),
+          companyName: company.trim(),
+          teamSize,
+          focusArea: track.label,
+          password,
+          notes: notes.trim(),
+        },
+      });
+      setSubmitted(true);
+    } catch (err: any) {
+      setError(err?.message ?? 'Could not submit registration.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <MarketingLayout>
       {/* Header */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pt-10 pb-8 flo-enter">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-6 pb-6 flo-enter">
         <Link
           to="/welcome"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium mb-6 hover:underline underline-offset-4"
@@ -86,7 +112,7 @@ export default function DemoPage() {
       </section>
 
       {/* Main Split: Animated 7-Day Blueprint + Validated Form */}
-      <section className="max-w-[1320px] mx-auto px-4 sm:px-8 pb-10 flo-enter-delay-1">
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pb-8 flo-enter-delay-1">
         <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-6 items-stretch">
           {/* Left Column: Animated Onboarding Timeline */}
           <div className="flex flex-col">
@@ -160,14 +186,14 @@ export default function DemoPage() {
                   <Check size={20} />
                 </div>
                 <h2 className="text-[22px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                  Walkthrough scheduled for {company}
+                  Registration submitted for {company}
                 </h2>
                 <p className="mt-2 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                  Thanks, {name}. We logged your sandbox request for <strong>{teamSize} reps</strong> focused on <strong>{track.label}</strong> and sent confirmation details to <strong>{email}</strong>.
+                  Thanks, {name}. Your registration for <strong>{teamSize} reps</strong> focused on <strong>{track.label}</strong> has been sent to our Super Admin for approval. Once approved, sign in with <strong>{email}</strong>.
                 </p>
                 <div className="mt-6 flex items-center gap-3 flex-wrap">
-                  <Link to="/login?demo=shalv@coreenact.in" className="btn btn-primary">
-                    Launch Live Sandbox Now <ArrowRight size={14} />
+                  <Link to="/login" className="btn btn-primary">
+                    Sign In Once Approved <ArrowRight size={14} />
                   </Link>
                   <button
                     type="button"
@@ -177,6 +203,7 @@ export default function DemoPage() {
                       setName('');
                       setEmail('');
                       setCompany('');
+                      setPassword('');
                       setNotes('');
                     }}
                   >
@@ -245,6 +272,17 @@ export default function DemoPage() {
                     </div>
                   </div>
                   <div>
+                    <label className="label" htmlFor="demo-password">Create password (min 6 chars)</label>
+                    <input
+                      id="demo-password"
+                      type="password"
+                      className="input"
+                      placeholder="Choose a password for your account"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                  <div>
                     <label className="label" htmlFor="demo-notes">Current tools or workflow goals (optional)</label>
                     <textarea
                       id="demo-notes"
@@ -261,8 +299,8 @@ export default function DemoPage() {
                     </div>
                   ) : null}
 
-                  <button type="submit" className="btn btn-primary w-full h-11">
-                    Schedule Discovery Call <ArrowRight size={15} />
+                  <button type="submit" className="btn btn-primary w-full h-11" disabled={busy}>
+                    {busy ? 'Submitting for approval…' : 'Submit Registration for Approval'} <ArrowRight size={15} />
                   </button>
                 </form>
               </div>

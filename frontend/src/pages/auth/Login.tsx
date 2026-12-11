@@ -192,6 +192,12 @@ export default function Login() {
           <p className="text-[11.5px] muted mt-5">
             Demo accounts share the password <span className="mono">Flo360@123</span>.
           </p>
+          <div className="mt-3 pt-3 text-[12.5px] flex items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+            <span className="muted">Need your own demo access?</span>
+            <Link to="/register" className="font-semibold hover:underline" style={{ color: 'var(--accent-sky-strong)' }}>
+              Register for approval →
+            </Link>
+          </div>
         </div>
       </div>
     </div>
