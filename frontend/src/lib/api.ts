@@ -13,16 +13,50 @@ export const apiBase = (
   (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
 ).replace(/\/+$/, '');
 
+let memoryToken: string | null = null;
+let memoryTheme: 'light' | 'dark' = 'light';
+
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => {
+    try {
+      return localStorage.getItem(TOKEN_KEY) ?? memoryToken;
+    } catch {
+      return memoryToken;
+    }
+  },
+  set: (t: string) => {
+    memoryToken = t;
+    try {
+      localStorage.setItem(TOKEN_KEY, t);
+    } catch {
+      // Fall back to in-memory token when storage is restricted
+    }
+  },
+  clear: () => {
+    memoryToken = null;
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore storage restriction errors
+    }
+  },
 };
 
 export const themeStore = {
-  get: (): 'light' | 'dark' => (localStorage.getItem(THEME_KEY) as 'light' | 'dark') ?? 'light',
+  get: (): 'light' | 'dark' => {
+    try {
+      return (localStorage.getItem(THEME_KEY) as 'light' | 'dark') ?? memoryTheme;
+    } catch {
+      return memoryTheme;
+    }
+  },
   set: (t: 'light' | 'dark') => {
-    localStorage.setItem(THEME_KEY, t);
+    memoryTheme = t;
+    try {
+      localStorage.setItem(THEME_KEY, t);
+    } catch {
+      // Ignore storage restriction errors
+    }
     document.documentElement.setAttribute('data-theme', t);
   },
 };
