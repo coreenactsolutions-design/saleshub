@@ -11,6 +11,157 @@ const router = Router();
 router.use(authenticate);
 
 /* ------------------------------- LEADS ------------------------------- */
+router.post(
+  '/leads/bulk',
+  requirePermission('leads:write'),
+  asyncHandler(async (req, res) => {
+    const rawRows = req.body?.rows;
+    const defaultOwnerId: string | null = req.body?.defaultOwnerId || null;
+    if (!Array.isArray(rawRows) || rawRows.length === 0) {
+      throw badRequest('At least one lead row is required for bulk import');
+    }
+    if (rawRows.length > 500) {
+      throw badRequest('Maximum 500 leads can be imported per batch');
+    }
+
+    const teamRows = await query<{ id: string; full_name: string; email: string }>(
+      `SELECT u.id, u.full_name, u.email
+         FROM tenant_users tu
+         JOIN users u ON u.id = tu.user_id
+        WHERE tu.tenant_id = $1 AND tu.status <> 'disabled'`,
+      [req.ctx.tenantId],
+    );
+    const byEmail = new Map(teamRows.map((u) => [u.email.toLowerCase(), u.id]));
+    const byName = new Map(teamRows.map((u) => [u.full_name.toLowerCase(), u.id]));
+
+    const validStatuses = new Set(['new', 'assigned', 'contacted', 'qualified']);
+    const errors: { row: number; message: string }[] = [];
+    const createdIds: string[] = [];
+
+    await withTransaction(async (client) => {
+      for (let i = 0; i < rawRows.length; i++) {
+        const r = rawRows[i] ?? {};
+        const subject = String(r.subject ?? '').trim();
+        const contactName = String(r.contact_name ?? '').trim();
+        if (!subject || !contactName) {
+          errors.push({ row: i + 1, message: 'Subject and Contact Name are required' });
+          continue;
+        }
+
+        const ownerKey = String(r.owner_email ?? r.owner_name ?? r.owner ?? '').trim().toLowerCase();
+        const resolvedOwner =
+          (r.owner_id && teamRows.some((u) => u.id === r.owner_id) ? String(r.owner_id) : null) ??
+          byEmail.get(ownerKey) ??
+          byName.get(ownerKey) ??
+          defaultOwnerId ??
+          null;
+
+        const rawStatus = String(r.status ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+        const status = validStatuses.has(rawStatus)
+          ? rawStatus
+          : resolvedOwner
+            ? 'assigned'
+            : 'new';
+
+        const products: string[] = Array.isArray(r.product_interest)
+          ? r.product_interest.map((p: unknown) => String(p).trim()).filter(Boolean)
+          : String(r.product_interest ?? '')
+              .split(/[,;|]/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+
+        const numericVal = Number(String(r.estimated_value ?? 0).replace(/[^0-9.-]/g, ''));
+        const estimatedValue = Number.isFinite(numericVal) && numericVal >= 0 ? numericVal : 0;
+
+        const budgetConfirmed =
+          typeof r.budget_confirmed === 'boolean'
+            ? r.budget_confirmed
+            : ['true', 'yes', '1', 'y'].includes(String(r.budget_confirmed ?? '').trim().toLowerCase());
+
+        const rawFollowUp = String(r.next_follow_up ?? '').trim();
+        const nextFollowUp = /^\d{4}-\d{2}-\d{2}$/.test(rawFollowUp) ? rawFollowUp : null;
+
+        const source = String(r.source ?? 'website').trim().toLowerCase().replace(/\s+/g, '_') || 'website';
+        const timeline = r.timeline ? String(r.timeline).trim().toLowerCase().replace(/\s+/g, '_') : null;
+        const authority = r.authority ? String(r.authority).trim().toLowerCase().replace(/\s+/g, '_') : null;
+
+        const score = scoreLead({
+          email: r.email,
+          phone: r.phone,
+          estimated_value: estimatedValue,
+          budget_confirmed: budgetConfirmed,
+          authority,
+          timeline,
+          product_interest: products,
+        });
+
+        const code = await nextCode(req.ctx.tenantId, 'lead', client);
+        const ins = await client.query<{ id: string }>(
+          `INSERT INTO leads (
+             tenant_id, code, subject, contact_name, company_name, email, phone,
+             designation, website, industry, company_size, source, product_interest,
+             estimated_value, requirement, budget_confirmed, authority, timeline,
+             score, owner_id, territory, status, next_follow_up
+           )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+           RETURNING id`,
+          [
+            req.ctx.tenantId,
+            code,
+            subject,
+            contactName,
+            r.company_name ? String(r.company_name).trim() : null,
+            r.email ? String(r.email).trim() : null,
+            r.phone ? String(r.phone).trim() : null,
+            r.designation ? String(r.designation).trim() : null,
+            r.website ? String(r.website).trim() : null,
+            r.industry ? String(r.industry).trim() : null,
+            r.company_size ? String(r.company_size).trim() : null,
+            source,
+            products,
+            estimatedValue,
+            r.requirement ? String(r.requirement).trim() : null,
+            budgetConfirmed,
+            authority,
+            timeline,
+            score,
+            resolvedOwner,
+            r.territory ? String(r.territory).trim() : null,
+            status,
+            nextFollowUp,
+          ],
+        );
+        createdIds.push(ins.rows[0].id);
+      }
+
+      if (createdIds.length > 0) {
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'leads',
+            entityId: createdIds[0],
+            action: 'bulk_import',
+            summary: `Bulk imported ${createdIds.length} leads from Excel`,
+            changes: { count: createdIds.length, skipped: errors.length },
+          },
+          client,
+        );
+      }
+    });
+
+    res.status(201).json({
+      data: {
+        inserted: createdIds.length,
+        skipped: errors.length,
+        ids: createdIds,
+        errors,
+      },
+    });
+  }),
+);
+
 router.use(
   '/leads',
   createResourceRouter({

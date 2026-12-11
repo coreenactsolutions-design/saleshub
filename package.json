@@ -27,5 +27,8 @@
     "db:reset": "npm run db:reset -w @peoplehub/backend",
     "db:doctor": "npm run doctor -w @peoplehub/backend",
     "clean": "node -e \"['backend/dist','frontend/dist','frontend/tsconfig.tsbuildinfo'].forEach(p=>require('fs').rmSync(p,{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
   }
 }

@@ -69,10 +69,10 @@ export default function Login() {
         <div className="grid-lines" />
         <div className="relative">
           <div className="flex items-center gap-2.5">
-            <div className="brand-mark">P</div>
+            <div className="brand-mark">F</div>
             <div>
-              <div className="text-[17px] font-semibold text-white leading-tight">Peoplehub</div>
-              <div className="text-[11.5px]" style={{ color: '#94a3b8' }}>by Coreenact Solutions</div>
+              <div className="text-[17px] font-semibold text-white leading-tight">Flo360</div>
+              <div className="text-[11.5px]" style={{ color: '#94a3b8' }}>Enterprise CRM</div>
             </div>
           </div>
         </div>
@@ -83,7 +83,7 @@ export default function Login() {
           </h1>
           <p className="mt-4 text-[14.5px] leading-relaxed" style={{ color: '#c4c9d4' }}>
             Leads to licence, quotation to GST invoice, kick-off to go-live, ticket to resolution —
-            Peoplehub runs the commercial engine of the business on one record model.
+            Flo360 runs the commercial engine of the business on one record model.
           </p>
           <div className="mt-8 grid grid-cols-2 gap-3">
             {[
@@ -110,8 +110,8 @@ export default function Login() {
       <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface-2)' }}>
         <div className="w-full max-w-[420px] card card-pad">
           <div className="lg:hidden flex items-center gap-2 mb-6">
-            <div className="brand-mark">P</div>
-            <div className="text-[17px] font-bold">Peoplehub</div>
+            <div className="brand-mark">F</div>
+            <div className="text-[17px] font-bold">Flo360</div>
           </div>
 
           <ApiBanner />

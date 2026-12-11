@@ -343,7 +343,7 @@ export function AppShell() {
     items: g.items.filter((i) => canWith(me?.permissions ?? [], i.permission)),
   })).filter((g) => g.items.length);
 
-  const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Peoplehub';
+  const pageName = NAV.flatMap((g) => g.items).find((i) => i.to === location.pathname)?.label ?? 'Flo360';
 
   return (
     <div className="shell" data-collapsed={collapsed}>
@@ -352,7 +352,7 @@ export function AppShell() {
           <BrandEmblem />
           <div className="brand-text min-w-0 flex-1">
             <div className="text-[17px] font-bold tracking-tight leading-tight" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
-              Peoplehub
+              Flo360
             </div>
           </div>
           <button
