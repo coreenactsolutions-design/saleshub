@@ -5,6 +5,7 @@ import { one, query, withTransaction } from '../db';
 import { authenticate, requirePermission } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { getPlanSpec, SAAS_PLANS } from '../core/plans';
+import { sendApprovalAcceptedEmail, sendApprovalRejectedEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -467,10 +468,11 @@ router.post(
         const wsName = String(workspaceName || reg.company_name).trim();
         const baseCode = wsName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'DEMO';
         const uniqueCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
+        const planSpec = getPlanSpec(reg.requested_plan);
         const tRes = await client.query(
-          `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status)
-           VALUES ($1,$2,$3,'saas','growth','29',$4,'active') RETURNING id`,
-          [uniqueCode, wsName, wsName, wsName.slice(0, 2).toUpperCase()],
+          `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status, trial_ends_on)
+           VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + INTERVAL '14 days') RETURNING id`,
+          [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase()],
         );
         targetTenantId = tRes.rows[0].id;
         for (const role of DEFAULT_ROLES) {
@@ -481,9 +483,9 @@ router.post(
           );
         }
         await client.query(
-          `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, renews_on)
-           VALUES ($1,'growth',$2,25,0,'active', CURRENT_DATE + INTERVAL '1 year')`,
-          [targetTenantId, MODULE_ENTITLEMENTS],
+          `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, renews_on)
+           VALUES ($1,$2,$3,$4,0,'trialing',$5, CURRENT_DATE + INTERVAL '14 days')`,
+          [targetTenantId, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr],
         );
         const adminRole = await client.query<{ id: string }>(
           `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
@@ -578,10 +580,26 @@ router.post(
         client,
       );
 
-      return updated.rows[0];
+      const tenantInfo = await client.query<{ name: string; plan: string }>(
+        'SELECT name, plan FROM tenants WHERE id = $1',
+        [targetTenantId],
+      );
+
+      return {
+        ...updated.rows[0],
+        workspace_name: tenantInfo.rows[0]?.name ?? reg.company_name,
+        plan_name: tenantInfo.rows[0]?.plan ?? reg.requested_plan ?? 'growth',
+      };
     });
 
-    res.json({ data: result });
+    const emailSent = await sendApprovalAcceptedEmail({
+      to: result.email,
+      fullName: result.full_name,
+      workspaceName: result.workspace_name,
+      planName: result.plan_name,
+    });
+
+    res.json({ data: { ...result, emailSent } });
   }),
 );
 
@@ -611,7 +629,13 @@ router.post(
       summary: `Declined live demo registration for ${row.full_name} (${row.company_name})`,
       changes: { reason: reason ?? null },
     });
-    res.json({ data: row });
+    const emailSent = await sendApprovalRejectedEmail({
+      to: row.email,
+      fullName: row.full_name,
+      companyName: row.company_name,
+      reason: row.rejection_reason,
+    });
+    res.json({ data: { ...row, emailSent } });
   }),
 );
 

@@ -41,7 +41,7 @@ interface AuthState {
   theme: 'light' | 'dark';
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (input: SignupInput) => Promise<void>;
+  signup: (input: SignupInput) => Promise<{ requiresApproval?: boolean; email?: string; company_name?: string }>;
   demoLogin: (email: string) => Promise<void>;
   logout: () => void;
   switchTenant: (tenantId: string) => Promise<void>;
@@ -107,13 +107,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signup = useCallback(async (input: SignupInput) => {
-    const res = await api<{ data: { token: string } }>('/auth/signup', {
+    const res = await api<{ data: { token?: string; requiresApproval?: boolean; email?: string; company_name?: string } }>('/auth/signup', {
       method: 'POST',
       body: input,
     });
-    tokenStore.set(res.data.token);
-    setLoading(true);
-    await refresh();
+    if (res.data?.token) {
+      tokenStore.set(res.data.token);
+      setLoading(true);
+      await refresh();
+    }
+    return res.data;
   }, [refresh]);
 
   const demoLogin = useCallback(async (email: string) => {

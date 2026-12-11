@@ -18,6 +18,16 @@ export const config = {
   },
   jwtSecret: process.env.JWT_SECRET ?? 'flo360-dev-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
-  webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
+  appUrl: process.env.APP_URL ?? '',
+  webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
   demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',
+  smtp: {
+    host: process.env.SMTP_HOST ?? '',
+    port: Number(process.env.SMTP_PORT ?? 587),
+    secure: (process.env.SMTP_SECURE ?? 'false') === 'true',
+    user: process.env.SMTP_USER ?? '',
+    pass: process.env.SMTP_PASS ?? '',
+    from: process.env.SMTP_FROM ?? '',
+    adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL ?? '',
+  },
 };

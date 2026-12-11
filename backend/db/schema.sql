@@ -720,6 +720,7 @@ CREATE TABLE IF NOT EXISTS demo_registrations (
   phone              text,
   company_name       text NOT NULL,
   team_size          text NOT NULL DEFAULT '25-100',
+  requested_plan     text NOT NULL DEFAULT 'growth',
   focus_area         text,
   notes              text,
   password_hash      text NOT NULL,
@@ -732,4 +733,5 @@ CREATE TABLE IF NOT EXISTS demo_registrations (
   created_user_id    uuid REFERENCES users(id) ON DELETE SET NULL,
   created_at         timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE demo_registrations ADD COLUMN IF NOT EXISTS requested_plan text NOT NULL DEFAULT 'growth';
 CREATE INDEX IF NOT EXISTS idx_demo_registrations_status ON demo_registrations(status, created_at DESC);

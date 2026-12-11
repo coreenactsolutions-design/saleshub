@@ -4,8 +4,9 @@ import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, signToken } from '../middleware/auth';
 import { config } from '../config';
-import { DEFAULT_ROLES, MODULES } from '../core/permissions';
+import { MODULES } from '../core/permissions';
 import { getPlanSpec } from '../core/plans';
+import { sendAdminApprovalRequestEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -79,129 +80,137 @@ router.post(
   }),
 );
 
-router.post(
-  '/signup',
-  asyncHandler(async (req, res) => {
-    const { workspaceName, fullName, email, password, plan, gstin, stateCode } = req.body ?? {};
-    const cleanWorkspace = String(workspaceName ?? '').trim();
-    const cleanName = String(fullName ?? '').trim();
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    const cleanPass = String(password ?? '');
+async function submitPendingRegistration(opts: {
+  fullName: string;
+  email: string;
+  companyName: string;
+  password: string;
+  minPasswordLength: number;
+  requestedPlan?: string;
+  phone?: string | null;
+  teamSize?: string | null;
+  focusArea?: string | null;
+  notes?: string | null;
+}) {
+  const cleanName = opts.fullName.trim();
+  const cleanEmail = opts.email.trim().toLowerCase();
+  const cleanCompany = opts.companyName.trim();
+  const cleanPass = opts.password;
+  const planSpec = getPlanSpec(opts.requestedPlan);
 
-    if (!cleanWorkspace) throw badRequest('Workspace / company name is required');
-    if (!cleanName) throw badRequest('Full name is required');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      throw badRequest('Please enter a valid work email address');
-    }
-    if (cleanPass.length < 8) {
-      throw badRequest('Password must be at least 8 characters');
-    }
+  if (!cleanName) throw badRequest('Full name is required');
+  if (!cleanCompany) throw badRequest('Workspace / company name is required');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw badRequest('Please enter a valid work email address');
+  }
+  if (cleanPass.length < opts.minPasswordLength) {
+    throw badRequest(`Password must be at least ${opts.minPasswordLength} characters`);
+  }
 
-    const existingUser = await one<{ id: string }>(
-      'SELECT id FROM users WHERE lower(email) = lower($1)',
-      [cleanEmail],
+  const existingUser = await one<{ id: string }>(
+    'SELECT id FROM users WHERE lower(email) = lower($1)',
+    [cleanEmail],
+  );
+  if (existingUser) {
+    throw conflict('An account with this work email already exists. Please sign in.');
+  }
+
+  const existingPending = await one<{ id: string }>(
+    `SELECT id FROM demo_registrations WHERE lower(email) = lower($1) AND status = 'pending'`,
+    [cleanEmail],
+  );
+  if (existingPending) {
+    throw conflict('Your request is already submitted and awaiting Super Admin approval.');
+  }
+
+  const hash = await bcrypt.hash(cleanPass, 10);
+  const { reg, adminEmails } = await withTransaction(async (client) => {
+    const regRes = await client.query(
+      `INSERT INTO demo_registrations
+         (full_name, email, phone, company_name, team_size, requested_plan, focus_area, notes, password_hash, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
+       RETURNING id, full_name, email, phone, company_name, team_size, requested_plan, focus_area, notes, status, created_at`,
+      [
+        cleanName,
+        cleanEmail,
+        opts.phone ? opts.phone.trim() : null,
+        cleanCompany,
+        String(opts.teamSize ?? `${planSpec.seats} seats`),
+        planSpec.code,
+        opts.focusArea ? opts.focusArea.trim() : `${planSpec.name} Trial`,
+        opts.notes ? opts.notes.trim() : null,
+        hash,
+      ],
     );
-    if (existingUser) {
-      throw conflict('An account with this work email already exists. Please sign in.');
-    }
+    const createdReg = regRes.rows[0];
 
-    const planSpec = getPlanSpec(typeof plan === 'string' ? plan : 'growth');
-    const baseCode = cleanWorkspace.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'WS';
-    const tenantCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
-    const initials = cleanWorkspace.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase() || 'WS';
-    const hash = await bcrypt.hash(cleanPass, 10);
-
-    const created = await withTransaction(async (client) => {
-      const tenantRes = await client.query<{
-        id: string; code: string; name: string; mode: string; plan: string;
-        logo_initials: string | null; brand_color: string | null;
-      }>(
-        `INSERT INTO tenants (code, name, legal_name, mode, status, plan, gstin, state_code, logo_initials, trial_ends_on)
-         VALUES ($1,$2,$3,'saas','trial',$4,$5,$6,$7, CURRENT_DATE + INTERVAL '14 days')
-         RETURNING id, code, name, mode, plan, logo_initials, brand_color`,
-        [
-          tenantCode,
-          cleanWorkspace,
-          cleanWorkspace,
-          planSpec.code,
-          gstin ? String(gstin).trim().toUpperCase() : null,
-          stateCode ? String(stateCode).trim() : '29',
-          initials,
-        ],
-      );
-      const tenant = tenantRes.rows[0];
-
-      for (const role of DEFAULT_ROLES) {
-        await client.query(
-          `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
-           VALUES ($1,$2,$3,$4,$5,true)`,
-          [tenant.id, role.code, role.name, role.description, role.permissions],
-        );
-      }
-
-      await client.query(
-        `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, renews_on)
-         VALUES ($1,$2,$3,$4,1,'trialing',$5, CURRENT_DATE + INTERVAL '14 days')`,
-        [tenant.id, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr],
-      );
-
-      const userInitials = cleanName.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase() || 'AD';
-      const userRes = await client.query<{ id: string; full_name: string; email: string }>(
-        `INSERT INTO users (email, full_name, password_hash, avatar_initials, last_login_at)
-         VALUES ($1,$2,$3,$4,now()) RETURNING id, full_name, email`,
-        [cleanEmail, cleanName, hash, userInitials],
-      );
-      const user = userRes.rows[0];
-
-      const adminRole = await client.query<{ id: string; name: string; code: string }>(
-        `SELECT id, name, code FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
-        [tenant.id],
-      );
-      await client.query(
-        `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
-         VALUES ($1,$2,$3,'Workspace Owner','active')`,
-        [tenant.id, user.id, adminRole.rows[0].id],
-      );
-
+    const admins = await client.query<{ user_id: string; tenant_id: string; email: string }>(
+      `SELECT DISTINCT ON (u.id) u.id AS user_id, tu.tenant_id, u.email
+         FROM users u
+         JOIN tenant_users tu ON tu.user_id = u.id
+        WHERE u.is_platform_admin = true AND u.status = 'active'`,
+    );
+    for (const adm of admins.rows) {
       await client.query(
         `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
-         VALUES ($1,$2,$3,$4,'success','/admin/settings')`,
+         VALUES ($1,$2,$3,$4,'info','/admin/registrations')`,
         [
-          tenant.id,
-          user.id,
-          `Welcome to Flo360 (${planSpec.name} trial)`,
-          'Your 14-day free trial is active. Invite your team or customize workspace settings.',
+          adm.tenant_id,
+          adm.user_id,
+          `New ${planSpec.name} trial request`,
+          `${cleanName} (${cleanCompany}) requested approval.`,
         ],
       );
+    }
 
+    if (admins.rows[0]) {
       await recordAudit(
         {
-          tenantId: tenant.id,
-          userId: user.id,
-          userName: user.full_name,
-          entity: 'tenants',
-          entityId: tenant.id,
-          action: 'signup',
-          summary: `Self-serve SaaS workspace ${cleanWorkspace} created on ${planSpec.name} trial`,
+          tenantId: admins.rows[0].tenant_id,
+          entity: 'registrations',
+          entityId: createdReg.id,
+          action: 'submit',
+          summary: `${cleanName} (${cleanCompany}) applied for ${planSpec.name} trial (pending approval)`,
+          changes: { email: cleanEmail, requested_plan: planSpec.code },
         },
         client,
       );
+    }
 
-      return {
-        user: { id: user.id, name: user.full_name, email: user.email },
-        tenant: { ...tenant, role_name: adminRole.rows[0].name, role_code: adminRole.rows[0].code },
-      };
-    });
+    return {
+      reg: createdReg,
+      adminEmails: admins.rows.map((a) => a.email).filter(Boolean),
+    };
+  });
 
-    const token = signToken({ sub: created.user.id, tenantId: created.tenant.id });
-    res.status(201).json({
-      data: {
-        token,
-        user: created.user,
-        tenant: created.tenant,
-        tenants: [created.tenant],
-      },
+  // Await SMTP notification so serverless runtimes (Vercel) do not freeze before delivery
+  await sendAdminApprovalRequestEmail({
+    admins: adminEmails,
+    fullName: cleanName,
+    email: cleanEmail,
+    companyName: cleanCompany,
+    requestedPlan: planSpec.code,
+    teamSize: reg.team_size,
+    phone: reg.phone,
+    notes: reg.notes,
+  });
+
+  return { ...reg, requiresApproval: true };
+}
+
+router.post(
+  '/signup',
+  asyncHandler(async (req, res) => {
+    const { workspaceName, fullName, email, password, plan } = req.body ?? {};
+    const data = await submitPendingRegistration({
+      fullName: String(fullName ?? ''),
+      email: String(email ?? ''),
+      companyName: String(workspaceName ?? ''),
+      password: String(password ?? ''),
+      minPasswordLength: 8,
+      requestedPlan: typeof plan === 'string' ? plan : 'growth',
     });
+    res.status(201).json({ data });
   }),
 );
 
@@ -209,94 +218,21 @@ router.post(
   '/register-demo',
   asyncHandler(async (req, res) => {
     const {
-      fullName, email, phone, companyName, teamSize, focusArea, notes, password,
+      fullName, email, phone, companyName, teamSize, focusArea, notes, password, plan,
     } = req.body ?? {};
-    const cleanName = String(fullName ?? '').trim();
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    const cleanCompany = String(companyName ?? '').trim();
-    const cleanPass = String(password ?? '');
-
-    if (!cleanName) throw badRequest('Full name is required');
-    if (!cleanCompany) throw badRequest('Company name is required');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      throw badRequest('Please enter a valid work email address');
-    }
-    if (cleanPass.length < 6) {
-      throw badRequest('Please choose a password with at least 6 characters');
-    }
-
-    const existingUser = await one<{ id: string }>(
-      'SELECT id FROM users WHERE lower(email) = lower($1)',
-      [cleanEmail],
-    );
-    if (existingUser) {
-      throw conflict('An account with this work email already exists. Please sign in.');
-    }
-
-    const existingPending = await one<{ id: string }>(
-      `SELECT id FROM demo_registrations WHERE lower(email) = lower($1) AND status = 'pending'`,
-      [cleanEmail],
-    );
-    if (existingPending) {
-      throw conflict('Your registration is already submitted and awaiting Super Admin approval.');
-    }
-
-    const hash = await bcrypt.hash(cleanPass, 10);
-    const created = await withTransaction(async (client) => {
-      const regRes = await client.query(
-        `INSERT INTO demo_registrations
-           (full_name, email, phone, company_name, team_size, focus_area, notes, password_hash, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
-         RETURNING id, full_name, email, phone, company_name, team_size, focus_area, notes, status, created_at`,
-        [
-          cleanName,
-          cleanEmail,
-          phone ? String(phone).trim() : null,
-          cleanCompany,
-          String(teamSize ?? '25-100'),
-          focusArea ? String(focusArea).trim() : 'Pipeline & CRM',
-          notes ? String(notes).trim() : null,
-          hash,
-        ],
-      );
-      const reg = regRes.rows[0];
-
-      const admins = await client.query<{ user_id: string; tenant_id: string }>(
-        `SELECT DISTINCT ON (u.id) u.id AS user_id, tu.tenant_id
-           FROM users u
-           JOIN tenant_users tu ON tu.user_id = u.id
-          WHERE u.is_platform_admin = true AND u.status = 'active'`,
-      );
-      for (const adm of admins.rows) {
-        await client.query(
-          `INSERT INTO notifications (tenant_id, user_id, title, body, kind, link)
-           VALUES ($1,$2,$3,$4,'info','/admin/registrations')`,
-          [
-            adm.tenant_id,
-            adm.user_id,
-            'New live demo registration',
-            `${cleanName} (${cleanCompany}) requested access for ${String(teamSize ?? '25-100')} seats.`,
-          ],
-        );
-      }
-
-      if (admins.rows[0]) {
-        await recordAudit(
-          {
-            tenantId: admins.rows[0].tenant_id,
-            entity: 'registrations',
-            entityId: reg.id,
-            action: 'submit',
-            summary: `${cleanName} (${cleanCompany}) submitted a live demo registration`,
-            changes: { email: cleanEmail, team_size: teamSize ?? '25-100', focus_area: focusArea ?? null },
-          },
-          client,
-        );
-      }
-      return reg;
+    const data = await submitPendingRegistration({
+      fullName: String(fullName ?? ''),
+      email: String(email ?? ''),
+      companyName: String(companyName ?? ''),
+      password: String(password ?? ''),
+      minPasswordLength: 6,
+      requestedPlan: typeof plan === 'string' ? plan : 'growth',
+      phone: phone ? String(phone) : null,
+      teamSize: teamSize ? String(teamSize) : '25-100',
+      focusArea: focusArea ? String(focusArea) : 'Pipeline & CRM',
+      notes: notes ? String(notes) : null,
     });
-
-    res.status(201).json({ data: created });
+    res.status(201).json({ data });
   }),
 );
 
