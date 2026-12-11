@@ -2,76 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, Check, FileSpreadsheet, Layers,
-  Pause, Play, Receipt, ShieldCheck, SlidersHorizontal,
+  ShieldCheck, SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
-import { Avatar } from '@/components/ui/Primitives';
+import { HeroLifecycleBlueprint } from '@/components/marketing/HeroLifecycleBlueprint';
 import { inr, inrShort } from '@/lib/format';
-
-const PREVIEW_DEALS = [
-  {
-    stage: 'Contacted',
-    prob: 0.2,
-    tag: 'New lead',
-    tagCls: 'kanban-tag kanban-tag-lime',
-    company: 'Aster Manufacturing',
-    summary: 'Multi-plant CRM deployment and automated lead scoring for 85 field reps.',
-    owner: 'Priya Menon',
-    role: 'Sales Director',
-    value: 1450000,
-    date: '18 May',
-    files: 3,
-    notes: 5,
-    bars: [42, 55, 48, 64, 58, 72, 66],
-  },
-  {
-    stage: 'Proposal',
-    prob: 0.45,
-    tag: 'Returning',
-    tagCls: 'kanban-tag kanban-tag-sky',
-    company: 'BrightPath Logistics',
-    summary: 'GST-ready quotation engine, regional rate cards, and approval workflows.',
-    owner: 'Arjun Nair',
-    role: 'Regional Manager',
-    value: 920000,
-    date: '24 May',
-    files: 4,
-    notes: 7,
-    bars: [50, 62, 70, 66, 78, 84, 80],
-  },
-  {
-    stage: 'Negotiation',
-    prob: 0.75,
-    tag: 'Priority',
-    tagCls: 'kanban-tag kanban-tag-dark',
-    company: 'PulseWorks Health',
-    summary: 'Enterprise suite rollout, customer portal access, and SLA support desk.',
-    owner: 'Neha Kulkarni',
-    role: 'Account Executive',
-    value: 2680000,
-    date: '29 May',
-    files: 6,
-    notes: 9,
-    bars: [58, 70, 74, 86, 82, 92, 95],
-  },
-  {
-    stage: 'Closed',
-    prob: 1.0,
-    tag: 'Won deal',
-    tagCls: 'kanban-tag kanban-tag-amber',
-    company: 'Greenline Retail',
-    summary: 'Annual subscription signed with automated milestone handoff to delivery.',
-    owner: 'Rohit Verma',
-    role: 'Account Executive',
-    value: 1840000,
-    date: '02 Jun',
-    files: 5,
-    notes: 11,
-    bars: [64, 72, 81, 88, 93, 97, 100],
-  },
-];
 
 type FlowActKey = 'excel' | 'pipeline' | 'gst' | 'delivery';
 
@@ -131,9 +68,7 @@ const HEATMAP_ROWS = [
 ];
 
 export default function Landing() {
-  const { me } = useAuth();
-  const [stageIdx, setStageIdx] = useState<number>(2);
-  const [autoPlay, setAutoPlay] = useState<boolean>(true);
+  const { me, theme } = useAuth();
   const [flowAct, setFlowAct] = useState<FlowActKey>('excel');
   const [gstMode, setGstMode] = useState<'intra' | 'inter'>('intra');
   const [activeHeatCell, setActiveHeatCell] = useState<{ r: number; c: number }>({ r: 2, c: 3 });
@@ -150,7 +85,6 @@ export default function Landing() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  const [previewDeals, setPreviewDeals] = useState(PREVIEW_DEALS);
   const [liveMetrics, setLiveMetrics] = useState<{
     leadBatchLimit: number;
     totalLeads: number;
@@ -169,12 +103,9 @@ export default function Landing() {
 
   useEffect(() => {
     let active = true;
-    api<{ data: { metrics: typeof liveMetrics; stages: typeof PREVIEW_DEALS } }>('/public/showcase')
+    api<{ data: { metrics: typeof liveMetrics } }>('/public/showcase')
       .then((res) => {
         if (!active || !res?.data) return;
-        if (Array.isArray(res.data.stages) && res.data.stages.length === 4) {
-          setPreviewDeals(res.data.stages);
-        }
         if (res.data.metrics) {
           setLiveMetrics((prev) => ({ ...prev, ...res.data.metrics }));
         }
@@ -187,15 +118,6 @@ export default function Landing() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!autoPlay) return;
-    const timer = window.setInterval(() => {
-      setStageIdx((prev) => (prev + 1) % previewDeals.length);
-    }, 3600);
-    return () => window.clearInterval(timer);
-  }, [autoPlay, previewDeals.length]);
-
-  const currentDeal = previewDeals[stageIdx] ?? previewDeals[0];
   const currentAct = FLOW_ACTS.find((a) => a.key === flowAct) ?? FLOW_ACTS[0];
   const currentPipelineRevenue = Math.round(monthlyLeads * 0.18 * avgDealValue);
   const projectedLiftRevenue = Math.round(monthlyLeads * 0.25 * avgDealValue);
@@ -240,256 +162,16 @@ export default function Landing() {
 
   return (
     <MarketingLayout>
-      {/* Kinetic Hero Stage */}
-      <section id="top" className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-5 pb-6">
-        <div className="grid grid-cols-1 lg:grid-cols-[0.86fr_1.14fr] gap-7 items-center">
-          {/* Left Hero Copy: Tight, High-Impact */}
-          <div className="flex flex-col justify-center py-2 flo-enter">
-            <div className="text-[12.5px] font-semibold tracking-wide uppercase mb-3" style={{ color: 'var(--accent-sky-strong)' }}>
-              Flo360 Revenue Engine
-            </div>
-            <h1
-              className="font-bold tracking-tight leading-[1.03]"
-              style={{
-                fontFamily: 'var(--display)',
-                fontSize: 'clamp(2.4rem, 4.2vw, 3.85rem)',
-                textWrap: 'balance',
-              }}
-            >
-              From Excel leads to closed revenue.
-            </h1>
-            <p className="mt-4 text-[16px] leading-relaxed max-w-[44ch]" style={{ color: 'var(--ink-soft)' }}>
-              Upload prospects, move Kanban deals, and issue GST invoices in one live workspace.
-            </p>
+      {/* Full-Viewport Geometric Blueprint Hero of the CRM Lifecycle */}
+      <HeroLifecycleBlueprint
+        isAuthenticated={Boolean(me)}
+        isDark={theme === 'dark'}
+        metrics={liveMetrics}
+      />
 
-            <div className="mt-7 flex items-center gap-5 flex-wrap">
-              <Link
-                to={me ? '/' : '/register'}
-                className="btn btn-primary h-11 px-6 text-[14px] whitespace-nowrap shrink-0"
-              >
-                Open Live Demo <ArrowRight size={15} />
-              </Link>
-              <Link
-                to="/explore/pipeline"
-                className="text-[13.5px] font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0"
-                style={{ color: 'var(--ink)' }}
-              >
-                Explore Pipeline
-              </Link>
-            </div>
-
-            {/* Minimal Unboxed Typographic Signal Row */}
-            <div className="mt-9 pt-5 grid grid-cols-3 gap-4 max-w-[480px]" style={{ borderTop: '1px solid var(--line)' }}>
-              <div>
-                <div className="text-[20px] font-bold mono tracking-tight" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
-                <div className="text-[11.5px] muted">Per Excel batch</div>
-              </div>
-              <div>
-                <div className="text-[20px] font-bold mono tracking-tight" style={{ fontFamily: 'var(--display)' }}>38% faster</div>
-                <div className="text-[11.5px] muted">Lead-to-close</div>
-              </div>
-              <div>
-                <div className="text-[20px] font-bold mono tracking-tight" style={{ fontFamily: 'var(--display)' }}>100% GST</div>
-                <div className="text-[11.5px] muted">Auto tax split</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: Eye-Catching Animated Revenue Circuit & Radar Centerpiece */}
-          <div
-            id="pipeline"
-            className="relative rounded-[24px] p-5 sm:p-6 overflow-hidden flex flex-col justify-between min-h-[420px] flo-enter-delay-1"
-            style={{
-              background: 'radial-gradient(640px 380px at 82% 18%, rgba(185,228,88,0.14) 0%, transparent 60%), radial-gradient(620px 380px at 14% 85%, rgba(138,180,248,0.18) 0%, transparent 60%), #15171b',
-              color: '#f8fafc',
-              boxShadow: 'var(--shadow-lg)',
-            }}
-          >
-            <div className="grid-lines pointer-events-none" aria-hidden="true" />
-
-            {/* Ambient Concentric Radar Orbit */}
-            <svg
-              viewBox="0 0 360 360"
-              className="pointer-events-none absolute -right-14 -top-14 w-[340px] h-[340px] opacity-30 flo-spin-slow"
-              aria-hidden="true"
-            >
-              <circle cx="180" cy="180" r="150" fill="none" stroke="#8ab4f8" strokeWidth="1" strokeDasharray="6 10" />
-              <circle cx="180" cy="180" r="110" fill="none" stroke="#b9e458" strokeWidth="1.5" strokeDasharray="38 22" />
-              <circle cx="180" cy="180" r="68" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
-            </svg>
-
-            {/* Top Interactive Stage Switcher & Forecast Readout */}
-            <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap pb-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {previewDeals.map((d, idx) => {
-                  const active = idx === stageIdx;
-                  return (
-                    <button
-                      key={d.stage}
-                      type="button"
-                      onClick={() => {
-                        setAutoPlay(false);
-                        setStageIdx(idx);
-                      }}
-                      className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-colors whitespace-nowrap"
-                      style={{
-                        background: active ? '#b9e458' : 'rgba(255,255,255,0.07)',
-                        color: active ? '#142006' : '#cbd5e1',
-                      }}
-                    >
-                      {d.stage}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setAutoPlay((p) => !p)}
-                  aria-label={autoPlay ? 'Pause stage cycle' : 'Play stage cycle'}
-                  className="w-7 h-7 rounded-lg grid place-items-center transition-colors"
-                  style={{ background: 'rgba(255,255,255,0.08)', color: '#f8fafc' }}
-                >
-                  {autoPlay ? <Pause size={12} /> : <Play size={12} />}
-                </button>
-              </div>
-
-              <div className="text-right">
-                <span className="text-[11px] block" style={{ color: '#9ca3af' }}>Weighted Forecast</span>
-                <span className="text-[22px] font-bold mono leading-none" style={{ fontFamily: 'var(--display)', color: '#b9e458' }}>
-                  {inr(Math.round(currentDeal.value * currentDeal.prob))}
-                </span>
-              </div>
-            </div>
-
-            {/* Center: Animated 3-Node Revenue Flow Circuit + Floating Deal Spotlight */}
-            <div className="relative z-10 my-5 space-y-4">
-              {/* 3-Node Circuit Diagram */}
-              <div className="grid grid-cols-3 gap-2.5 items-center relative">
-                <div className="rounded-xl px-3 py-2.5 flo-float-slow" style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(185,228,88,0.35)' }}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <FileSpreadsheet size={14} style={{ color: '#b9e458' }} />
-                    <span className="mono font-bold" style={{ color: '#b9e458' }}>.XLSX</span>
-                  </div>
-                  <div className="text-[12.5px] font-semibold mt-1">Excel Leads</div>
-                  <div className="text-[10.5px] mono" style={{ color: '#9ca3af' }}>500 rows mapped</div>
-                </div>
-
-                <div className="rounded-xl px-3 py-2.5" style={{ background: 'rgba(138,180,248,0.14)', border: '1px solid rgba(138,180,248,0.45)' }}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <Layers size={14} style={{ color: '#8ab4f8' }} />
-                    <span className="mono font-bold" style={{ color: '#8ab4f8' }}>{Math.round(currentDeal.prob * 100)}% PROB</span>
-                  </div>
-                  <div className="text-[12.5px] font-semibold mt-1">{currentDeal.stage}</div>
-                  <div className="text-[10.5px] mono" style={{ color: '#cbd5e1' }}>Live Kanban</div>
-                </div>
-
-                <div className="rounded-xl px-3 py-2.5 flo-float-reverse" style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(246,204,70,0.35)' }}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <Receipt size={14} style={{ color: '#f6cc46' }} />
-                    <span className="mono font-bold" style={{ color: '#f6cc46' }}>18% GST</span>
-                  </div>
-                  <div className="text-[12.5px] font-semibold mt-1">Tax Invoice</div>
-                  <div className="text-[10.5px] mono" style={{ color: '#9ca3af' }}>CGST + SGST</div>
-                </div>
-              </div>
-
-              {/* Animated Kinetic Signal Rail */}
-              <div className="relative h-5 rounded-full overflow-hidden flex items-center px-2" style={{ background: 'rgba(0,0,0,0.36)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div className="w-full h-[1px]" style={{ background: 'rgba(255,255,255,0.14)' }} />
-                <span className="flo-rail-travel absolute left-2 px-2 py-0.5 rounded text-[9.5px] font-bold mono" style={{ background: '#b9e458', color: '#142006' }}>
-                  LEAD → QUOTE
-                </span>
-                <span className="flo-rail-travel absolute left-2 px-2 py-0.5 rounded text-[9.5px] font-bold mono" style={{ background: '#8ab4f8', color: '#111316', animationDelay: '1.8s' }}>
-                  WON → GST
-                </span>
-              </div>
-
-              {/* Floating Active Deal Card + Live Wave Equalizer */}
-              <div
-                key={`hero-card-${stageIdx}`}
-                className="relative rounded-2xl p-4 sm:p-5 overflow-hidden flo-enter"
-                style={{
-                  background: '#b3cefc',
-                  color: '#181a1e',
-                  boxShadow: '0 22px 46px -18px rgba(0,0,0,0.65)',
-                }}
-              >
-                <div
-                  className="flo-sweep-x pointer-events-none absolute inset-y-0 w-24"
-                  style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent)' }}
-                  aria-hidden="true"
-                />
-                <div className="relative flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className={currentDeal.tagCls}>{currentDeal.tag}</span>
-                      <span className="mono text-[11px] font-semibold" style={{ color: '#2b3240' }}>
-                        Closing {currentDeal.date}
-                      </span>
-                    </div>
-                    <div className="mt-2 text-[19px] font-bold tracking-tight truncate" style={{ fontFamily: 'var(--display)' }}>
-                      {currentDeal.company}
-                    </div>
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <Avatar name={currentDeal.owner} size={24} />
-                      <span className="text-[12px] font-semibold">{currentDeal.owner}</span>
-                      <span className="text-[11px]" style={{ color: '#394254' }}>· {currentDeal.role}</span>
-                    </div>
-                  </div>
-
-                  {/* Deal Value + Animated Equalizer Bars */}
-                  <div className="text-right shrink-0 flex flex-col items-end justify-between gap-2.5">
-                    <div className="mono text-[18px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                      {inr(currentDeal.value)}
-                    </div>
-                    <div className="flex items-end gap-1 h-9 px-2 py-1 rounded-xl" style={{ background: '#181a1e' }} aria-hidden="true">
-                      {currentDeal.bars.map((h, i) => (
-                        <span
-                          key={`${stageIdx}-${i}`}
-                          className="w-1.5 rounded-sm flo-wave-bar"
-                          style={{
-                            height: `${Math.max(12, h * 0.28)}px`,
-                            background: i >= 5 ? '#b9e458' : '#8ab4f8',
-                            animationDelay: `${i * 160}ms`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Stage Conversion Bar */}
-            <div className="relative z-10 grid grid-cols-4 gap-2 pt-3" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-              {previewDeals.map((d, idx) => {
-                const reached = idx <= stageIdx;
-                return (
-                  <div key={d.stage} className="space-y-1">
-                    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: '100%',
-                          background: idx === stageIdx ? '#b9e458' : '#8ab4f8',
-                          transform: reached ? 'scaleX(1)' : 'scaleX(0)',
-                          transformOrigin: 'left center',
-                          transition: 'transform 340ms cubic-bezier(0.16, 1, 0.3, 1)',
-                        }}
-                      />
-                    </div>
-                    <div className="text-[10.5px] mono flex justify-between" style={{ color: idx === stageIdx ? '#ffffff' : '#9ca3af' }}>
-                      <span>{d.stage}</span>
-                      <span>{Math.round(d.prob * 100)}%</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Full-Width 4-Column Kinetic Proof Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-8 flo-enter-delay-2">
+      {/* Full-Width 4-Column Kinetic Proof Strip */}
+      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-2 pb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 flo-enter-delay-2">
           <div className="card card-pad flex items-center justify-between gap-3">
             <div>
               <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
