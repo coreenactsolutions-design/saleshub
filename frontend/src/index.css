@@ -585,6 +585,70 @@ table.data tbody tr:last-child td { border-bottom: none; }
   animation: floRailTravel 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+/* --------------------- centered geometric login stage --------------------- */
+.login-stage {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.login-geo-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 82% 76% at 50% 50%, #000 35%, transparent 100%);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .login-geo-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+
+.login-card-elevated {
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  box-shadow:
+    0 24px 64px -24px rgba(17, 19, 22, 0.22),
+    0 4px 16px -4px rgba(17, 19, 22, 0.06);
+}
+
+[data-theme="dark"] .login-card-elevated {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow:
+    0 28px 72px -20px rgba(0, 0, 0, 0.65),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+@keyframes floGeoFlow {
+  from {
+    stroke-dashoffset: 160;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.flo-geo-flow {
+  animation: floGeoFlow 7s linear infinite;
+}
+
+.flo-geo-flow-slow {
+  animation: floGeoFlow 11s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flo-enter,
   .flo-enter-delay-1,
@@ -597,8 +661,11 @@ table.data tbody tr:last-child td { border-bottom: none; }
   .flo-sweep-x,
   .flo-spin-slow,
   .flo-heatmap-cell,
-  .flo-rail-travel {
+  .flo-rail-travel,
+  .flo-geo-flow,
+  .flo-geo-flow-slow {
     animation: none !important;
   }
 }
+
 

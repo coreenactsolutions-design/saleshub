@@ -83,8 +83,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     tokenStore.set(res.data.token);
     setLoading(true);
-    await refresh();
-  }, [refresh]);
+    try {
+      const meRes = await api<{ data: Me }>('/auth/me');
+      setMe(meRes.data);
+    } catch (err) {
+      tokenStore.clear();
+      setMe(null);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const demoLogin = useCallback(async (email: string) => {
     const res = await api<{ data: { token: string } }>('/auth/demo-login', {
@@ -93,8 +102,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     tokenStore.set(res.data.token);
     setLoading(true);
-    await refresh();
-  }, [refresh]);
+    try {
+      const meRes = await api<{ data: Me }>('/auth/me');
+      setMe(meRes.data);
+    } catch (err) {
+      tokenStore.clear();
+      setMe(null);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const logout = useCallback(() => {
     tokenStore.clear();
