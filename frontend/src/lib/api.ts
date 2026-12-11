@@ -95,7 +95,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     );
   }
 
-  if (res.status === 401) {
+  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/demo-login')) {
     tokenStore.clear();
     if (!location.pathname.startsWith('/login')) location.href = '/login';
     throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
