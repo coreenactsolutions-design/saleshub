@@ -1,25 +1,61 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlugZap, RefreshCw } from 'lucide-react';
 import { apiBase, checkApi, type ApiHealth } from '../lib/api';
 
+const MAX_AUTO_RETRIES = 6;
+const RETRY_DELAY_MS = 2000;
+
 /**
- * Shown when the web app cannot talk to the API. Without this the SPA looks empty
- * and the only clue is a JSON parse error in the console.
+ * Shown when the web app cannot talk to the API. Automatically retries a few
+ * times during cold-start warmup so transient startup latency never leaves a
+ * stale error banner on screen.
  */
 export function ApiBanner({ compact }: { compact?: boolean }) {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [checking, setChecking] = useState(false);
+  const retriesRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
-  const probe = () => {
+  const probe = useCallback((isAutoRetry = false) => {
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (!isAutoRetry) retriesRef.current = 0;
     setChecking(true);
     checkApi()
-      .then(setHealth)
-      .finally(() => setChecking(false));
-  };
+      .then((res) => {
+        if (!mountedRef.current) return;
+        if (res.ok) {
+          retriesRef.current = 0;
+          setHealth(res);
+          return;
+        }
+        if (retriesRef.current < MAX_AUTO_RETRIES) {
+          retriesRef.current += 1;
+          // Hold off showing the banner on the first couple of startup retries
+          if (!res.transient || retriesRef.current >= 3) {
+            setHealth(res);
+          }
+          timerRef.current = window.setTimeout(() => probe(true), RETRY_DELAY_MS);
+        } else {
+          setHealth(res);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) setChecking(false);
+      });
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     probe();
-  }, []);
+    return () => {
+      mountedRef.current = false;
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, [probe]);
 
   if (!health || health.ok) return null;
 
@@ -51,7 +87,7 @@ export function ApiBanner({ compact }: { compact?: boolean }) {
             </div>
           ) : null}
         </div>
-        <button className="btn btn-sm" onClick={probe} disabled={checking} style={{ flex: 'none' }}>
+        <button className="btn btn-sm" onClick={() => probe(false)} disabled={checking} style={{ flex: 'none' }}>
           <RefreshCw size={13} /> {checking ? 'Checking…' : 'Retry'}
         </button>
       </div>

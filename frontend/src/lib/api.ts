@@ -128,6 +128,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
 export interface ApiHealth {
   ok: boolean;
+  transient?: boolean;
   message?: string;
   hint?: string;
   status?: number;
@@ -136,26 +137,49 @@ export interface ApiHealth {
 /** Lightweight probe used by the login screen and the shell banner. */
 export async function checkApi(): Promise<ApiHealth> {
   try {
-    const res = await fetch(`${apiBase}/health`, { headers: { Accept: 'application/json' } });
+    const res = await fetch(`${apiBase}/health`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('application/json')) {
       const body = await res.text();
       const err = unreachable('/health', body, res.status, contentType);
-      return { ok: false, message: err.message, hint: err.hint, status: res.status };
+      return {
+        ok: false,
+        transient: res.status === 502 || res.status === 503 || res.status === 504,
+        message: err.message,
+        hint: err.hint,
+        status: res.status,
+      };
     }
     const payload = await res.json();
     if (res.ok && payload?.status === 'ok') return { ok: true, status: res.status };
+    const statusText = payload?.status ?? payload?.error?.code ?? `HTTP ${res.status}`;
+    const detail =
+      typeof payload?.error === 'string'
+        ? payload.error
+        : payload?.error?.message ?? payload?.message;
     return {
       ok: false,
+      transient:
+        payload?.status === 'starting' ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504,
       status: res.status,
-      message: `The API is up at ${apiBase} but reports "${payload?.status ?? 'unknown'}".`,
-      hint: 'The database is probably unreachable. Check DATABASE_URL and that Postgres is running.',
+      message: detail
+        ? `The API at ${apiBase} returned an error: ${detail}`
+        : `The API is up at ${apiBase} but reports "${statusText}".`,
+      hint: 'The workspace database may still be starting up. Click Retry in a moment.',
     };
   } catch {
     return {
       ok: false,
+      transient: true,
       message: `Cannot reach the API at ${apiBase}.`,
-      hint: 'Start the backend (npm run dev:api) or check VITE_API_URL, then retry.',
+      hint: 'The server may still be starting up. Wait a moment and click Retry.',
     };
   }
 }

@@ -17,15 +17,15 @@ import automationRoutes from './modules/automation';
 import adminRoutes from './modules/admin';
 import reportRoutes from './modules/reports';
 import portalRoutes from './modules/portal';
-import { getDbMode, pool } from './db';
+import { getDbMode, getDbStatus, pool } from './db';
 
 export function createApp() {
   const app = express();
   app.set('trust proxy', true);
-  // Allowed origins: WEB_ORIGIN plus anything in CORS_ORIGINS. Outside production
-  // any localhost or preview origin is accepted so the SPA works smoothly.
+  // Allowed origins: WEB_ORIGIN, APP_URL, plus anything in CORS_ORIGINS.
+  // Outside production any localhost or preview origin is accepted so the SPA works smoothly.
   const allowedOrigins = new Set(
-    [config.webOrigin, ...(process.env.CORS_ORIGINS ?? '').split(',')]
+    [config.webOrigin, process.env.APP_URL ?? '', ...(process.env.CORS_ORIGINS ?? '').split(',')]
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean),
   );
@@ -39,6 +39,9 @@ export function createApp() {
         if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
           return callback(null, true);
         }
+        if (/^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin)) {
+          return callback(null, true);
+        }
         return callback(null, false);
       },
     }),
@@ -46,6 +49,7 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/v1/health', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     try {
       await pool.query('SELECT 1');
       res.json({
@@ -54,8 +58,14 @@ export function createApp() {
         database: getDbMode(),
         time: new Date().toISOString(),
       });
-    } catch {
-      res.status(503).json({ status: 'degraded', service: 'peoplehub-api' });
+    } catch (err: any) {
+      const dbStatus = getDbStatus();
+      console.error('[api] /health check failed:', err?.message ?? err);
+      res.status(503).json({
+        status: dbStatus.initializing ? 'starting' : 'degraded',
+        service: 'peoplehub-api',
+        error: err?.message ?? dbStatus.lastError ?? 'Database check failed',
+      });
     }
   });
 

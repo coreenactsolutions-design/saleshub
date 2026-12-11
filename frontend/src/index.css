@@ -86,6 +86,7 @@ button { font-family: inherit; }
 *::-webkit-scrollbar-track { background: transparent; }
 
 /* ------------------------------- primitives ------------------------------ */
+@layer components {
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -146,6 +147,7 @@ button { font-family: inherit; }
 .soft { color: var(--ink-soft); }
 .serif { font-family: var(--serif); font-weight: 400; letter-spacing: -.01em; }
 .mono { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+}
 
 /* -------------------------------- layout -------------------------------- */
 .shell { display: grid; grid-template-columns: 256px 1fr; min-height: 100vh; }

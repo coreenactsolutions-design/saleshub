@@ -30,6 +30,7 @@ let pgPool: Pool | null = null;
 let pglite: PGliteLike | null = null;
 let dbMode: 'postgres' | 'pglite' | 'uninitialized' = 'uninitialized';
 let initPromise: Promise<void> | null = null;
+let lastInitError: string | null = null;
 
 function normalizeParams(params?: unknown[]): unknown[] | undefined {
   if (!params || params.length === 0) return undefined;
@@ -74,6 +75,7 @@ async function initPglite(): Promise<void> {
 
   pglite = instance;
   dbMode = 'pglite';
+  lastInitError = null;
   console.log('[db] in-memory PGlite ready with demo seed');
 }
 
@@ -118,7 +120,7 @@ export async function ensureDbReady(): Promise<void> {
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: 10,
               idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 8_000,
+              connectionTimeoutMillis: 3_500,
             }
           : {
               host: config.pg.host,
@@ -129,7 +131,7 @@ export async function ensureDbReady(): Promise<void> {
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: 10,
               idleTimeoutMillis: 30_000,
-              connectionTimeoutMillis: 8_000,
+              connectionTimeoutMillis: 3_500,
             };
 
         const candidate = new Pool(poolConfig);
@@ -141,6 +143,7 @@ export async function ensureDbReady(): Promise<void> {
           await bootstrapExternalPostgres(candidate);
           pgPool = candidate;
           dbMode = 'postgres';
+          lastInitError = null;
           console.log('[db] connected to PostgreSQL');
           return;
         } catch (err: any) {
@@ -149,13 +152,25 @@ export async function ensureDbReady(): Promise<void> {
         }
       }
       await initPglite();
-    })();
+    })().catch((err: any) => {
+      lastInitError = err?.message ?? String(err);
+      initPromise = null;
+      throw err;
+    });
   }
   await initPromise;
 }
 
 export function getDbMode(): 'postgres' | 'pglite' | 'uninitialized' {
   return dbMode;
+}
+
+export function getDbStatus() {
+  return {
+    mode: dbMode,
+    initializing: dbMode === 'uninitialized' && Boolean(initPromise),
+    lastError: lastInitError,
+  };
 }
 
 export const pool = {
