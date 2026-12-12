@@ -266,8 +266,8 @@ export default function AdminTenants() {
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="sm:col-span-2">
             <label className="label">Workspace name</label>
             <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </div>
@@ -296,11 +296,11 @@ export default function AdminTenants() {
             <label className="label">GST state code</label>
             <input className="input" value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value })} />
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Workspace admin email</label>
             <input className="input" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="owner@company.in" />
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Workspace admin password (optional)</label>
             <div className="relative">
               <input

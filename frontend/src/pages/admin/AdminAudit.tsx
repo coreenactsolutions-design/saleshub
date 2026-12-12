@@ -21,7 +21,7 @@ export default function AdminAudit() {
           <h1 className="page-title">Audit log</h1>
           <p className="page-sub">Append-only trail of every create, update, approval and deletion.</p>
         </div>
-        <input className="input" style={{ width: 260 }} placeholder="Search action or person…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input w-full sm:w-[260px]" placeholder="Search action or person…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <div className="card">

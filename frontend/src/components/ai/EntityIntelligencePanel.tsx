@@ -104,7 +104,7 @@ export function EntityIntelligencePanel({ entityType, entityId }: Props) {
       {/* ================= LEAD INTELLIGENCE CARD ================= */}
       {entityType === 'lead' && typeof d.leadScore === 'number' ? (
         <div className="card card-pad space-y-3" style={{ background: 'var(--surface-2)' }}>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div className="text-[11px] uppercase tracking-wider muted">Lead Score</div>
               <div className="text-[22px] font-bold mono mt-0.5">{d.leadScore}/100</div>
@@ -171,7 +171,7 @@ export function EntityIntelligencePanel({ entityType, entityId }: Props) {
       {/* ================= OPPORTUNITY INTELLIGENCE CARD ================= */}
       {entityType === 'opportunity' && typeof d.winProbability === 'number' ? (
         <div className="card card-pad space-y-3" style={{ background: 'var(--surface-2)' }}>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <div className="text-[11px] uppercase tracking-wider muted">Win Prob.</div>
               <div className="text-[20px] font-bold mono mt-0.5">{d.winProbability}%</div>
@@ -228,7 +228,7 @@ export function EntityIntelligencePanel({ entityType, entityId }: Props) {
       {/* ================= CUSTOMER 360 ACCOUNT INTELLIGENCE CARD ================= */}
       {entityType === 'account' && typeof d.healthScore === 'number' ? (
         <div className="card card-pad space-y-3" style={{ background: 'var(--surface-2)' }}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <div className="text-[11px] uppercase tracking-wider muted">Account Health</div>
               <div className="text-[20px] font-bold mono mt-0.5">{d.healthScore}/100</div>

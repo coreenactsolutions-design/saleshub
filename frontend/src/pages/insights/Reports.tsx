@@ -40,13 +40,13 @@ export default function Reports() {
 
       {tab === 'Executive' ? (
         <>
-          <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-4">
             <KpiCard label="Revenue YTD" value={inrShort(e.summary?.revenue_ytd)} sub="Tax invoices issued" />
             <KpiCard label="Open pipeline" value={inrShort(e.summary?.pipeline)} sub="Unclosed opportunities" tone="info" />
             <KpiCard label="Receivables" value={inrShort(e.summary?.receivables)} sub="Outstanding balance" tone="warning" />
             <KpiCard label="Open tickets" value={e.summary?.open_tickets ?? 0} sub={`${e.summary?.red_projects ?? 0} red projects`} tone={e.summary?.red_projects ? 'danger' : 'success'} />
           </div>
-          <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             <div className="card card-pad">
               <div className="text-[14px] font-semibold mb-3">Top open deals</div>
               {(e.top_deals ?? []).map((d: any) => (
@@ -77,43 +77,47 @@ export default function Reports() {
 
       {tab === 'Sales' ? (
         sales.isLoading ? <Spinner /> : (
-          <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
-            <div className="card card-pad">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <div className="card card-pad min-w-0">
               <div className="text-[14px] font-semibold mb-3">Performance by rep</div>
-              <table className="data">
-                <thead><tr><th>Rep</th><th className="text-right">Deals</th><th className="text-right">Pipeline</th><th className="text-right">Won</th><th className="text-right">Win rate</th></tr></thead>
-                <tbody>
-                  {sales.data?.data?.by_rep?.map((r: any) => (
-                    <tr key={r.rep} style={{ cursor: 'default' }}>
-                      <td className="cell-strong">{r.rep}</td>
-                      <td className="num">{r.deals}</td>
-                      <td className="num">{inrShort(r.pipeline)}</td>
-                      <td className="num">{inrShort(r.won)}</td>
-                      <td className="num">{r.won_count + r.lost_count ? Math.round((r.won_count / (r.won_count + r.lost_count)) * 100) : 0}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr><th>Rep</th><th className="text-right">Deals</th><th className="text-right">Pipeline</th><th className="text-right">Won</th><th className="text-right">Win rate</th></tr></thead>
+                  <tbody>
+                    {sales.data?.data?.by_rep?.map((r: any) => (
+                      <tr key={r.rep} style={{ cursor: 'default' }}>
+                        <td className="cell-strong">{r.rep}</td>
+                        <td className="num">{r.deals}</td>
+                        <td className="num">{inrShort(r.pipeline)}</td>
+                        <td className="num">{inrShort(r.won)}</td>
+                        <td className="num">{r.won_count + r.lost_count ? Math.round((r.won_count / (r.won_count + r.lost_count)) * 100) : 0}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="card card-pad">
+            <div className="card card-pad min-w-0">
               <div className="text-[14px] font-semibold mb-2">Funnel</div>
               <PipelineChart data={sales.data?.data?.funnel ?? []} />
             </div>
-            <div className="card card-pad">
+            <div className="card card-pad min-w-0">
               <div className="text-[14px] font-semibold mb-3">Lead sources</div>
-              <table className="data">
-                <thead><tr><th>Source</th><th className="text-right">Leads</th><th className="text-right">Converted</th><th className="text-right">Value</th></tr></thead>
-                <tbody>
-                  {sales.data?.data?.by_source?.map((s: any) => (
-                    <tr key={s.source} style={{ cursor: 'default' }}>
-                      <td className="cell-strong">{titleCase(s.source)}</td>
-                      <td className="num">{s.leads}</td>
-                      <td className="num">{s.converted}</td>
-                      <td className="num">{inrShort(s.value)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr><th>Source</th><th className="text-right">Leads</th><th className="text-right">Converted</th><th className="text-right">Value</th></tr></thead>
+                  <tbody>
+                    {sales.data?.data?.by_source?.map((s: any) => (
+                      <tr key={s.source} style={{ cursor: 'default' }}>
+                        <td className="cell-strong">{titleCase(s.source)}</td>
+                        <td className="num">{s.leads}</td>
+                        <td className="num">{s.converted}</td>
+                        <td className="num">{inrShort(s.value)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
             <div className="card card-pad">
               <div className="text-[14px] font-semibold mb-2">Sales cycle</div>
@@ -134,7 +138,7 @@ export default function Reports() {
               <div className="text-[14px] font-semibold mb-2">Billed vs collected</div>
               <RevenueChart data={(revenue.data?.data?.monthly ?? []).map((m: any) => ({ label: m.month, billed: m.billed, collected: m.collected }))} />
             </div>
-            <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
               <div className="card card-pad">
                 <div className="text-[14px] font-semibold mb-3">Revenue by product category</div>
                 <HorizontalBars data={(revenue.data?.data?.by_product ?? []).filter((p: any) => p.category).map((p: any) => ({ label: p.category, value: p.revenue }))} />
@@ -198,10 +202,10 @@ export default function Reports() {
 
       {tab === 'Support' ? (
         support.isLoading ? <Spinner /> : (
-          <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             <div className="card card-pad">
               <div className="text-[14px] font-semibold mb-3">SLA performance</div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div><div className="kpi-label">Tickets</div><div className="kpi-value mono">{support.data?.data?.sla?.total ?? 0}</div></div>
                 <div><div className="kpi-label">Breached</div><div className="kpi-value mono" style={{ color: 'var(--danger)' }}>{support.data?.data?.sla?.breached ?? 0}</div></div>
                 <div><div className="kpi-label">Avg resolve</div><div className="kpi-value mono">{support.data?.data?.sla?.avg_resolve_hours ?? 0}h</div></div>

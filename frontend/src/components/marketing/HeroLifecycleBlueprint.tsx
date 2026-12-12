@@ -199,7 +199,7 @@ export function HeroLifecycleBlueprint({
   return (
     <section
       id="top"
-      className="relative w-full overflow-hidden flex flex-col justify-center min-h-[calc(100vh-84px)] py-10 sm:py-14"
+      className="relative w-full overflow-hidden flex flex-col justify-center min-h-0 lg:min-h-[calc(100vh-84px)] py-8 sm:py-12 lg:py-14"
     >
       {/* Full-Viewport Geometric Blueprint Layer */}
       <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -208,7 +208,7 @@ export function HeroLifecycleBlueprint({
         <svg
           viewBox="0 0 1440 860"
           preserveAspectRatio="xMidYMid slice"
-          className="absolute inset-0 h-full w-full"
+          className="absolute inset-0 h-full w-full opacity-75 lg:opacity-100"
         >
           <defs>
             <radialGradient id="heroHubGlow" cx="50%" cy="48%" r="48%">
@@ -240,258 +240,261 @@ export function HeroLifecycleBlueprint({
           />
           <circle cx="720" cy="416" r="434" fill="none" stroke={strokeSoft} strokeWidth="1" />
 
-          {/* Cardinal compass ticks on central ring */}
-          <g stroke={strokeMain} strokeWidth="1.25">
-            <line x1="720" y1="48" x2="720" y2="66" />
-            <line x1="720" y1="766" x2="720" y2="784" />
-            <line x1="352" y1="416" x2="370" y2="416" />
-            <line x1="1070" y1="416" x2="1088" y2="416" />
-          </g>
+          {/* Wide desktop flank schematics, circuit tracks & interactive nodes */}
+          <g className="hidden lg:block">
+            {/* Cardinal compass ticks on central ring */}
+            <g stroke={strokeMain} strokeWidth="1.25">
+              <line x1="720" y1="48" x2="720" y2="66" />
+              <line x1="720" y1="766" x2="720" y2="784" />
+              <line x1="352" y1="416" x2="370" y2="416" />
+              <line x1="1070" y1="416" x2="1088" y2="416" />
+            </g>
 
-          {/* Architectural diagonal construction rays */}
-          <line x1="0" y1="92" x2="430" y2="306" stroke={strokeSoft} strokeWidth="1" />
-          <line x1="1440" y1="92" x2="1010" y2="306" stroke={strokeSoft} strokeWidth="1" />
-          <line x1="0" y1="744" x2="430" y2="528" stroke={strokeSoft} strokeWidth="1" />
-          <line x1="1440" y1="744" x2="1010" y2="528" stroke={strokeSoft} strokeWidth="1" />
+            {/* Architectural diagonal construction rays */}
+            <line x1="0" y1="92" x2="430" y2="306" stroke={strokeSoft} strokeWidth="1" />
+            <line x1="1440" y1="92" x2="1010" y2="306" stroke={strokeSoft} strokeWidth="1" />
+            <line x1="0" y1="744" x2="430" y2="528" stroke={strokeSoft} strokeWidth="1" />
+            <line x1="1440" y1="744" x2="1010" y2="528" stroke={strokeSoft} strokeWidth="1" />
 
-          {/* Sweeping retention & expansion feedback arc connecting Delivery back to Lead Capture */}
-          <path
-            d="M 1282 706 C 1040 832, 400 832, 158 706"
-            fill="none"
-            stroke={strokeSoft}
-            strokeWidth="1.25"
-            strokeDasharray="5 8"
-          />
-          <path
-            d="M 1282 706 C 1040 832, 400 832, 158 706"
-            fill="none"
-            stroke={palette.amber}
-            strokeOpacity="0.45"
-            strokeWidth="1.6"
-            strokeDasharray="10 150"
-            strokeLinecap="round"
-            className="flo-geo-flow-slow"
-          />
+            {/* Sweeping retention & expansion feedback arc connecting Delivery back to Lead Capture */}
+            <path
+              d="M 1282 706 C 1040 832, 400 832, 158 706"
+              fill="none"
+              stroke={strokeSoft}
+              strokeWidth="1.25"
+              strokeDasharray="5 8"
+            />
+            <path
+              d="M 1282 706 C 1040 832, 400 832, 158 706"
+              fill="none"
+              stroke={palette.amber}
+              strokeOpacity="0.45"
+              strokeWidth="1.6"
+              strokeDasharray="10 150"
+              strokeLinecap="round"
+              className="flo-geo-flow-slow"
+            />
 
-          {/* Circuit tracks for all 6 CRM lifecycle stages */}
-          {STAGES.map((stage, idx) => {
-            const isActive = idx === activeIdx;
-            const accentHex = palette[stage.accent];
-            return (
-              <g key={stage.id}>
-                <path
-                  d={stage.trackPath}
-                  fill="none"
-                  stroke={isActive ? accentHex : strokeMain}
-                  strokeOpacity={isActive ? 0.55 : 1}
-                  strokeWidth={isActive ? 2 : 1.4}
-                  style={{ transition: 'stroke 220ms ease, stroke-opacity 220ms ease' }}
-                />
-                <path
-                  d={stage.trackPath}
-                  fill="none"
-                  stroke={accentHex}
-                  strokeWidth={isActive ? 2.6 : 1.75}
-                  strokeOpacity={isActive ? 0.95 : 0.45}
-                  strokeDasharray={isActive ? '18 142' : '8 152'}
-                  strokeLinecap="round"
-                  className={idx % 2 === 0 ? 'flo-geo-flow' : 'flo-geo-flow-slow'}
-                />
-                {stage.junction ? (
-                  <g transform={`translate(${stage.junction.x}, ${stage.junction.y}) rotate(45)`}>
-                    <rect
-                      x="-5.5"
-                      y="-5.5"
-                      width="11"
-                      height="11"
-                      fill={isActive ? accentHex : nodeFill}
-                      stroke={accentHex}
-                      strokeWidth="1.6"
-                      style={{ transition: 'fill 200ms ease' }}
-                    />
-                  </g>
-                ) : null}
-              </g>
-            );
-          })}
+            {/* Circuit tracks for all 6 CRM lifecycle stages */}
+            {STAGES.map((stage, idx) => {
+              const isActive = idx === activeIdx;
+              const accentHex = palette[stage.accent];
+              return (
+                <g key={stage.id}>
+                  <path
+                    d={stage.trackPath}
+                    fill="none"
+                    stroke={isActive ? accentHex : strokeMain}
+                    strokeOpacity={isActive ? 0.55 : 1}
+                    strokeWidth={isActive ? 2 : 1.4}
+                    style={{ transition: 'stroke 220ms ease, stroke-opacity 220ms ease' }}
+                  />
+                  <path
+                    d={stage.trackPath}
+                    fill="none"
+                    stroke={accentHex}
+                    strokeWidth={isActive ? 2.6 : 1.75}
+                    strokeOpacity={isActive ? 0.95 : 0.45}
+                    strokeDasharray={isActive ? '18 142' : '8 152'}
+                    strokeLinecap="round"
+                    className={idx % 2 === 0 ? 'flo-geo-flow' : 'flo-geo-flow-slow'}
+                  />
+                  {stage.junction ? (
+                    <g transform={`translate(${stage.junction.x}, ${stage.junction.y}) rotate(45)`}>
+                      <rect
+                        x="-5.5"
+                        y="-5.5"
+                        width="11"
+                        height="11"
+                        fill={isActive ? accentHex : nodeFill}
+                        stroke={accentHex}
+                        strokeWidth="1.6"
+                        style={{ transition: 'fill 200ms ease' }}
+                      />
+                    </g>
+                  ) : null}
+                </g>
+              );
+            })}
 
-          {/* Highlighted aura behind the active node */}
-          <circle cx={activeStage.cx} cy={activeStage.cy} r="78" fill="url(#heroNodeAura)" />
+            {/* Highlighted aura behind the active node */}
+            <circle cx={activeStage.cx} cy={activeStage.cy} r="78" fill="url(#heroNodeAura)" />
 
-          {/* Interactive 6-Stage Geometric Nodes (visible on wide desktop flanks) */}
-          {STAGES.map((stage, idx) => {
-            const isActive = idx === activeIdx;
-            const accentHex = palette[stage.accent];
-            const outerStroke = isActive ? accentHex : strokeMain;
-            const outerWidth = isActive ? 2.2 : 1.5;
+            {/* Interactive 6-Stage Geometric Nodes (visible on wide desktop flanks) */}
+            {STAGES.map((stage, idx) => {
+              const isActive = idx === activeIdx;
+              const accentHex = palette[stage.accent];
+              const outerStroke = isActive ? accentHex : strokeMain;
+              const outerWidth = isActive ? 2.2 : 1.5;
 
-            return (
-              <g
-                key={`node-${stage.id}`}
-                transform={`translate(${stage.cx}, ${stage.cy})`}
-                onClick={() => selectStage(idx)}
-                className="cursor-pointer pointer-events-auto"
-                role="button"
-                tabIndex={-1}
-              >
-                {/* Node Geometry per Lifecycle Stage */}
-                {stage.id === 'lead-capture' && (
-                  <>
-                    <polygon
-                      points="0,-48 44,-24 44,24 0,48 -44,24 -44,-24"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <polygon
-                      points="-19,-15 19,-15 7,3 7,18 -7,12 -7,3"
-                      fill={nodeFillAlt}
-                      stroke={accentHex}
-                      strokeWidth="1.9"
-                      strokeLinejoin="round"
-                    />
-                    <circle cx="-13" cy="-24" r="2.5" fill={palette.lime} />
-                    <circle cx="0" cy="-27" r="2.5" fill={palette.sky} />
-                    <circle cx="13" cy="-24" r="2.5" fill={palette.amber} />
-                  </>
-                )}
-
-                {stage.id === 'qualification' && (
-                  <>
-                    <rect
-                      x="-45"
-                      y="-45"
-                      width="90"
-                      height="90"
-                      rx="18"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <rect x="-23" y="4" width="11" height="19" rx="2.5" fill={strokeMain} />
-                    <rect x="-5.5" y="-9" width="11" height="32" rx="2.5" fill={palette.sky} opacity="0.88" />
-                    <rect x="12" y="-22" width="11" height="45" rx="2.5" fill={palette.lime} opacity="0.92" />
-                  </>
-                )}
-
-                {stage.id === 'pipeline' && (
-                  <>
-                    <rect
-                      x="-46"
-                      y="-42"
-                      width="92"
-                      height="84"
-                      rx="18"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <rect x="-30" y="-21" width="17" height="42" rx="4" fill={nodeFillAlt} stroke={strokeMain} strokeWidth="1.2" />
-                    <rect x="-8.5" y="-21" width="17" height="30" rx="4" fill={palette.sky} opacity="0.28" stroke={palette.sky} strokeWidth="1.4" />
-                    <rect x="13" y="-21" width="17" height="20" rx="4" fill={palette.lime} opacity="0.34" stroke={palette.lime} strokeWidth="1.4" />
-                  </>
-                )}
-
-                {stage.id === 'approvals' && (
-                  <>
-                    <polygon
-                      points="-20,-46 20,-46 46,-20 46,20 20,46 -20,46 -46,20 -46,-20"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <polyline
-                      points="-15,1 -3,13 17,-12"
-                      fill="none"
-                      stroke={accentHex}
-                      strokeWidth="2.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </>
-                )}
-
-                {stage.id === 'gst-invoicing' && (
-                  <>
-                    <rect
-                      x="-45"
-                      y="-45"
-                      width="90"
-                      height="90"
-                      rx="18"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <rect x="-23" y="-23" width="46" height="11" rx="3" fill={palette.sky} opacity="0.24" stroke={palette.sky} strokeWidth="1.3" />
-                    <line x1="-23" y1="0" x2="23" y2="0" stroke={strokeMain} strokeWidth="1.6" />
-                    <line x1="-23" y1="10" x2="8" y2="10" stroke={strokeMain} strokeWidth="1.6" />
-                    <line x1="-23" y1="21" x2="23" y2="21" stroke={palette.amber} strokeWidth="2" />
-                  </>
-                )}
-
-                {stage.id === 'delivery' && (
-                  <>
-                    <polygon
-                      points="0,-46 46,0 0,46 -46,0"
-                      fill={nodeFill}
-                      stroke={outerStroke}
-                      strokeWidth={outerWidth}
-                    />
-                    <circle cx="0" cy="0" r="15" fill="none" stroke={palette.amber} strokeWidth="2" strokeDasharray="26 8" />
-                    <circle cx="0" cy="0" r="5.5" fill={palette.lime} />
-                  </>
-                )}
-
-                <text
-                  x="0"
-                  y="69"
-                  textAnchor="middle"
-                  fill={isActive ? (isDark ? '#f8fafc' : '#111316') : labelColor}
-                  fontSize="12.5"
-                  fontWeight={isActive ? '700' : '600'}
-                  fontFamily="Plus Jakarta Sans, sans-serif"
+              return (
+                <g
+                  key={`node-${stage.id}`}
+                  transform={`translate(${stage.cx}, ${stage.cy})`}
+                  onClick={() => selectStage(idx)}
+                  className="cursor-pointer pointer-events-auto"
+                  role="button"
+                  tabIndex={-1}
                 >
-                  {stage.title}
-                </text>
-                <text
-                  x="0"
-                  y="85"
-                  textAnchor="middle"
-                  fill={subLabelColor}
-                  fontSize="10.5"
-                  fontFamily="DM Sans, sans-serif"
-                >
-                  {stage.subtitle}
-                </text>
-              </g>
-            );
-          })}
+                  {/* Node Geometry per Lifecycle Stage */}
+                  {stage.id === 'lead-capture' && (
+                    <>
+                      <polygon
+                        points="0,-48 44,-24 44,24 0,48 -44,24 -44,-24"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <polygon
+                        points="-19,-15 19,-15 7,3 7,18 -7,12 -7,3"
+                        fill={nodeFillAlt}
+                        stroke={accentHex}
+                        strokeWidth="1.9"
+                        strokeLinejoin="round"
+                      />
+                      <circle cx="-13" cy="-24" r="2.5" fill={palette.lime} />
+                      <circle cx="0" cy="-27" r="2.5" fill={palette.sky} />
+                      <circle cx="13" cy="-24" r="2.5" fill={palette.amber} />
+                    </>
+                  )}
 
-          {/* Precision architectural corner registration marks */}
-          <g stroke={strokeMain} strokeWidth="1.35" fill="none">
-            <path d="M 32 50 L 32 32 L 50 32" />
-            <path d="M 1408 50 L 1408 32 L 1390 32" />
-            <path d="M 32 810 L 32 828 L 50 828" />
-            <path d="M 1408 810 L 1408 828 L 1390 828" />
+                  {stage.id === 'qualification' && (
+                    <>
+                      <rect
+                        x="-45"
+                        y="-45"
+                        width="90"
+                        height="90"
+                        rx="18"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <rect x="-23" y="4" width="11" height="19" rx="2.5" fill={strokeMain} />
+                      <rect x="-5.5" y="-9" width="11" height="32" rx="2.5" fill={palette.sky} opacity="0.88" />
+                      <rect x="12" y="-22" width="11" height="45" rx="2.5" fill={palette.lime} opacity="0.92" />
+                    </>
+                  )}
+
+                  {stage.id === 'pipeline' && (
+                    <>
+                      <rect
+                        x="-46"
+                        y="-42"
+                        width="92"
+                        height="84"
+                        rx="18"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <rect x="-30" y="-21" width="17" height="42" rx="4" fill={nodeFillAlt} stroke={strokeMain} strokeWidth="1.2" />
+                      <rect x="-8.5" y="-21" width="17" height="30" rx="4" fill={palette.sky} opacity="0.28" stroke={palette.sky} strokeWidth="1.4" />
+                      <rect x="13" y="-21" width="17" height="20" rx="4" fill={palette.lime} opacity="0.34" stroke={palette.lime} strokeWidth="1.4" />
+                    </>
+                  )}
+
+                  {stage.id === 'approvals' && (
+                    <>
+                      <polygon
+                        points="-20,-46 20,-46 46,-20 46,20 20,46 -20,46 -46,20 -46,-20"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <polyline
+                        points="-15,1 -3,13 17,-12"
+                        fill="none"
+                        stroke={accentHex}
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
+
+                  {stage.id === 'gst-invoicing' && (
+                    <>
+                      <rect
+                        x="-45"
+                        y="-45"
+                        width="90"
+                        height="90"
+                        rx="18"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <rect x="-23" y="-23" width="46" height="11" rx="3" fill={palette.sky} opacity="0.24" stroke={palette.sky} strokeWidth="1.3" />
+                      <line x1="-23" y1="0" x2="23" y2="0" stroke={strokeMain} strokeWidth="1.6" />
+                      <line x1="-23" y1="10" x2="8" y2="10" stroke={strokeMain} strokeWidth="1.6" />
+                      <line x1="-23" y1="21" x2="23" y2="21" stroke={palette.amber} strokeWidth="2" />
+                    </>
+                  )}
+
+                  {stage.id === 'delivery' && (
+                    <>
+                      <polygon
+                        points="0,-46 46,0 0,46 -46,0"
+                        fill={nodeFill}
+                        stroke={outerStroke}
+                        strokeWidth={outerWidth}
+                      />
+                      <circle cx="0" cy="0" r="15" fill="none" stroke={palette.amber} strokeWidth="2" strokeDasharray="26 8" />
+                      <circle cx="0" cy="0" r="5.5" fill={palette.lime} />
+                    </>
+                  )}
+
+                  <text
+                    x="0"
+                    y="69"
+                    textAnchor="middle"
+                    fill={isActive ? (isDark ? '#f8fafc' : '#111316') : labelColor}
+                    fontSize="12.5"
+                    fontWeight={isActive ? '700' : '600'}
+                    fontFamily="Plus Jakarta Sans, sans-serif"
+                  >
+                    {stage.title}
+                  </text>
+                  <text
+                    x="0"
+                    y="85"
+                    textAnchor="middle"
+                    fill={subLabelColor}
+                    fontSize="10.5"
+                    fontFamily="DM Sans, sans-serif"
+                  >
+                    {stage.subtitle}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Precision architectural corner registration marks */}
+            <g stroke={strokeMain} strokeWidth="1.35" fill="none">
+              <path d="M 32 50 L 32 32 L 50 32" />
+              <path d="M 1408 50 L 1408 32 L 1390 32" />
+              <path d="M 32 810 L 32 828 L 50 828" />
+              <path d="M 1408 810 L 1408 828 L 1390 828" />
+            </g>
           </g>
         </svg>
       </div>
 
       {/* Centered Hero Focal Stage */}
-      <div className="relative z-10 max-w-[780px] mx-auto px-4 sm:px-6 text-center flex flex-col items-center">
+      <div className="relative z-10 w-full min-w-0 max-w-[780px] mx-auto px-4 sm:px-6 text-center flex flex-col items-center">
         <div
-          className="text-[13px] font-medium mb-4 flo-enter"
+          className="text-[11.5px] sm:text-[13px] leading-snug font-medium mb-3 sm:mb-4 max-w-[36ch] sm:max-w-none flo-enter"
           style={{ color: 'var(--ink-soft)' }}
         >
           flo360 · AI-Powered CRM &amp; Business Operations Platform · Powered by flo
         </div>
 
         <h1
-          className="font-bold tracking-[-0.03em] leading-[1.03] flo-enter"
+          className="font-bold tracking-[-0.03em] leading-[1.08] sm:leading-[1.03] flo-enter"
           style={{
             fontFamily: 'var(--display)',
-            fontSize: 'clamp(2.45rem, 4.7vw, 4.1rem)',
+            fontSize: 'clamp(1.85rem, 5.2vw, 4.1rem)',
             textWrap: 'balance',
           }}
         >
@@ -499,23 +502,23 @@ export function HeroLifecycleBlueprint({
         </h1>
 
         <p
-          className="mt-5 text-[16px] sm:text-[17px] leading-relaxed max-w-[56ch] flo-enter-delay-1"
+          className="mt-3.5 sm:mt-5 text-[14.5px] sm:text-[17px] leading-relaxed max-w-[56ch] flo-enter-delay-1"
           style={{ color: 'var(--ink-soft)' }}
         >
           Unify leads, weighted pipeline, GST invoicing, delivery projects, and support with flo — embedded AI that scores intent, forecasts revenue, drafts outreach, and executes human-approved CRM actions.
         </p>
 
         {/* Primary CTA + Secondary Text Link */}
-        <div className="mt-8 flex items-center justify-center gap-6 flex-wrap flo-enter-delay-1">
+        <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 w-full sm:w-auto flo-enter-delay-1">
           <Link
             to={isAuthenticated ? '/flo' : '/register'}
-            className="btn btn-primary h-12 px-7 text-[14.5px] whitespace-nowrap shrink-0"
+            className="btn btn-primary w-full sm:w-auto h-11 sm:h-12 px-5 sm:px-7 text-[14px] sm:text-[14.5px] whitespace-nowrap shrink-0"
           >
             {isAuthenticated ? 'Open flo AI Command Centre' : 'Open Live Demo'} <ArrowRight size={15} />
           </Link>
           <Link
             to="/explore/pipeline"
-            className="text-[14px] font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+            className="text-[13.5px] sm:text-[14px] font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0 py-1 sm:py-0"
             style={{ color: 'var(--ink)' }}
           >
             Explore Pipeline
@@ -523,9 +526,9 @@ export function HeroLifecycleBlueprint({
         </div>
 
         {/* Interactive 6-Stage Lifecycle Blueprint Controller Dock */}
-        <div className="mt-10 w-full max-w-[740px] login-card-elevated p-4 sm:p-5 text-left flo-enter-delay-2">
-          <div className="flex items-center justify-between gap-2 pb-3.5" style={{ borderBottom: '1px solid var(--line)' }}>
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+        <div className="mt-7 sm:mt-10 w-full min-w-0 max-w-[740px] login-card-elevated p-3.5 sm:p-5 text-left flo-enter-delay-2">
+          <div className="flex items-center justify-between gap-2 pb-3 sm:pb-3.5 min-w-0" style={{ borderBottom: '1px solid var(--line)' }}>
+            <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1 pb-0.5 [-webkit-overflow-scrolling:touch]">
               {STAGES.map((stage, idx) => {
                 const active = idx === activeIdx;
                 return (
@@ -533,7 +536,7 @@ export function HeroLifecycleBlueprint({
                     key={stage.id}
                     type="button"
                     onClick={() => selectStage(idx)}
-                    className="px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1.5 rounded-lg text-[11.5px] sm:text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0"
                     style={{
                       background: active ? 'var(--brand)' : 'transparent',
                       color: active ? (isDark ? '#14171c' : '#ffffff') : 'var(--ink-soft)',
@@ -561,24 +564,27 @@ export function HeroLifecycleBlueprint({
           {/* Active Stage Telemetry & Mechanism Readout */}
           <div
             key={activeStage.id}
-            className="pt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-center flo-enter"
+            className="pt-3.5 sm:pt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3.5 sm:gap-4 items-center flo-enter"
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[15px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[14.5px] sm:text-[15px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
                 <span>{activeStage.title}</span>
-                <span className="text-[12.5px] font-normal muted">· {activeStage.subtitle}</span>
+                <span className="text-[12px] sm:text-[12.5px] font-normal muted">· {activeStage.subtitle}</span>
               </div>
-              <p className="mt-1 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              <p className="mt-1 text-[13px] sm:text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
                 {activeStage.detail}
               </p>
             </div>
 
-            <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 sm:pl-5 sm:border-l" style={{ borderColor: 'var(--line)' }}>
-              <div className="sm:text-right">
-                <div className="text-[19px] font-bold mono leading-tight" style={{ fontFamily: 'var(--display)' }}>
+            <div
+              className="flex sm:flex-col items-center sm:items-end justify-between gap-2 w-full sm:w-auto shrink-0 pt-3 sm:pt-0 border-t sm:border-t-0 sm:pl-5 sm:border-l"
+              style={{ borderColor: 'var(--line)' }}
+            >
+              <div className="min-w-0 sm:text-right">
+                <div className="text-[17px] sm:text-[19px] font-bold mono leading-tight" style={{ fontFamily: 'var(--display)' }}>
                   {activeMetric.value}
                 </div>
-                <div className="text-[11.5px] muted">{activeMetric.caption}</div>
+                <div className="text-[11px] sm:text-[11.5px] muted">{activeMetric.caption}</div>
               </div>
               <Link
                 to={activeStage.route}

@@ -807,7 +807,7 @@ export function TeamCadenceBlueprintGraphic({
       </div>
 
       {/* Live Selected-Window Channel Mix Breakdown */}
-      <div className="mt-4 pt-3.5 grid grid-cols-3 gap-3" style={{ borderTop: '1px solid var(--line)' }}>
+      <div className="mt-4 pt-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3" style={{ borderTop: '1px solid var(--line)' }}>
         {[
           { label: 'Discovery calls', count: calls, pct: Math.round((calls / totalTouchpoints) * 100), color: sky },
           { label: 'Quote & follow-up', count: proposals, pct: Math.round((proposals / totalTouchpoints) * 100), color: lime },
@@ -1104,7 +1104,7 @@ export function RoiTrajectoryGraphic({
 
       {/* Bottom 3-Column Tabular Delta Strip */}
       <div
-        className="mt-3 pt-3 grid grid-cols-3 gap-2 text-[11.5px]"
+        className="mt-3 pt-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]"
         style={{ borderTop: '1px solid rgba(255,255,255,0.09)' }}
       >
         <div>
@@ -1115,7 +1115,7 @@ export function RoiTrajectoryGraphic({
           <div style={{ color: '#9ca3af' }}>With Flo360 / mo</div>
           <div className="mono font-semibold mt-0.5" style={{ color: '#8ab4f8' }}>{inrShort(projectedMonthly)}</div>
         </div>
-        <div className="text-right">
+        <div className="sm:text-right">
           <div style={{ color: '#9ca3af' }}>Monthly lift</div>
           <div className="mono font-bold mt-0.5" style={{ color: '#b9e458' }}>+{inrShort(monthlyDelta)}</div>
         </div>

@@ -101,9 +101,9 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
             </div>
           ) : null}
 
-          <div className="grid gap-x-4 gap-y-3.5" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5">
             {config.fields.map((field) => (
-              <div key={field.name} style={{ gridColumn: field.full ? 'span 2' : 'span 1' }}>
+              <div key={field.name} className={field.full ? 'sm:col-span-2' : undefined}>
                 <label className="label" htmlFor={`f-${field.name}`}>
                   {field.label}
                   {field.required ? <span style={{ color: 'var(--danger)' }}> *</span> : null}

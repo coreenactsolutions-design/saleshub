@@ -101,9 +101,9 @@ export default function InvoiceDetail() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
-        <div className="card" style={{ padding: 28 }}>
-          <div className="flex justify-between gap-6 flex-wrap">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
+        <div className="card p-4 sm:p-7 min-w-0">
+          <div className="flex justify-between gap-4 sm:gap-6 flex-wrap">
             <div>
               <div className="text-[11px] uppercase tracking-wider muted">Supplier</div>
               <div className="text-[16px] font-semibold mt-1">{supplier.legal_name ?? supplier.name}</div>
@@ -113,7 +113,7 @@ export default function InvoiceDetail() {
               </div>
               <div className="text-[12px] mt-1 mono">GSTIN {supplier.gstin ?? '—'}</div>
             </div>
-            <div className="text-right">
+            <div className="text-left sm:text-right">
               <div className="serif text-[26px]" style={{ color: 'var(--ink)' }}>
                 {inv.doc_type === 'proforma' ? 'Proforma invoice' : 'Tax invoice'}
               </div>
@@ -132,37 +132,39 @@ export default function InvoiceDetail() {
             <div className="text-[12px] mono mt-1">GSTIN {inv.account_gstin ?? '—'}</div>
           </div>
 
-          <table className="data mt-6">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Description</th>
-                <th>HSN/SAC</th>
-                <th style={{ textAlign: 'right' }}>Qty</th>
-                <th style={{ textAlign: 'right' }}>Rate</th>
-                <th style={{ textAlign: 'right' }}>Disc %</th>
-                <th style={{ textAlign: 'right' }}>GST %</th>
-                <th style={{ textAlign: 'right' }}>Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.items.map((it: any, i: number) => (
-                <tr key={it.id} style={{ cursor: 'default' }}>
-                  <td className="muted">{i + 1}</td>
-                  <td>{it.description}</td>
-                  <td className="mono muted">{it.hsn_sac ?? '—'}</td>
-                  <td className="num">{Number(it.quantity)}</td>
-                  <td className="num">{inr(it.unit_price)}</td>
-                  <td className="num">{Number(it.discount_pct)}%</td>
-                  <td className="num">{Number(it.gst_rate)}%</td>
-                  <td className="num mono">{inr(it.line_total)}</td>
+          <div className="table-wrap mt-6">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Description</th>
+                  <th>HSN/SAC</th>
+                  <th style={{ textAlign: 'right' }}>Qty</th>
+                  <th style={{ textAlign: 'right' }}>Rate</th>
+                  <th style={{ textAlign: 'right' }}>Disc %</th>
+                  <th style={{ textAlign: 'right' }}>GST %</th>
+                  <th style={{ textAlign: 'right' }}>Amount</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {inv.items.map((it: any, i: number) => (
+                  <tr key={it.id} style={{ cursor: 'default' }}>
+                    <td className="muted">{i + 1}</td>
+                    <td>{it.description}</td>
+                    <td className="mono muted">{it.hsn_sac ?? '—'}</td>
+                    <td className="num">{Number(it.quantity)}</td>
+                    <td className="num">{inr(it.unit_price)}</td>
+                    <td className="num">{Number(it.discount_pct)}%</td>
+                    <td className="num">{Number(it.gst_rate)}%</td>
+                    <td className="num mono">{inr(it.line_total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <div className="flex justify-end mt-6">
-            <div style={{ width: 320 }}>
+            <div className="w-full sm:w-[320px]">
               <div className="space-y-1.5 text-[13px]">
                 <Line label="Subtotal" value={inr(inv.subtotal)} />
                 <Line label="Discount" value={`− ${inr(inv.discount_total)}`} />
@@ -254,7 +256,7 @@ export default function InvoiceDetail() {
             <input className="input" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <div className="hint">Outstanding balance {inr(inv.balance)}. Allocation is posted transactionally.</div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Mode</label>
               <select className="select" value={mode} onChange={(e) => setMode(e.target.value)}>

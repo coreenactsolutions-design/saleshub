@@ -43,7 +43,7 @@ export default function AdminRoles() {
         ) : null}
       </div>
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))' }}>
         {rows.map((r) => (
           <div key={r.id} className="card card-pad">
             <div className="flex items-start justify-between gap-2">
@@ -99,7 +99,7 @@ export default function AdminRoles() {
         }
       >
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Role name</label>
               <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -113,8 +113,8 @@ export default function AdminRoles() {
             <label className="label">Permissions ({form.permissions.length} selected)</label>
             <div className="space-y-2 max-h-[42vh] overflow-auto pr-1">
               {catalogue.map((m: any) => (
-                <div key={m.key} className="flex items-center gap-3 flex-wrap">
-                  <span className="text-[12.5px] font-medium w-[150px]">{m.label}</span>
+                <div key={m.key} className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                  <span className="text-[12.5px] font-medium w-full sm:w-[150px]">{m.label}</span>
                   {m.actions.map((a: string) => {
                     const perm = `${m.key}:${a}`;
                     const on = form.permissions.includes(perm);

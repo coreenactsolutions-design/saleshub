@@ -180,34 +180,34 @@ export default function Landing() {
 
       {/* Full-Width 4-Column Geometric Proof Strip */}
       <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-2 pb-6">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 flo-enter-delay-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 flo-enter-delay-2">
           <div className="card card-pad flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
+            <div className="min-w-0">
+              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
               <div className="text-[12px] muted mt-0.5">Per Excel upload batch</div>
             </div>
             <ProofGlyph kind="batch" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>38% faster</div>
+            <div className="min-w-0">
+              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>38% faster</div>
               <div className="text-[12px] muted mt-0.5">Lead-to-invoice cycle</div>
             </div>
             <ProofGlyph kind="velocity" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>100% GST</div>
+            <div className="min-w-0">
+              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>100% GST</div>
               <div className="text-[12px] muted mt-0.5">CGST, SGST &amp; IGST splits</div>
             </div>
             <ProofGlyph kind="gst" isDark={theme === 'dark'} />
           </div>
 
           <div className="card card-pad flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>{liveMetrics.slaAdherencePct}% SLA</div>
+            <div className="min-w-0">
+              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>{liveMetrics.slaAdherencePct}% SLA</div>
               <div className="text-[12px] muted mt-0.5">Zero sales-to-delivery loss</div>
             </div>
             <ProofGlyph kind="sla" isDark={theme === 'dark'} />
@@ -495,14 +495,14 @@ export default function Landing() {
               />
             </div>
 
-            <div className="mt-8 pt-6 grid grid-cols-2 gap-4" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+            <div className="mt-8 pt-6 grid grid-cols-1 sm:grid-cols-2 gap-4" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
               <div>
                 <div className="text-[12px]" style={{ color: '#9ca3af' }}>Projected annual lift</div>
                 <div className="text-[28px] font-bold mono mt-1" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
                   +{inrShort(annualGain)}
                 </div>
               </div>
-              <div className="flex items-end justify-end">
+              <div className="flex items-end sm:justify-end">
                 <Link
                   to={me ? '/' : '/register'}
                   className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"

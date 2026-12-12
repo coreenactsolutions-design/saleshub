@@ -489,7 +489,7 @@ export default function Dashboard() {
 
             {/* 4 Core Personal Workday KPIs */}
             {showWidget('kpis') ? (
-              <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))' }}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                 <KpiCard
                   label="My tasks"
                   value={wd?.workday?.myTasks ?? 0}
@@ -709,7 +709,7 @@ export default function Dashboard() {
                 {showWidget('role_pulse') && wd?.rolePulse ? (
                   <div className="card card-pad">
                     <div className="text-[14px] font-semibold mb-3">Role & operations pulse</div>
-                    <div className="grid grid-cols-2 gap-3 text-[12.5px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px]">
                       {can('invoices:read') ? (
                         <Link to="/finance" className="p-2.5 rounded-xl hover:bg-black/[0.03] transition-colors" style={{ border: '1px solid var(--line)' }}>
                           <div className="text-[11.5px] muted">Overdue invoices</div>
@@ -942,7 +942,7 @@ export default function Dashboard() {
       ) : (
         /* ========================= TAB 3: REVENUE & OPERATIONS ========================= */
         <div className="space-y-4">
-          <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+          <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))' }}>
             <KpiCard label="Open pipeline" value={inrShort(h.pipeline_value)} sub={`${h.open_opportunities} opportunities`} onClick={() => navigate('/opportunities')} />
             <KpiCard label="Won this month" value={inrShort(h.won_this_month)} sub={`${h.won_count_month} deals closed`} delta={`${h.win_rate}% win`} />
             <KpiCard label="Receivables" value={inrShort(h.receivables)} sub="Outstanding invoices" onClick={() => navigate('/finance')} />
@@ -950,9 +950,9 @@ export default function Dashboard() {
             <KpiCard label="Active projects" value={h.active_projects} sub={`${h.active_accounts} active accounts`} onClick={() => navigate('/projects')} />
           </div>
 
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))' }}>
-            <div className="card card-pad">
-              <div className="flex items-start justify-between mb-2">
+          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}>
+            <div className="card card-pad min-w-0">
+              <div className="flex items-start justify-between gap-2 mb-2 flex-wrap">
                 <div>
                   <div className="text-[15px] font-semibold">Revenue vs collections</div>
                   <div className="text-[12px] muted">Last 12 months of GST invoices</div>
@@ -962,14 +962,14 @@ export default function Dashboard() {
               <RevenueChart data={d.revenue ?? []} />
             </div>
 
-            <div className="card card-pad">
+            <div className="card card-pad min-w-0">
               <div className="text-[15px] font-semibold">Pipeline by stage</div>
               <div className="text-[12px] muted mb-1">{inrShort(pipelineTotal)} total in flight</div>
               <PipelineChart data={d.pipeline ?? []} />
             </div>
           </div>
 
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' }}>
             <div className="card card-pad">
               <div className="flex items-center justify-between mb-3">
                 <div className="text-[15px] font-semibold">Activities due</div>
@@ -1085,7 +1085,7 @@ export default function Dashboard() {
               onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Priority</label>
               <select

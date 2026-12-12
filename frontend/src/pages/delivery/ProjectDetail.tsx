@@ -78,7 +78,7 @@ export default function ProjectDetail() {
             {p.code} · {p.account_name ?? 'Internal'} · {titleCase(p.type)} · due {fmtDate(p.due_on)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Badge value={p.status} />
           <Badge value={p.health} />
           {can('projects:write') && !p.milestones.length ? (
@@ -87,14 +87,14 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-4">
         <KpiCard label="Budget" value={inrShort(p.budget)} sub={`${inrShort(p.spent)} spent`} />
         <KpiCard label="Margin" value={`${p.budget > 0 ? Math.round(((p.budget - p.spent) / p.budget) * 100) : 0}%`} sub="Budget vs spend" tone={p.spent > p.budget ? 'danger' : 'success'} />
         <KpiCard label="Progress" value={`${p.progress}%`} sub={`${p.milestones.filter((m: any) => m.status === 'done').length}/${p.milestones.length} milestones`} tone="info" />
         <KpiCard label="Open tasks" value={p.tasks.filter((t: any) => t.status !== 'done').length} sub={`${p.tasks.length} total`} />
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="card card-pad">
           <div className="flex items-center justify-between mb-3">
             <div className="text-[14px] font-semibold">Milestones</div>
@@ -172,7 +172,7 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      <div className="grid mt-4" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mt-4">
         <div className="card card-pad">
           <div className="text-[14px] font-semibold mb-3">Raised tickets</div>
           {p.tickets.length ? p.tickets.map((t: any) => (

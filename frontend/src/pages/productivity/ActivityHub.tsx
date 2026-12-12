@@ -335,7 +335,7 @@ export default function ActivityHub({ initialGroup = 'all', initialType }: Props
                       {detailRes.data.notes}
                     </div>
                   )}
-                  <div className="grid grid-cols-2 gap-3 text-[12.5px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px]">
                     <div><span className="muted">Owner:</span> <strong>{detailRes.data.owner_name ?? '—'}</strong></div>
                     <div><span className="muted">Duration:</span> <strong className="mono">{detailRes.data.duration_mins ?? 0} mins</strong></div>
                     <div><span className="muted">Outcome:</span> <strong>{detailRes.data.outcome ?? '—'}</strong></div>

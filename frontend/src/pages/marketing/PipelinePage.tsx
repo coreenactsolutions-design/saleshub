@@ -161,7 +161,7 @@ export default function PipelinePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {[
               { value: '4 stages', label: 'Calibrated close probability' },
               { value: '18 days', label: 'Median cycle compression' },
@@ -419,7 +419,7 @@ export default function PipelinePage() {
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-6 gap-3 items-end h-44 px-2">
+            <div className="mt-6 grid grid-cols-6 gap-1.5 sm:gap-3 items-end h-44 px-1 sm:px-2">
               {qData.bars.map((val, idx) => (
                 <div key={`${quarter}-${idx}`} className="flex flex-col items-center gap-2 h-full justify-end">
                   <div className="text-[11px] mono muted">{val}%</div>
@@ -438,7 +438,7 @@ export default function PipelinePage() {
               ))}
             </div>
 
-            <div className="mt-5 pt-4 grid grid-cols-3 gap-3 text-[12.5px]" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="mt-5 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12.5px]" style={{ borderTop: '1px solid var(--line)' }}>
               <div>
                 <div className="muted">Period</div>
                 <div className="font-semibold mono mt-0.5">{qData.quarter}</div>
@@ -455,59 +455,61 @@ export default function PipelinePage() {
           </div>
 
           {/* Interactive Activity Cadence Matrix */}
-          <div className="card card-pad flex flex-col justify-between">
-            <div className="flex items-start justify-between gap-4">
+          <div className="card card-pad flex flex-col justify-between min-w-0">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
               <div>
                 <h3 className="text-[18px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
                   Interactive Rep Activity Heatmap
                 </h3>
                 <p className="text-[12.5px] muted mt-0.5">Click any block to inspect outbound call &amp; quote touchpoints</p>
               </div>
-              <div className="text-right">
+              <div className="text-left sm:text-right">
                 <div className="text-[12px] muted">{MATRIX_DAYS[selectedCell.dayIdx]} · {MATRIX_HOURS[selectedCell.hourIdx]}</div>
                 <div className="text-[16px] font-bold mono">{selectedBurst * 6} touchpoints</div>
               </div>
             </div>
 
-            <div className="mt-5 space-y-2">
-              {MATRIX_HOURS.map((hour, hIdx) => (
-                <div key={hour} className="grid grid-cols-[54px_1fr] gap-2 items-center">
-                  <div className="text-[11px] mono muted">{hour}</div>
-                  <div className="grid grid-cols-10 gap-1.5">
-                    {MATRIX_VALUES[hIdx].map((level, dIdx) => {
-                      const isSel = selectedCell.dayIdx === dIdx && selectedCell.hourIdx === hIdx;
-                      const bg =
-                        level === 5 ? '#4e80e6' :
-                        level === 4 ? '#b9e458' :
-                        level === 3 ? '#8ab4f8' :
-                        level === 2 ? '#dce8fd' : '#ecece8';
-                      return (
-                        <button
-                          key={dIdx}
-                          type="button"
-                          onClick={() => setSelectedCell({ dayIdx: dIdx, hourIdx: hIdx })}
-                          aria-label={`${MATRIX_DAYS[dIdx]} at ${hour}: ${level * 6} touchpoints`}
-                          className="h-7 rounded-md transition-transform duration-150 hover:scale-105"
-                          style={{
-                            background: bg,
-                            outline: isSel ? '2px solid #212327' : 'none',
-                            outlineOffset: '1px',
-                          }}
-                        />
-                      );
-                    })}
+            <div className="mt-5 overflow-x-auto pb-1">
+              <div className="space-y-2 min-w-[380px]">
+                {MATRIX_HOURS.map((hour, hIdx) => (
+                  <div key={hour} className="grid grid-cols-[54px_1fr] gap-2 items-center">
+                    <div className="text-[11px] mono muted">{hour}</div>
+                    <div className="grid grid-cols-10 gap-1.5">
+                      {MATRIX_VALUES[hIdx].map((level, dIdx) => {
+                        const isSel = selectedCell.dayIdx === dIdx && selectedCell.hourIdx === hIdx;
+                        const bg =
+                          level === 5 ? '#4e80e6' :
+                          level === 4 ? '#b9e458' :
+                          level === 3 ? '#8ab4f8' :
+                          level === 2 ? '#dce8fd' : '#ecece8';
+                        return (
+                          <button
+                            key={dIdx}
+                            type="button"
+                            onClick={() => setSelectedCell({ dayIdx: dIdx, hourIdx: hIdx })}
+                            aria-label={`${MATRIX_DAYS[dIdx]} at ${hour}: ${level * 6} touchpoints`}
+                            className="h-7 rounded-md transition-transform duration-150 hover:scale-105"
+                            style={{
+                              background: bg,
+                              outline: isSel ? '2px solid #212327' : 'none',
+                              outlineOffset: '1px',
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
-              <div className="grid grid-cols-[54px_1fr] gap-2 pt-1">
-                <div />
-                <div className="grid grid-cols-10 gap-1.5 text-center text-[10.5px] mono muted">
-                  {MATRIX_DAYS.map((d, i) => <span key={i}>{d}</span>)}
+                ))}
+                <div className="grid grid-cols-[54px_1fr] gap-2 pt-1">
+                  <div />
+                  <div className="grid grid-cols-10 gap-1.5 text-center text-[10.5px] mono muted">
+                    {MATRIX_DAYS.map((d, i) => <span key={i}>{d}</span>)}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="mt-5 pt-4 flex items-center justify-between text-[12px] muted" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="mt-5 pt-4 flex flex-wrap items-center justify-between gap-2 text-[12px] muted" style={{ borderTop: '1px solid var(--line)' }}>
               <span>Touchpoints combine outbound calls, follow-up emails, and quotation revisions</span>
               <span className="mono font-semibold" style={{ color: 'var(--ink)' }}>Peak: 2 PM – 4 PM</span>
             </div>

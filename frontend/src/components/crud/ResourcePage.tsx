@@ -79,7 +79,7 @@ export function ResourcePage({
           <h1 className="page-title">{title ?? config.title}</h1>
           <p className="page-sub">{subtitle ?? config.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {actions}
           {can(`${config.permission}:read`) ? (
             <button className="btn btn-sm" onClick={exportCsv} title="Export current view to CSV">
@@ -98,8 +98,8 @@ export function ResourcePage({
       </div>
 
       <div className="card">
-        <div className="toolbar px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-          <div className="relative">
+        <div className="toolbar px-3 sm:px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+          <div className="relative w-full sm:w-auto flex-1 sm:flex-initial">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
             <input
               className="input search-input pl-9"
@@ -124,12 +124,11 @@ export function ResourcePage({
         </div>
 
         {showFilters && config.filters?.length ? (
-          <div className="toolbar px-4 py-3" style={{ borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+          <div className="toolbar px-3 sm:px-4 py-3" style={{ borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
             {config.filters.map((f) => (
               <select
                 key={f.key}
-                className="select"
-                style={{ width: 'auto', minWidth: 150 }}
+                className="select w-full sm:w-auto sm:min-w-[150px]"
                 value={filters[f.key] ?? ''}
                 onChange={(e) => {
                   setFilters((prev) => ({ ...prev, [f.key]: e.target.value }));
@@ -173,7 +172,7 @@ export function ResourcePage({
         {renderRowExtra ? <div>{rows.map((r) => <div key={r.id}>{renderRowExtra(r)}</div>)}</div> : null}
 
         {total > pageSize ? (
-          <div className="flex items-center justify-between px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="text-[12px] muted">
               Page {page} of {pages} · showing {rows.length} of {total}
             </div>

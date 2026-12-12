@@ -36,7 +36,7 @@ export default function Finance() {
         <Link to="/invoices" className="btn btn-sm">Open invoices</Link>
       </div>
 
-      <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-4">
         <KpiCard label="Total receivable" value={inrShort(totals.total)} sub={`${rows.length} accounts with balance`} icon={<Wallet size={16} />} tone="warning" />
         <KpiCard label="Not yet due" value={inrShort(totals.current)} sub="Within credit terms" icon={<Landmark size={16} />} tone="success" />
         <KpiCard label="Over 60 days" value={inrShort(totals.d61 + totals.d90)} sub="Escalate to collections" icon={<AlertTriangle size={16} />} tone="danger" />
@@ -92,7 +92,7 @@ export default function Finance() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, 1fr)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3.5 items-start">
         <div className="card">
           <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="text-[14px] font-semibold">GST summary by period</div>

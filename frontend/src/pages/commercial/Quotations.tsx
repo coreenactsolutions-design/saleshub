@@ -118,7 +118,7 @@ export default function Quotations() {
               {(accounts?.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Place of supply (state code)</label>
               <input className="input" value={form.place_of_supply} onChange={(e) => setForm({ ...form, place_of_supply: e.target.value })} />

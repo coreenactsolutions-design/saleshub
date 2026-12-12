@@ -425,7 +425,7 @@ export default function ProductivityReportsAndSettings({ section }: Props) {
               />
               <span>Require manager approval before executing non-admin lead transfer requests</span>
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Neglected Lead Alert (days)</label>
                 <input

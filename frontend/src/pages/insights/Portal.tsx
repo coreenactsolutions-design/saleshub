@@ -45,19 +45,19 @@ export default function Portal() {
           <h1 className="page-title">Customer portal</h1>
           <p className="page-sub">Exactly what your customer sees — invoices, tickets, projects and documents.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Globe size={15} style={{ color: 'var(--ink-muted)' }} />
-          <select className="select" style={{ width: 'auto' }} value={selected ?? ''} onChange={(e) => setAccountId(e.target.value)}>
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <Globe size={15} className="shrink-0" style={{ color: 'var(--ink-muted)' }} />
+          <select className="select w-full sm:w-auto max-w-full" value={selected ?? ''} onChange={(e) => setAccountId(e.target.value)}>
             {rows.map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
           </select>
         </div>
       </div>
 
       {!d ? <Spinner /> : (
-        <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px' }}>
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-3.5 items-start">
+          <div className="space-y-4 min-w-0">
             <div className="card card-pad">
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div>
                   <div className="text-[11px] uppercase tracking-wider muted">Welcome back</div>
                   <div className="text-[20px] font-semibold mt-1">{d.account.legal_name}</div>
@@ -65,7 +65,7 @@ export default function Portal() {
                 </div>
                 <Badge value={d.account.status} />
               </div>
-              <div className="grid grid-cols-3 gap-4 mt-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
                 <div>
                   <div className="kpi-label">Outstanding</div>
                   <div className="kpi-value mono" style={{ fontSize: 20 }}>

@@ -327,7 +327,7 @@ export default function CapabilitiesPage() {
                   </div>
                 </div>
 
-                <div className="mt-6 pt-4 grid grid-cols-3 gap-3 text-[12.5px]" style={{ borderTop: '1px solid var(--line)' }}>
+                <div className="mt-6 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12.5px]" style={{ borderTop: '1px solid var(--line)' }}>
                   <div>
                     <div className="muted">Taxable Base</div>
                     <div className="mono font-semibold mt-0.5">{inr(baseAmount)}</div>

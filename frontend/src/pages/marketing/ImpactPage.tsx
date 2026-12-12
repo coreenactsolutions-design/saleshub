@@ -166,7 +166,7 @@ export default function ImpactPage() {
               </p>
 
               {/* Animated Grouped Bar Graphic */}
-              <div key={cohort} className="mt-5 grid grid-cols-6 gap-3 items-end h-48 pt-4 px-2 rounded-2xl" style={{ background: 'var(--surface-3)' }}>
+              <div key={cohort} className="mt-5 grid grid-cols-6 gap-1.5 sm:gap-3 items-end h-48 pt-4 px-1.5 sm:px-2 rounded-2xl" style={{ background: 'var(--surface-3)' }}>
                 {data.months.map((m, idx) => (
                   <div key={m} className="flex flex-col items-center gap-1.5 h-full justify-end pb-3">
                     <div className="flex items-end gap-1 h-32 w-full justify-center">
@@ -194,7 +194,7 @@ export default function ImpactPage() {
                 ))}
               </div>
 
-              <div className="mt-3 flex items-center gap-5 text-[12px] muted">
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] muted">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#c9cbc4' }} /> Prior spreadsheets
                 </span>
@@ -207,7 +207,7 @@ export default function ImpactPage() {
               </div>
             </div>
 
-            <div className="mt-5 pt-4 grid grid-cols-3 gap-3 text-[13px]" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="mt-5 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px]" style={{ borderTop: '1px solid var(--line)' }}>
               <div>
                 <div className="text-[11.5px] muted">Pipeline lift</div>
                 <div className="font-bold mono mt-0.5">{data.conversionLift}</div>
@@ -289,14 +289,14 @@ export default function ImpactPage() {
               </div>
             </div>
 
-            <div className="mt-6 pt-5 grid grid-cols-2 gap-4 items-end" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+            <div className="mt-6 pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
               <div>
                 <div className="text-[11.5px]" style={{ color: '#9ca3af' }}>Annual gain · {hoursSavedMonthly} hrs saved/mo</div>
                 <div className="text-[26px] font-bold mono mt-0.5" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
                   +{inrShort(annualGain)}
                 </div>
               </div>
-              <div className="flex justify-end">
+              <div className="flex sm:justify-end">
                 <Link
                   to={me ? '/reports' : '/register'}
                   className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"

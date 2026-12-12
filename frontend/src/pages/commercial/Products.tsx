@@ -227,7 +227,7 @@ function PriceListItems({ priceListId, name }: { priceListId: string; name: stri
               </select>
             </div>
           ) : null}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Override price (₹)</label>
               <input className="input" type="number" value={price} onChange={(e) => setPrice(e.target.value)} />

@@ -874,7 +874,7 @@ export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
       >
         {previewData && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
               <div className="p-3 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
                 <div className="text-[11.5px] muted">Matched Leads</div>
                 <div className="mono text-[20px] font-semibold">{previewData.totalMatched}</div>

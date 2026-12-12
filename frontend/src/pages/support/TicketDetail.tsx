@@ -63,7 +63,7 @@ export default function TicketDetail() {
             {t.code} · {t.account_name ?? 'No account'} · raised {fmtDateTime(t.created_at)} ({ageHours}h ago)
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Badge value={t.priority} />
           <Badge value={t.status} />
           <Badge value={t.billing_type} />
@@ -71,8 +71,8 @@ export default function TicketDetail() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
-        <div className="card">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
+        <div className="card min-w-0">
           <div className="p-4" style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="text-[12px] uppercase tracking-wider muted mb-2">Description</div>
             <p className="text-[13.5px] leading-relaxed">{t.description ?? 'No description supplied.'}</p>

@@ -442,8 +442,8 @@ export default function FloCommandCentre() {
 
                 {conversations.length > 0 ? (
                   <select
-                    className="select text-[12px]"
-                    style={{ width: 200, height: 32 }}
+                    className="select text-[12px] w-full sm:w-[200px]"
+                    style={{ height: 32 }}
                     value={conversationId ?? ''}
                     onChange={(e) => {
                       if (e.target.value) void loadConversation(e.target.value);
@@ -623,11 +623,11 @@ export default function FloCommandCentre() {
               {/* Prompt Input */}
               <form
                 onSubmit={handleAskSubmit}
-                className="p-3.5 flex items-center gap-2"
+                className="p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                 style={{ borderTop: '1px solid var(--line)' }}
               >
                 <input
-                  className="input flex-1"
+                  className="input flex-1 min-w-0"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask flo: e.g. 'Which deals are likely to close this month?' or 'Queue a follow-up for overdue invoices'"
@@ -787,7 +787,7 @@ export default function FloCommandCentre() {
                 Each agent scans live authorized CRM data for its domain, produces grounded insights and draft messages, and queues proposed actions below for human review.
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-1 min-w-[260px] max-w-[420px]">
+            <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 sm:min-w-[260px] sm:max-w-[420px]">
               <input
                 className="input flex-1 text-[13px]"
                 value={agentFocus}

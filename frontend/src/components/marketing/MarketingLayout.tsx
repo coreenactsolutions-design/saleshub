@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
@@ -13,17 +14,19 @@ const NAV_ITEMS = [
 export function MarketingLayout({ children }: { children: React.ReactNode }) {
   const { me } = useAuth();
   const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setMenuOpen(false);
   }, [pathname]);
 
   return (
-    <div className="min-h-screen flex flex-col" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
+    <div className="min-h-screen flex flex-col overflow-x-clip" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
       {/* Top Bar Contract: 3 zones — Wordmark | 4 concise single-line nav links | 1 primary CTA */}
       <div className="sticky top-0 z-40 px-3 sm:px-5 pt-2">
         <header
-          className="max-w-[1520px] mx-auto flex items-center justify-between gap-8 px-4 sm:px-5 h-16 rounded-2xl"
+          className="max-w-[1520px] mx-auto flex items-center justify-between gap-3 sm:gap-6 lg:gap-8 px-3 sm:px-5 h-14 sm:h-16 rounded-2xl"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-sm)' }}
         >
           <Link
@@ -31,12 +34,12 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
             className="flex items-center shrink-0"
             aria-label="Flo360 home"
           >
-            <BrandLogo height={32} />
+            <BrandLogo height={30} />
           </Link>
 
           <nav
             aria-label="Primary marketing navigation"
-            className="flex items-center gap-5 sm:gap-7 text-[13.5px] font-medium overflow-x-auto"
+            className="hidden md:flex items-center gap-6 lg:gap-7 text-[13.5px] font-medium"
           >
             {NAV_ITEMS.map((item) => (
               <NavLink
@@ -55,15 +58,49 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               to={me ? '/' : '/login'}
               className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
             >
-              {me ? 'Open Workspace' : 'Launch Workspace'}
+              <span className="hidden sm:inline">{me ? 'Open Workspace' : 'Launch Workspace'}</span>
+              <span className="sm:hidden">{me ? 'Workspace' : 'Launch'}</span>
             </Link>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-sm md:hidden"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={menuOpen}
+            >
+              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </header>
+
+        {menuOpen ? (
+          <nav
+            aria-label="Mobile marketing navigation"
+            className="md:hidden max-w-[1520px] mx-auto mt-2 p-2 rounded-2xl flex flex-col gap-1"
+            style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)' }}
+          >
+            {NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setMenuOpen(false)}
+                className="px-3 py-2.5 rounded-xl text-[13.5px] transition-colors"
+                style={({ isActive }) => ({
+                  background: isActive ? 'var(--surface-3)' : 'transparent',
+                  color: isActive ? 'var(--ink)' : 'var(--ink-soft)',
+                  fontWeight: isActive ? 650 : 500,
+                })}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        ) : null}
       </div>
 
       <main className="flex-1">{children}</main>

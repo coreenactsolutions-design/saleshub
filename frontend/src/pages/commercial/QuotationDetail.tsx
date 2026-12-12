@@ -154,9 +154,9 @@ export default function QuotationDetail() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px', alignItems: 'start' }}>
-        <div className="card">
-          <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-3.5 items-start">
+        <div className="card min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="text-[13.5px] font-semibold">Line items</div>
             {!locked && can('quotations:write') ? (
               <div className="flex gap-2">

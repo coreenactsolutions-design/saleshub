@@ -973,8 +973,7 @@ export default function UserProfile() {
 
                 <div className="flex items-center gap-3 flex-wrap">
                   <select
-                    className="select"
-                    style={{ width: 220 }}
+                    className="select w-full sm:w-[220px]"
                     value={mfaMethod}
                     onChange={(e) => setMfaMethod(e.target.value as 'totp' | 'email' | 'authenticator')}
                   >

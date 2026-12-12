@@ -60,15 +60,15 @@ export default function AdminSettings() {
         ) : null}
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3.5 items-start">
         <div className="card card-pad">
           <div className="text-[14px] font-semibold mb-4">Business identity</div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
               <label className="label">Workspace name</label>
               <input className="input" value={values.name ?? ''} onChange={(e) => set('name', e.target.value)} />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="label">Legal name</label>
               <input className="input" value={values.legal_name ?? ''} onChange={(e) => set('legal_name', e.target.value)} />
             </div>
@@ -80,7 +80,7 @@ export default function AdminSettings() {
               <label className="label">PAN</label>
               <input className="input mono" value={values.pan ?? ''} onChange={(e) => set('pan', e.target.value)} />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="label">Registered address</label>
               <input className="input" value={values.address_line1 ?? ''} onChange={(e) => set('address_line1', e.target.value)} />
             </div>
@@ -106,7 +106,7 @@ export default function AdminSettings() {
         <div className="space-y-4">
           <div className="card card-pad">
             <div className="text-[14px] font-semibold mb-3">Branding</div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Brand colour</label>
                 <input className="input" type="color" value={values.brand_color ?? '#4f46e5'} onChange={(e) => set('brand_color', e.target.value)} style={{ padding: 4 }} />
@@ -161,7 +161,7 @@ export default function AdminSettings() {
               <span className="badge badge-warning">Pending</span>
             </div>
           ) : null}
-          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))' }}>
             {plans.map((p) => {
               const isCurrent = (sub.plan ?? tenant.plan) === p.code;
               const isRequested = pendingPlanRequest?.requested_plan === p.code;

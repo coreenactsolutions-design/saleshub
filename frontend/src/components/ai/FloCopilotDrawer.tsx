@@ -345,7 +345,7 @@ export function FloCopilotDrawer({ open, onClose }: { open: boolean; onClose: ()
         </div>
 
         <div
-          className="px-5 py-3.5 flex items-center justify-between gap-3"
+          className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3"
           style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-3)' }}
         >
           <span className="text-[11.5px] muted">Need agents or approvals?</span>

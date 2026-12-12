@@ -129,7 +129,7 @@ export default function Signup() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="label">Your full name</label>
                     <div className="relative">
@@ -177,7 +177,7 @@ export default function Signup() {
 
                 <div>
                   <label className="label">Select plan (free for 14 days)</label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {PLANS.map((p) => {
                       const active = plan === p.code;
                       return (

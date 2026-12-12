@@ -53,22 +53,22 @@ export default function AccountDetail() {
             {a.code} · {a.industry ?? 'Industry not set'} · {a.city ?? ''}{a.state ? `, ${a.state}` : ''}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Badge value={a.status} />
           <Badge value={a.classification} />
           <Link to="/invoices" className="btn btn-sm">Raise invoice</Link>
         </div>
       </div>
 
-      <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-4">
         <KpiCard label="Lifetime revenue" value={inrShort(d.lifetime_revenue)} sub={`${d.invoices.length} documents`} icon={<Building2 size={16} />} />
         <KpiCard label="Outstanding" value={inrShort(openBalance)} sub="Open invoices" tone={openBalance ? 'warning' : 'success'} />
         <KpiCard label="Open pipeline" value={inrShort((d.opportunities ?? []).filter((o: any) => !['won', 'lost'].includes(o.stage)).reduce((s: number, o: any) => s + Number(o.amount), 0))} sub={`${d.opportunities.length} opportunities`} tone="info" />
         <KpiCard label="Support load" value={d.tickets.filter((t: any) => !['resolved', 'closed'].includes(t.status)).length} sub={`${d.tickets.length} tickets all time`} tone={d.tickets.some((t: any) => t.sla_breached) ? 'danger' : 'success'} />
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
-        <div className="card">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-3.5 items-start">
+        <div className="card min-w-0">
           <div className="tabs px-4 pt-2">
             {TABS.map((t) => (
               <div key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{t}</div>
@@ -76,7 +76,7 @@ export default function AccountDetail() {
           </div>
           <div className="p-4">
             {tab === 'Overview' ? (
-              <div className="grid gap-6" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <dl className="kv">
                   <dt>Legal name</dt><dd>{a.legal_name}</dd>
                   <dt>Trading name</dt><dd>{a.trading_name ?? '—'}</dd>
@@ -107,7 +107,7 @@ export default function AccountDetail() {
             {tab === 'Contacts' ? (
               <div className="space-y-2">
                 {d.contacts.map((c: any) => (
-                  <div key={c.id} className="flex items-center gap-3 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div key={c.id} className="flex items-center gap-3 py-2 flex-wrap" style={{ borderBottom: '1px solid var(--line)' }}>
                     <Avatar name={`${c.first_name} ${c.last_name ?? ''}`} />
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-medium">
@@ -115,9 +115,9 @@ export default function AccountDetail() {
                       </div>
                       <div className="text-[11.5px] muted">{c.designation ?? '—'} · {c.department ?? '—'}</div>
                     </div>
-                    <div className="text-[11.5px] muted text-right">
-                      <div className="flex items-center gap-1 justify-end"><Mail size={11} /> {c.email ?? '—'}</div>
-                      <div className="flex items-center gap-1 justify-end"><Phone size={11} /> {c.mobile ?? c.phone ?? '—'}</div>
+                    <div className="text-[11.5px] muted text-left sm:text-right w-full sm:w-auto pl-11 sm:pl-0">
+                      <div className="flex items-center gap-1 sm:justify-end"><Mail size={11} /> {c.email ?? '—'}</div>
+                      <div className="flex items-center gap-1 sm:justify-end"><Phone size={11} /> {c.mobile ?? c.phone ?? '—'}</div>
                     </div>
                   </div>
                 ))}

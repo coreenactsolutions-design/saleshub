@@ -153,15 +153,15 @@ export function Modal({
     <>
       <div className="overlay" onClick={onClose} />
       <div className="modal" style={width ? { width: `min(${width}px, 94vw)` } : undefined}>
-        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--line)' }}>
-          <div className="font-semibold text-[15px]">{title}</div>
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 sm:py-4" style={{ borderBottom: '1px solid var(--line)' }}>
+          <div className="font-semibold text-[15px] min-w-0 truncate">{title}</div>
+          <button className="btn btn-ghost btn-icon btn-sm shrink-0" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
-        <div className="p-5 max-h-[70vh] overflow-auto">{children}</div>
+        <div className="p-4 sm:p-5 max-h-[70vh] overflow-auto">{children}</div>
         {footer ? (
-          <div className="flex justify-end gap-2 px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-3)' }}>
+          <div className="flex flex-wrap justify-end gap-2 px-4 sm:px-5 py-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--surface-3)' }}>
             {footer}
           </div>
         ) : null}
@@ -185,12 +185,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastCtx.Provider value={value}>
       {children}
-      <div className="fixed bottom-5 right-5 z-[90] flex flex-col gap-2">
+      <div className="fixed bottom-3 right-3 left-3 sm:left-auto sm:bottom-5 sm:right-5 z-[90] flex flex-col gap-2 pointer-events-none">
         {items.map((t) => (
           <div
             key={t.id}
-            className="card flex items-center gap-2.5 px-3.5 py-2.5 text-[13px]"
-            style={{ boxShadow: 'var(--shadow-lg)', minWidth: 240, animation: 'pop .18s ease' }}
+            className="card pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] w-full sm:w-auto sm:min-w-[240px] max-w-full sm:max-w-[380px]"
+            style={{ boxShadow: 'var(--shadow-lg)', animation: 'pop .18s ease' }}
           >
             {t.tone === 'success' ? <CheckCircle2 size={16} color="var(--success)" /> :
              t.tone === 'error' ? <AlertCircle size={16} color="var(--danger)" /> :

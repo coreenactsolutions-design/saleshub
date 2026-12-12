@@ -388,7 +388,7 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
         className="card fixed z-50"
-        style={{ top: 76, right: 24, width: 360, maxHeight: '70vh', overflow: 'auto', boxShadow: 'var(--shadow-lg)' }}
+        style={{ top: 72, right: 12, width: 'min(360px, calc(100vw - 24px))', maxHeight: '70vh', overflow: 'auto', boxShadow: 'var(--shadow-lg)' }}
       >
         <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
           <div className="font-semibold text-[13.5px]">Notifications</div>
@@ -564,6 +564,10 @@ function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => 
 export function AppShell() {
   const { me, theme, toggleTheme, logout, switchTenant } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 1024px)').matches : false,
+  );
   const syncedCollapseRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -583,6 +587,17 @@ export function AppShell() {
   const team = teamRes?.data ?? [];
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMobileNavOpen(false);
+    };
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
     if (!syncedCollapseRef.current && me?.user) {
       syncedCollapseRef.current = true;
       if (me.user.preferences?.appearance?.sidebar_collapsed_default) {
@@ -597,6 +612,9 @@ export function AppShell() {
         e.preventDefault();
         setPaletteOpen((o) => !o);
       }
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -607,7 +625,8 @@ export function AppShell() {
     setUserMenu(false);
     setSidebarProfileOpen(false);
     setTenantMenu(false);
-  }, [location.pathname]);
+    setMobileNavOpen(false);
+  }, [location.pathname, location.search]);
 
   const hasEntitlement = (moduleKey?: string) => {
     if (!moduleKey) return true;
@@ -675,14 +694,17 @@ export function AppShell() {
         (i) => i.to === currentFull || i.to === location.pathname,
       )?.label ?? 'Flo360';
 
+  const isSidebarCollapsed = !isMobile && collapsed;
+
   return (
-    <div className="shell" data-collapsed={collapsed}>
-      <aside className="sidebar">
+    <div className="shell" data-collapsed={isSidebarCollapsed} data-mobile-open={mobileNavOpen}>
+      {mobileNavOpen ? <div className="sidebar-backdrop" onClick={() => setMobileNavOpen(false)} /> : null}
+      <aside className="sidebar" aria-label="Workspace navigation">
         <div className="sidebar-brand">
           <div className="min-w-0 flex-1 flex items-center">
-            <BrandLogo height={collapsed ? 32 : 30} iconOnly={collapsed} />
+            <BrandLogo height={isSidebarCollapsed ? 32 : 30} iconOnly={isSidebarCollapsed} />
           </div>
-          {!collapsed ? (
+          {!isSidebarCollapsed ? (
             <button
               className="btn btn-ghost btn-icon btn-sm"
               style={{ width: 28, height: 28 }}
@@ -692,6 +714,15 @@ export function AppShell() {
               <ChevronsUpDown size={14} />
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon btn-sm sidebar-mobile-close"
+            style={{ width: 28, height: 28 }}
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close navigation"
+          >
+            <X size={16} />
+          </button>
         </div>
 
         {tenantMenu ? (
@@ -725,7 +756,7 @@ export function AppShell() {
             const groupHasActive = groupItems.some((item) =>
               isNavItemActive(item.to, location.pathname, location.search),
             );
-            const isOpen = collapsed ? false : Boolean(openGroups[group.key]);
+            const isOpen = isSidebarCollapsed ? false : Boolean(openGroups[group.key]);
 
             const renderNavLink = (item: NavItem) => {
               const badgeCount = item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0;
@@ -734,6 +765,7 @@ export function AppShell() {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  onClick={() => setMobileNavOpen(false)}
                   className={() => `nav-item ${active ? 'active' : ''}`}
                 >
                   {item.icon}
@@ -743,7 +775,7 @@ export function AppShell() {
               );
             };
 
-            if (collapsed) {
+            if (isSidebarCollapsed) {
               return (
                 <div className="nav-group" key={group.key}>
                   <button
@@ -811,7 +843,7 @@ export function AppShell() {
             );
           })}
 
-          {team.length > 0 && !collapsed ? (
+          {team.length > 0 && !isSidebarCollapsed ? (
             <div className="sidebar-members px-3 pt-4 pb-2">
               <div className="text-[12px] font-semibold px-2 pb-2" style={{ color: 'var(--ink)' }}>
                 Members
@@ -821,7 +853,7 @@ export function AppShell() {
                   <button
                     key={m.id}
                     className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors hover:bg-black/5"
-                    onClick={() => navigate('/opportunities')}
+                    onClick={() => { setMobileNavOpen(false); navigate('/opportunities'); }}
                     title={`${m.full_name} · ${m.title ?? m.role_name}`}
                   >
                     <Avatar name={m.full_name} size={28} />
@@ -838,7 +870,7 @@ export function AppShell() {
         </nav>
 
         <div className="sidebar-footer space-y-2.5 relative">
-          {!collapsed ? (
+          {!isSidebarCollapsed ? (
             <div className="sidebar-callout">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)' }}>
@@ -848,7 +880,7 @@ export function AppShell() {
                   type="button"
                   className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-opacity hover:opacity-90"
                   style={{ background: '#ffffff', color: '#181a1e' }}
-                  onClick={() => setAssignOpen(true)}
+                  onClick={() => { setMobileNavOpen(false); setAssignOpen(true); }}
                 >
                   Assign
                 </button>
@@ -859,7 +891,7 @@ export function AppShell() {
             </div>
           ) : null}
 
-          {sidebarProfileOpen && !collapsed ? (
+          {sidebarProfileOpen && !isSidebarCollapsed ? (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setSidebarProfileOpen(false)} />
               <div
@@ -895,6 +927,7 @@ export function AppShell() {
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] flex items-center gap-2 hover:bg-black/5"
                     onClick={() => {
                       setSidebarProfileOpen(false);
+                      setMobileNavOpen(false);
                       navigate(link.to);
                     }}
                   >
@@ -920,7 +953,7 @@ export function AppShell() {
             type="button"
             className={`sidebar-profile-trigger ${location.pathname.startsWith('/profile') ? 'active' : ''}`}
             onClick={() => {
-              if (collapsed) {
+              if (isSidebarCollapsed) {
                 navigate('/profile');
               } else {
                 setSidebarProfileOpen((v) => !v);
@@ -929,7 +962,7 @@ export function AppShell() {
             title="User Profile · Account & preferences"
           >
             <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={34} />
-            {!collapsed ? (
+            {!isSidebarCollapsed ? (
               <>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-semibold truncate">{me?.user?.name ?? 'User Profile'}</div>
@@ -946,30 +979,36 @@ export function AppShell() {
         <div className="topbar-wrap">
           <header className="topbar">
             <button
-              className="btn btn-ghost btn-icon btn-sm"
-              onClick={() => setCollapsed((c) => !c)}
+              className="btn btn-ghost btn-icon btn-sm shrink-0"
+              onClick={() => {
+                if (isMobile) setMobileNavOpen((o) => !o);
+                else setCollapsed((c) => !c);
+              }}
               aria-label="Toggle navigation"
+              aria-expanded={isMobile ? mobileNavOpen : !collapsed}
             >
               <Menu size={16} />
             </button>
 
             <button
-              className="flex items-center gap-2.5 px-2.5 h-9 rounded-xl text-[13px] flex-1 max-w-[440px]"
+              className="flex items-center gap-2 px-2 h-9 rounded-xl text-[13px] flex-1 min-w-0 max-w-[440px]"
               style={{ color: 'var(--ink-muted)' }}
               onClick={() => setPaletteOpen(true)}
+              aria-label="Search customer, lead or deal"
             >
-              <Search size={15} />
-              <span className="truncate text-left">Search customer, lead or deal…</span>
+              <Search size={15} className="shrink-0" />
+              <span className="truncate text-left hidden xs:inline sm:inline">Search customer, lead or deal…</span>
+              <span className="truncate text-left sm:hidden">Search…</span>
               <kbd
-                className="ml-auto text-[10.5px] px-1.5 py-0.5 rounded-md hidden sm:inline-block"
+                className="ml-auto text-[10.5px] px-1.5 py-0.5 rounded-md hidden md:inline-block shrink-0"
                 style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
               >
                 ⌘K
               </kbd>
             </button>
 
-            <div className="ml-auto flex items-center gap-1.5 shrink-0">
-              <span className="hidden lg:inline-block text-[12px] muted px-2 whitespace-nowrap">
+            <div className="ml-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <span className="hidden xl:inline-block text-[12px] muted px-2 whitespace-nowrap">
                 {me?.tenant?.name} · {pageName}
               </span>
 
@@ -993,14 +1032,14 @@ export function AppShell() {
               </div>
 
               <div className="relative">
-                <button className="flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-xl hover:bg-black/5" onClick={() => setUserMenu((s) => !s)}>
+                <button className="flex items-center gap-1 sm:gap-1.5 pl-1 pr-1 sm:pr-1.5 py-1 rounded-xl hover:bg-black/5" onClick={() => setUserMenu((s) => !s)}>
                   <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={28} />
-                  <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} />
+                  <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} className="hidden sm:block" />
                 </button>
                 {userMenu ? (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setUserMenu(false)} />
-                    <div className="card absolute right-0 z-50 mt-1 p-1.5" style={{ width: 260, boxShadow: 'var(--shadow-lg)' }}>
+                    <div className="card absolute right-0 z-50 mt-1 p-1.5" style={{ width: 'min(260px, calc(100vw - 24px))', boxShadow: 'var(--shadow-lg)' }}>
                       <div className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
                         <div className="text-[13px] font-semibold">{me?.user?.name}</div>
                         <div className="text-[11.5px] muted">{me?.user?.email}</div>
@@ -1045,19 +1084,23 @@ export function AppShell() {
               {canWith(me?.permissions ?? [], 'ai:use') ? (
                 <button
                   type="button"
-                  className="btn btn-sm whitespace-nowrap shrink-0 ml-1"
+                  className="btn btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
                   onClick={() => setCopilotOpen(true)}
                   title="Open contextual flo Copilot for this page"
+                  aria-label="Ask flo Copilot"
                 >
-                  <Sparkles size={14} style={{ color: 'var(--accent-sky-strong)' }} /> Ask flo
+                  <Sparkles size={14} style={{ color: 'var(--accent-sky-strong)' }} />
+                  <span className="hidden sm:inline">Ask flo</span>
                 </button>
               ) : null}
 
               <button
-                className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
+                className="btn btn-primary btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
                 onClick={() => navigate('/opportunities')}
+                aria-label="Add deal"
               >
-                <Plus size={14} /> Add deal
+                <Plus size={14} />
+                <span className="hidden sm:inline">Add deal</span>
               </button>
             </div>
           </header>

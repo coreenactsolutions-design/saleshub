@@ -230,7 +230,7 @@ export default function AiRecommendationsPage() {
           </div>
         ) : null}
 
-        <select className="select" style={{ width: 'auto', minWidth: 130 }} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <select className="select w-full sm:w-auto sm:min-w-[130px]" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="pending">Pending</option>
           <option value="snoozed">Snoozed</option>
           <option value="accepted">Accepted</option>
@@ -239,7 +239,7 @@ export default function AiRecommendationsPage() {
           <option value="all">All statuses</option>
         </select>
 
-        <select className="select" style={{ width: 'auto', minWidth: 130 }} value={priority} onChange={(e) => setPriority(e.target.value)}>
+        <select className="select w-full sm:w-auto sm:min-w-[130px]" value={priority} onChange={(e) => setPriority(e.target.value)}>
           <option value="all">All priorities</option>
           <option value="urgent">Urgent</option>
           <option value="high">High priority</option>
@@ -247,19 +247,19 @@ export default function AiRecommendationsPage() {
           <option value="low">Low</option>
         </select>
 
-        <select className="select" style={{ width: 'auto', minWidth: 165 }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+        <select className="select w-full sm:w-auto sm:min-w-[165px]" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
           {REC_TYPES.map((t) => (
             <option key={t.value} value={t.value}>{t.label}</option>
           ))}
         </select>
 
-        <select className="select" style={{ width: 'auto', minWidth: 135 }} value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
+        <select className="select w-full sm:w-auto sm:min-w-[135px]" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)}>
           {MODULES.map((m) => (
             <option key={m} value={m}>{m === 'all' ? 'All modules' : titleCase(m)}</option>
           ))}
         </select>
 
-        <select className="select" style={{ width: 'auto', minWidth: 120 }} value={period} onChange={(e) => setPeriod(e.target.value)}>
+        <select className="select w-full sm:w-auto sm:min-w-[120px]" value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="all">Any period</option>
           <option value="today">Today</option>
           <option value="7d">Last 7 days</option>
@@ -267,7 +267,7 @@ export default function AiRecommendationsPage() {
         </select>
 
         {canViewTeam && scope === 'team' ? (
-          <select className="select" style={{ width: 'auto', minWidth: 155 }} value={assignedUserId} onChange={(e) => setAssignedUserId(e.target.value)}>
+          <select className="select w-full sm:w-auto sm:min-w-[155px]" value={assignedUserId} onChange={(e) => setAssignedUserId(e.target.value)}>
             <option value="all">All assignees</option>
             {team.map((u) => (
               <option key={u.id} value={u.id}>{u.full_name}</option>
@@ -460,7 +460,7 @@ export default function AiRecommendationsPage() {
               onChange={(e) => setModForm((f) => ({ ...f, title: e.target.value }))}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="label">Priority</label>
               <select className="select" value={modForm.priority} onChange={(e) => setModForm((f) => ({ ...f, priority: e.target.value }))}>
