@@ -2,17 +2,18 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowUpRight, Calendar, Check, Clock, Edit3, Filter,
-  MessageSquare, MoreHorizontal, Paperclip, RefreshCw, SlidersHorizontal,
+  AlertTriangle, ArrowUpRight, Calendar, Check, Clock, Columns3, Edit3, Filter,
+  LayoutList, MessageSquare, MoreHorizontal, Paperclip, RefreshCw, SlidersHorizontal,
   Sparkles, Users, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
 import { Avatar, Badge, KpiCard, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
-import { fmtDate, inrShort, relative, titleCase } from '@/lib/format';
+import { fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 
 const HEATMAP_SLOTS = ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
 
@@ -182,6 +183,8 @@ export default function Dashboard() {
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<'workday' | 'pipeline' | 'operations'>('workday');
+  const [pipelineView, setPipelineView] = useState<'kanban' | 'list'>('kanban');
+  const [mobileStage, setMobileStage] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'amount' | 'date'>('amount');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -839,105 +842,261 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {board.isLoading ? (
-            <Spinner label="Loading pipeline deals" />
-          ) : (
-            <div className="kanban">
-              {columns.map((col) => (
-                <div
-                  key={col.key}
-                  className={`kanban-col ${dragOver === col.key ? 'drag-over' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOver(col.key);
-                  }}
-                  onDragLeave={() => setDragOver(null)}
-                  onDrop={() => {
-                    if (dragId) move.mutate({ id: dragId, stage: col.dropStage });
-                    setDragId(null);
-                    setDragOver(null);
-                  }}
-                >
-                  <div className="flex items-center gap-2.5 px-1 pb-3">
-                    <span className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                      {col.title}
+          {(() => {
+            const visibleCols = mobileStage === 'all' ? columns : columns.filter((c) => c.key === mobileStage);
+            const allBoardDeals = columns.flatMap((c) => c.items);
+            const boardTotalValue = allBoardDeals.reduce((s, o) => s + Number(o.amount || 0), 0);
+
+            return (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[15.5px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                      Pipeline deals
                     </span>
-                    <span className="kanban-stage-count">{col.items.length}</span>
+                    <span className="text-[12px] muted mono">
+                      {allBoardDeals.length} deals · {inrShort(boardTotalValue)}
+                    </span>
                   </div>
-
-                  {col.items.slice(0, 6).map((o, idx) => {
-                    const isFeatured = o.id === featuredDealId;
-                    const tag = getTagStyle(col.key, idx, isFeatured);
-                    return (
-                      <div
-                        key={o.id}
-                        className={`kanban-card ${isFeatured ? 'featured' : ''}`}
-                        draggable={o.stage !== 'won'}
-                        onDragStart={() => setDragId(o.id)}
-                        onDragEnd={() => setDragId(null)}
-                        onClick={() => { setSelected(o); setDrawerOpen(true); }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={tag.cls}>{tag.label}</span>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon btn-sm"
-                            style={{ width: 26, height: 26 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelected(o);
-                              setDrawerOpen(true);
-                            }}
-                            aria-label={`Open ${o.name}`}
-                          >
-                            <MoreHorizontal size={15} />
-                          </button>
-                        </div>
-
-                        <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                          {o.account_name ?? o.name}
-                        </div>
-                        <p className="mt-1.5 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
-                          {o.name}. {o.next_step ? o.next_step : `Estimated deal value ${inrShort(o.amount)} at ${o.probability}% probability.`}
-                        </p>
-
-                        <div className="mt-3.5 flex items-center gap-2.5">
-                          <Avatar name={o.owner_name ?? 'Unassigned'} size={30} />
-                          <div className="min-w-0">
-                            <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
-                            <div className="text-[11px] muted truncate">
-                              {titleCase(o.stage)} · {inrShort(o.amount)}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-3.5 pt-3 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
-                          <span className="inline-flex items-center gap-1.5 mono">
-                            <Calendar size={12} />
-                            {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
-                          </span>
-                          <span className="inline-flex items-center gap-2.5 mono">
-                            <span className="inline-flex items-center gap-1">
-                              <Paperclip size={12} /> {Math.max(1, o.product_interest?.length ?? 1)}
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {!col.items.length ? (
-                    <div className="card p-6 text-center text-[12.5px] muted">
-                      Drop a deal into {col.title}
-                    </div>
-                  ) : null}
+                  <div
+                    className="flex p-1 rounded-xl"
+                    style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
+                    role="group"
+                    aria-label="Pipeline board view mode"
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        borderRadius: 8, border: 'none', height: 28,
+                        background: pipelineView === 'list' ? 'var(--brand)' : 'transparent',
+                        color: pipelineView === 'list' ? 'var(--surface)' : 'var(--ink-soft)',
+                      }}
+                      onClick={() => setPipelineView('list')}
+                    >
+                      <LayoutList size={14} /> List
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        borderRadius: 8, border: 'none', height: 28,
+                        background: pipelineView === 'kanban' ? 'var(--brand)' : 'transparent',
+                        color: pipelineView === 'kanban' ? 'var(--surface)' : 'var(--ink-soft)',
+                      }}
+                      onClick={() => setPipelineView('kanban')}
+                    >
+                      <Columns3 size={14} /> Kanban
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                {board.isLoading ? (
+                  <Spinner label="Loading pipeline deals" />
+                ) : pipelineView === 'kanban' ? (
+                  <>
+                    {/* Mobile stage quick selector */}
+                    <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch]">
+                      <button
+                        type="button"
+                        onClick={() => setMobileStage('all')}
+                        className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                        style={{
+                          background: mobileStage === 'all' ? 'var(--brand)' : 'var(--surface)',
+                          color: mobileStage === 'all' ? 'var(--surface)' : 'var(--ink-soft)',
+                          border: '1px solid var(--line)',
+                        }}
+                      >
+                        All ({allBoardDeals.length})
+                      </button>
+                      {columns.map((col) => (
+                        <button
+                          key={col.key}
+                          type="button"
+                          onClick={() => setMobileStage(col.key)}
+                          className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                          style={{
+                            background: mobileStage === col.key ? 'var(--brand)' : 'var(--surface)',
+                            color: mobileStage === col.key ? 'var(--surface)' : 'var(--ink-soft)',
+                            border: '1px solid var(--line)',
+                          }}
+                        >
+                          {col.title} ({col.items.length})
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className={`kanban ${mobileStage !== 'all' ? 'kanban-single' : ''}`}>
+                      {visibleCols.map((col) => (
+                        <div
+                          key={col.key}
+                          className={`kanban-col ${dragOver === col.key ? 'drag-over' : ''}`}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragOver(col.key);
+                          }}
+                          onDragLeave={() => setDragOver(null)}
+                          onDrop={() => {
+                            if (dragId) move.mutate({ id: dragId, stage: col.dropStage });
+                            setDragId(null);
+                            setDragOver(null);
+                          }}
+                        >
+                          <div className="flex items-center gap-2.5 px-1 pb-3">
+                            <span className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                              {col.title}
+                            </span>
+                            <span className="kanban-stage-count">{col.items.length}</span>
+                          </div>
+
+                          {col.items.slice(0, 6).map((o, idx) => {
+                            const isFeatured = o.id === featuredDealId;
+                            const tag = getTagStyle(col.key, idx, isFeatured);
+                            return (
+                              <div
+                                key={o.id}
+                                className={`kanban-card ${isFeatured ? 'featured' : ''}`}
+                                draggable={o.stage !== 'won'}
+                                onDragStart={() => setDragId(o.id)}
+                                onDragEnd={() => setDragId(null)}
+                                onClick={() => { setSelected(o); setDrawerOpen(true); }}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className={tag.cls}>{tag.label}</span>
+                                  <div className="flex items-center gap-1.5">
+                                    {can('opportunities:write') && o.stage !== 'won' ? (
+                                      <select
+                                        aria-label={`Move ${o.name} stage`}
+                                        className="md:hidden h-7 px-2 rounded-lg text-[11px] font-medium"
+                                        style={{ background: 'var(--surface-3)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+                                        value={o.stage}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) => {
+                                          const next = e.target.value;
+                                          if (next && next !== o.stage) move.mutate({ id: o.id, stage: next });
+                                        }}
+                                      >
+                                        <option value="qualification">Contacted</option>
+                                        <option value="discovery">Discovery</option>
+                                        <option value="proposal">Proposal</option>
+                                        <option value="negotiation">Negotiation</option>
+                                        <option value="won">Deal closed</option>
+                                      </select>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-icon btn-sm"
+                                      style={{ width: 26, height: 26 }}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelected(o);
+                                        setDrawerOpen(true);
+                                      }}
+                                      aria-label={`Open ${o.name}`}
+                                    >
+                                      <MoreHorizontal size={15} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                                  {o.account_name ?? o.name}
+                                </div>
+                                <p className="mt-1.5 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
+                                  {o.name}. {o.next_step ? o.next_step : `Estimated deal value ${inrShort(o.amount)} at ${o.probability}% probability.`}
+                                </p>
+
+                                <div className="mt-3.5 flex items-center gap-2.5">
+                                  <Avatar name={o.owner_name ?? 'Unassigned'} size={30} />
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
+                                    <div className="text-[11px] muted truncate">
+                                      {titleCase(o.stage)} · {inrShort(o.amount)}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="mt-3.5 pt-3 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                                  <span className="inline-flex items-center gap-1.5 mono">
+                                    <Calendar size={12} />
+                                    {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
+                                  </span>
+                                  <span className="inline-flex items-center gap-2.5 mono">
+                                    <span className="inline-flex items-center gap-1">
+                                      <Paperclip size={12} /> {Math.max(1, o.product_interest?.length ?? 1)}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {!col.items.length ? (
+                            <div className="card p-6 text-center text-[12.5px] muted">
+                              No deals in {col.title}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="card">
+                    <div className="hidden md:block">
+                      <DataTable
+                        columns={RESOURCES.opportunities.columns}
+                        rows={allBoardDeals}
+                        onRowClick={(row) => { setSelected(row); setDrawerOpen(true); }}
+                      />
+                    </div>
+                    <div className="md:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
+                      {allBoardDeals.length === 0 ? (
+                        <div className="empty">
+                          <div className="serif text-[18px]" style={{ color: 'var(--ink)' }}>No pipeline deals</div>
+                          <div className="mt-1 text-[13px]">Try clearing your owner filter or create a new opportunity.</div>
+                        </div>
+                      ) : (
+                        allBoardDeals.map((o) => (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => { setSelected(o); setDrawerOpen(true); }}
+                            className="w-full text-left p-3.5 transition-colors hover:bg-black/5 block"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                                  {o.name}
+                                </div>
+                                <div className="text-[12px] muted truncate mt-0.5">
+                                  {o.account_name ?? 'No account'} · {o.owner_name ?? 'Unassigned'}
+                                </div>
+                              </div>
+                              <Badge value={o.stage} />
+                            </div>
+                            <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                              <span className="font-semibold mono" style={{ color: 'var(--ink)' }}>
+                                {inr(o.amount)}
+                              </span>
+                              <span className="muted mono">
+                                {o.probability ?? 0}% · {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
+                              </span>
+                            </div>
+                            {o.next_step ? (
+                              <div className="mt-1.5 text-[11.5px] muted truncate">Next: {o.next_step}</div>
+                            ) : null}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       ) : (
         /* ========================= TAB 3: REVENUE & OPERATIONS ========================= */
