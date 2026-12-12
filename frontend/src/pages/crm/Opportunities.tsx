@@ -33,7 +33,8 @@ export default function Opportunities() {
   const [searchParams] = useSearchParams();
   const isMine = searchParams.get('mine') === '1';
 
-  const [view, setView] = useState<'board' | 'table'>('board');
+  const [view, setView] = useState<'kanban' | 'list'>('kanban');
+  const [mobileStage, setMobileStage] = useState<string>('all');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'stage' | 'intelligence' | 'timeline'>('stage');
   const [selected, setSelected] = useState<any | null>(null);
@@ -43,7 +44,7 @@ export default function Opportunities() {
   const board = useQuery({
     queryKey: ['opportunities', 'board'],
     queryFn: () => api<{ data: { stages: { stage: string; items: any[]; value: number }[] } }>('/opportunities/board'),
-    enabled: view === 'board',
+    enabled: view === 'kanban',
   });
 
   const table = useQuery({
@@ -52,7 +53,7 @@ export default function Opportunities() {
       api<{ data: any[]; meta: any }>(
         `/opportunities${qs({ pageSize: 50, sort: 'amount', dir: 'desc', ...(isMine ? { mine: '1' } : {}) })}`,
       ),
-    enabled: view === 'table',
+    enabled: view === 'list',
   });
 
   const move = useMutation({
@@ -77,8 +78,10 @@ export default function Opportunities() {
     };
   });
 
+  const visibleStages = mobileStage === 'all' ? stages : stages.filter((s) => s.stage === mobileStage);
   const total = stages.reduce((s, c) => s + c.value, 0);
   const featuredId = stages.find((s) => s.stage === 'negotiation')?.items?.[0]?.id ?? null;
+  const listRows = table.data?.data ?? [];
 
   return (
     <div>
@@ -86,8 +89,8 @@ export default function Opportunities() {
         <div>
           <h1 className="page-title">{isMine ? 'My Opportunities' : 'Pipeline'}</h1>
           <p className="page-sub">
-            {view === 'board'
-              ? `${inrShort(total)} ${isMine ? 'assigned to you ' : ''}in flight across four stages — drag a card to move it.`
+            {view === 'kanban'
+              ? `${inrShort(total)} ${isMine ? 'assigned to you ' : ''}in flight across four stages.`
               : 'Every deal with value, stage and next step.'}
           </p>
         </div>
@@ -97,28 +100,35 @@ export default function Opportunities() {
           ) : (
             <Link to="/opportunities?mine=1" className="btn btn-sm">My Opportunities</Link>
           )}
-          <div className="flex p-1 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+          <div
+            className="flex p-1 rounded-xl"
+            style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
+            role="group"
+            aria-label="Opportunity view mode"
+          >
             <button
+              type="button"
               className="btn btn-sm"
               style={{
                 borderRadius: 8, border: 'none', height: 28,
-                background: view === 'board' ? 'var(--brand)' : 'transparent',
-                color: view === 'board' ? 'var(--surface)' : 'var(--ink-soft)',
+                background: view === 'list' ? 'var(--brand)' : 'transparent',
+                color: view === 'list' ? 'var(--surface)' : 'var(--ink-soft)',
               }}
-              onClick={() => setView('board')}
+              onClick={() => setView('list')}
             >
-              <Columns3 size={14} /> Board
+              <LayoutList size={14} /> List
             </button>
             <button
+              type="button"
               className="btn btn-sm"
               style={{
                 borderRadius: 8, border: 'none', height: 28,
-                background: view === 'table' ? 'var(--brand)' : 'transparent',
-                color: view === 'table' ? 'var(--surface)' : 'var(--ink-soft)',
+                background: view === 'kanban' ? 'var(--brand)' : 'transparent',
+                color: view === 'kanban' ? 'var(--surface)' : 'var(--ink-soft)',
               }}
-              onClick={() => setView('table')}
+              onClick={() => setView('kanban')}
             >
-              <LayoutList size={14} /> Table
+              <Columns3 size={14} /> Kanban
             </button>
           </div>
           {can('opportunities:write') ? (
@@ -129,98 +139,190 @@ export default function Opportunities() {
         </div>
       </div>
 
-      {view === 'board' ? (
+      {view === 'kanban' ? (
         board.isLoading ? <Spinner /> : (
-          <div className="kanban">
-            {stages.map((col) => (
-              <div
-                key={col.stage}
-                className={`kanban-col ${dragOver === col.stage ? 'drag-over' : ''}`}
-                onDragOver={(e) => { e.preventDefault(); setDragOver(col.stage); }}
-                onDragLeave={() => setDragOver(null)}
-                onDrop={() => {
-                  if (dragId) move.mutate({ id: dragId, stage: col.stage });
-                  setDragId(null);
-                  setDragOver(null);
+          <>
+            {/* Mobile stage quick selector */}
+            <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-3 [-webkit-overflow-scrolling:touch]">
+              <button
+                type="button"
+                onClick={() => setMobileStage('all')}
+                className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                style={{
+                  background: mobileStage === 'all' ? 'var(--brand)' : 'var(--surface)',
+                  color: mobileStage === 'all' ? 'var(--surface)' : 'var(--ink-soft)',
+                  border: '1px solid var(--line)',
                 }}
               >
-                <div className="flex items-center justify-between px-1 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[15.5px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                      {STAGE_LABEL[col.stage] ?? titleCase(col.stage)}
-                    </span>
-                    <span className="kanban-stage-count">{col.items.length}</span>
+                All ({stages.reduce((s, c) => s + c.items.length, 0)})
+              </button>
+              {stages.map((col) => (
+                <button
+                  key={col.stage}
+                  type="button"
+                  onClick={() => setMobileStage(col.stage)}
+                  className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                  style={{
+                    background: mobileStage === col.stage ? 'var(--brand)' : 'var(--surface)',
+                    color: mobileStage === col.stage ? 'var(--surface)' : 'var(--ink-soft)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  {STAGE_LABEL[col.stage] ?? titleCase(col.stage)} ({col.items.length})
+                </button>
+              ))}
+            </div>
+
+            <div className={`kanban ${mobileStage !== 'all' ? 'kanban-single' : ''}`}>
+              {visibleStages.map((col) => (
+                <div
+                  key={col.stage}
+                  className={`kanban-col ${dragOver === col.stage ? 'drag-over' : ''}`}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(col.stage); }}
+                  onDragLeave={() => setDragOver(null)}
+                  onDrop={() => {
+                    if (dragId) move.mutate({ id: dragId, stage: col.stage });
+                    setDragId(null);
+                    setDragOver(null);
+                  }}
+                >
+                  <div className="flex items-center justify-between px-1 pb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[15.5px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                        {STAGE_LABEL[col.stage] ?? titleCase(col.stage)}
+                      </span>
+                      <span className="kanban-stage-count">{col.items.length}</span>
+                    </div>
+                    <span className="text-[12px] muted mono">{inrShort(col.value)}</span>
                   </div>
-                  <span className="text-[12px] muted mono">{inrShort(col.value)}</span>
-                </div>
-                {col.items.map((o) => {
-                  const isFeatured = o.id === featuredId;
-                  return (
-                    <div
-                      key={o.id}
-                      className={`kanban-card ${isFeatured ? 'featured' : ''}`}
-                      draggable
-                      onDragStart={() => setDragId(o.id)}
-                      onDragEnd={() => setDragId(null)}
-                      onClick={() => { setSelected(o); setDrawerOpen(true); }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={isFeatured ? 'kanban-tag kanban-tag-dark' : (STAGE_TAG[col.stage] ?? 'kanban-tag kanban-tag-sky')}>
-                          {isFeatured ? 'Priority' : titleCase(col.stage)}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon btn-sm"
-                          style={{ width: 26, height: 26 }}
-                          onClick={(e) => { e.stopPropagation(); setSelected(o); setDrawerOpen(true); }}
-                          aria-label={`Open ${o.name}`}
-                        >
-                          <MoreHorizontal size={15} />
-                        </button>
-                      </div>
+                  {col.items.map((o) => {
+                    const isFeatured = o.id === featuredId;
+                    return (
+                      <div
+                        key={o.id}
+                        className={`kanban-card ${isFeatured ? 'featured' : ''}`}
+                        draggable
+                        onDragStart={() => setDragId(o.id)}
+                        onDragEnd={() => setDragId(null)}
+                        onClick={() => { setSelected(o); setDrawerOpen(true); }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={isFeatured ? 'kanban-tag kanban-tag-dark' : (STAGE_TAG[col.stage] ?? 'kanban-tag kanban-tag-sky')}>
+                            {isFeatured ? 'Priority' : titleCase(col.stage)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {can('opportunities:write') ? (
+                              <select
+                                aria-label={`Move ${o.name} stage`}
+                                className="md:hidden h-7 px-2 rounded-lg text-[11px] font-medium"
+                                style={{ background: 'var(--surface-3)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+                                value={o.stage}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => {
+                                  const next = e.target.value;
+                                  if (next && next !== o.stage) move.mutate({ id: o.id, stage: next });
+                                }}
+                              >
+                                {['qualification', 'discovery', 'proposal', 'negotiation'].map((st) => (
+                                  <option key={st} value={st}>{STAGE_LABEL[st]}</option>
+                                ))}
+                              </select>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon btn-sm"
+                              style={{ width: 26, height: 26 }}
+                              onClick={(e) => { e.stopPropagation(); setSelected(o); setDrawerOpen(true); }}
+                              aria-label={`Open ${o.name}`}
+                            >
+                              <MoreHorizontal size={15} />
+                            </button>
+                          </div>
+                        </div>
 
-                      <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                        {o.account_name ?? o.name}
-                      </div>
-                      <p className="mt-1 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
-                        {o.name} · {o.next_step ?? `${o.probability}% win probability`}
-                      </p>
+                        <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                          {o.account_name ?? o.name}
+                        </div>
+                        <p className="mt-1 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
+                          {o.name} · {o.next_step ?? `${o.probability}% win probability`}
+                        </p>
 
-                      <div className="mt-3 flex items-center gap-2.5">
-                        <Avatar name={o.owner_name ?? 'Unassigned'} size={28} />
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
-                          <div className="text-[11px] muted mono">{inrShort(o.amount)}</div>
+                        <div className="mt-3 flex items-center gap-2.5">
+                          <Avatar name={o.owner_name ?? 'Unassigned'} size={28} />
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
+                            <div className="text-[11px] muted mono">{inrShort(o.amount)}</div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                          <span className="inline-flex items-center gap-1.5 mono">
+                            <Calendar size={12} /> {fmtDate(o.expected_close_on ?? o.created_at)}
+                          </span>
+                          <span className="inline-flex items-center gap-2.5 mono">
+                            <span className="inline-flex items-center gap-1"><Paperclip size={11} /> {Math.max(1, o.product_interest?.length ?? 1)}</span>
+                            <span className="inline-flex items-center gap-1"><MessageSquare size={11} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}</span>
+                          </span>
                         </div>
                       </div>
-
-                      <div className="mt-3 pt-2.5 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
-                        <span className="inline-flex items-center gap-1.5 mono">
-                          <Calendar size={12} /> {fmtDate(o.expected_close_on ?? o.created_at)}
-                        </span>
-                        <span className="inline-flex items-center gap-2.5 mono">
-                          <span className="inline-flex items-center gap-1"><Paperclip size={11} /> {Math.max(1, o.product_interest?.length ?? 1)}</span>
-                          <span className="inline-flex items-center gap-1"><MessageSquare size={11} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}</span>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-                {!col.items.length ? (
-                  <div className="card text-[12px] muted text-center py-6">Drop a deal here</div>
-                ) : null}
-              </div>
-            ))}
-          </div>
+                    );
+                  })}
+                  {!col.items.length ? (
+                    <div className="card text-[12px] muted text-center py-6">No deals in {STAGE_LABEL[col.stage] ?? col.stage}</div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </>
         )
       ) : (
         <div className="card">
-          <DataTable
-            columns={RESOURCES.opportunities.columns}
-            rows={table.data?.data ?? []}
-            loading={table.isLoading}
-            onRowClick={(row) => { setSelected(row); setDrawerOpen(true); }}
-          />
+          <div className="hidden md:block">
+            <DataTable
+              columns={RESOURCES.opportunities.columns}
+              rows={listRows}
+              loading={table.isLoading}
+              onRowClick={(row) => { setSelected(row); setDrawerOpen(true); }}
+            />
+          </div>
+          <div className="md:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
+            {table.isLoading ? (
+              <Spinner />
+            ) : listRows.length === 0 ? (
+              <div className="empty">
+                <div className="serif text-[18px]" style={{ color: 'var(--ink)' }}>No opportunities yet</div>
+                <div className="mt-1 text-[13px]">Create your first opportunity to get started.</div>
+              </div>
+            ) : (
+              listRows.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => { setSelected(o); setDrawerOpen(true); }}
+                  className="w-full text-left p-3.5 transition-colors hover:bg-black/5 block"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{o.name}</div>
+                      <div className="text-[12px] muted truncate mt-0.5">
+                        {o.account_name ?? 'No account'} · {o.owner_name ?? 'Unassigned'}
+                      </div>
+                    </div>
+                    <Badge value={o.stage} />
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                    <span className="font-semibold mono" style={{ color: 'var(--ink)' }}>{inr(o.amount)}</span>
+                    <span className="muted mono">
+                      {o.probability ?? 0}% · {fmtDate(o.expected_close_on ?? o.created_at)}
+                    </span>
+                  </div>
+                  {o.next_step ? (
+                    <div className="mt-1.5 text-[11.5px] muted truncate">Next: {o.next_step}</div>
+                  ) : null}
+                </button>
+              ))
+            )}
+          </div>
         </div>
       )}
 

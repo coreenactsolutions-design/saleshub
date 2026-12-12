@@ -7,6 +7,17 @@ import type { Column, ResourceConfig } from '@/lib/resources';
 import { DataTable } from './DataTable';
 import { RecordDrawer } from './RecordDrawer';
 
+export interface ResourceRenderHelpers {
+  loading: boolean;
+  onRowClick: (row: any) => void;
+  openCreate: () => void;
+  sort?: string;
+  dir: 'asc' | 'desc';
+  onSort: (key: string) => void;
+  emptyTitle: string;
+  emptyBody: string;
+}
+
 interface Props {
   config: ResourceConfig;
   title?: string;
@@ -16,20 +27,20 @@ interface Props {
   hideCreate?: boolean;
   onOpenRecord?: (row: any) => void;
   extraQuery?: Record<string, unknown>;
+  pageSize?: number;
   toolbarExtra?: React.ReactNode;
-  children?: (rows: any[]) => React.ReactNode;
+  children?: (rows: any[], helpers: ResourceRenderHelpers) => React.ReactNode;
   renderRowExtra?: (row: any) => React.ReactNode;
   renderDrawerExtra?: (record: any) => React.ReactNode;
 }
 
 export function ResourcePage({
   config, title, subtitle, actions, columns, hideCreate, onOpenRecord,
-  extraQuery, toolbarExtra, children, renderRowExtra, renderDrawerExtra,
+  extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra,
 }: Props) {
   const { can } = useAuth();
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize] = useState(25);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<string | undefined>(config.defaultSort?.key);
   const [dir, setDir] = useState<'asc' | 'desc'>(config.defaultSort?.dir ?? 'desc');
@@ -71,6 +82,15 @@ export function ResourcePage({
   };
 
   const activeFilters = useMemo(() => Object.values(filters).filter(Boolean).length, [filters]);
+  const handleRowClick = (row: any) => {
+    if (onOpenRecord) onOpenRecord(row);
+    else { setSelected(row); setDrawerOpen(true); }
+  };
+  const openCreate = () => { setSelected(null); setDrawerOpen(true); };
+  const emptyTitle = `No ${config.title.toLowerCase()} yet`;
+  const emptyBody = can(`${config.permission}:write`)
+    ? `Create your first ${config.singular.toLowerCase()} to get started.`
+    : 'Nothing has been recorded here yet.';
 
   return (
     <div>
@@ -89,7 +109,7 @@ export function ResourcePage({
           {!hideCreate && can(`${config.permission}:write`) ? (
             <button
               className="btn btn-primary btn-sm"
-              onClick={() => { setSelected(null); setDrawerOpen(true); }}
+              onClick={openCreate}
             >
               <Plus size={14} /> {config.createLabel ?? `New ${config.singular.toLowerCase()}`}
             </button>
@@ -145,23 +165,29 @@ export function ResourcePage({
           </div>
         ) : null}
 
-        {children ? children(rows) : (
+        {children ? children(rows, {
+          loading: isLoading,
+          onRowClick: handleRowClick,
+          openCreate,
+          sort,
+          dir,
+          onSort,
+          emptyTitle,
+          emptyBody,
+        }) : (
           <DataTable
             columns={cols}
             rows={rows}
             loading={isLoading}
-            onRowClick={(row) => {
-              if (onOpenRecord) onOpenRecord(row);
-              else { setSelected(row); setDrawerOpen(true); }
-            }}
+            onRowClick={handleRowClick}
             sort={sort}
             dir={dir}
             onSort={onSort}
-            emptyTitle={`No ${config.title.toLowerCase()} yet`}
-            emptyBody={can(`${config.permission}:write`) ? `Create your first ${config.singular.toLowerCase()} to get started.` : 'Nothing has been recorded here yet.'}
+            emptyTitle={emptyTitle}
+            emptyBody={emptyBody}
             emptyAction={
               !hideCreate && can(`${config.permission}:write`) ? (
-                <button className="btn btn-primary btn-sm" onClick={() => { setSelected(null); setDrawerOpen(true); }}>
+                <button className="btn btn-primary btn-sm" onClick={openCreate}>
                   <Plus size={14} /> {config.createLabel ?? 'Create'}
                 </button>
               ) : undefined

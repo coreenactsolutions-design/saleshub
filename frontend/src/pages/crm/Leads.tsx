@@ -1,16 +1,28 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ArrowRightLeft, Ban, FileSpreadsheet, History, Sparkles, UserCheck, Users } from 'lucide-react';
+import {
+  ArrowLeftRight, ArrowRightLeft, Ban, Calendar, Columns3, FileSpreadsheet, History,
+  LayoutList, MoreHorizontal, Plus, Sparkles, UserCheck, Users,
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
+import { DataTable } from '@/components/crud/DataTable';
 import { ResourcePage } from '@/components/crud/ResourcePage';
 import { LeadBulkUploadModal } from '@/components/crm/LeadBulkUploadModal';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
-import { Badge, useToast } from '@/components/ui/Primitives';
-import { fmtDateTime, titleCase } from '@/lib/format';
+import { Avatar, Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { fmtDate, fmtDateTime, inr, inrShort, titleCase } from '@/lib/format';
+
+const LEAD_STAGES = [
+  { key: 'new', label: 'New', tag: 'kanban-tag kanban-tag-lime' },
+  { key: 'assigned', label: 'Assigned', tag: 'kanban-tag kanban-tag-sky' },
+  { key: 'contacted', label: 'Contacted', tag: 'kanban-tag kanban-tag-amber' },
+  { key: 'qualified', label: 'Qualified', tag: 'kanban-tag kanban-tag-dark' },
+  { key: 'converted', label: 'Converted', tag: 'kanban-tag kanban-tag-lime' },
+] as const;
 
 function LeadActions({ record }: { record: any }) {
   const { can } = useAuth();
@@ -252,9 +264,27 @@ function LeadActions({ record }: { record: any }) {
 
 export default function Leads() {
   const { can } = useAuth();
+  const { push } = useToast();
+  const qc = useQueryClient();
+  const [view, setView] = useState<'list' | 'kanban'>('list');
+  const [mobileStage, setMobileStage] = useState<string>('all');
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [searchParams] = useSearchParams();
   const isMine = searchParams.get('mine') === '1';
+
+  const moveStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api(`/leads/${id}`, { method: 'PATCH', body: { status } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['leads'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      push('Lead status updated');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update lead status', 'error'),
+  });
 
   return (
     <>
@@ -263,6 +293,7 @@ export default function Leads() {
         title={isMine ? 'My Leads' : undefined}
         subtitle={isMine ? 'Leads assigned to you, prioritised for qualification and follow-up.' : undefined}
         extraQuery={isMine ? { mine: '1' } : undefined}
+        pageSize={view === 'kanban' ? 50 : 25}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isMine ? (
@@ -270,6 +301,37 @@ export default function Leads() {
             ) : (
               <Link to="/leads?mine=1" className="btn btn-sm">My Leads</Link>
             )}
+            <div
+              className="flex p-1 rounded-xl"
+              style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
+              role="group"
+              aria-label="Lead view mode"
+            >
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  borderRadius: 8, border: 'none', height: 28,
+                  background: view === 'list' ? 'var(--brand)' : 'transparent',
+                  color: view === 'list' ? 'var(--surface)' : 'var(--ink-soft)',
+                }}
+                onClick={() => setView('list')}
+              >
+                <LayoutList size={14} /> List
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  borderRadius: 8, border: 'none', height: 28,
+                  background: view === 'kanban' ? 'var(--brand)' : 'transparent',
+                  color: view === 'kanban' ? 'var(--surface)' : 'var(--ink-soft)',
+                }}
+                onClick={() => setView('kanban')}
+              >
+                <Columns3 size={14} /> Kanban
+              </button>
+            </div>
             {can('leads:bulk_assign') || can('leads:assign') ? (
               <Link to="/leads/allocation" className="btn btn-sm">
                 <Users size={14} /> Bulk Allocate
@@ -288,7 +350,243 @@ export default function Leads() {
           </div>
         }
         renderDrawerExtra={(record) => (record?.id ? <LeadActions record={record} /> : null)}
-      />
+      >
+        {(rows, helpers) => {
+          if (view === 'list') {
+            return (
+              <>
+                <div className="hidden md:block">
+                  <DataTable
+                    columns={RESOURCES.leads.columns}
+                    rows={rows}
+                    loading={helpers.loading}
+                    onRowClick={helpers.onRowClick}
+                    sort={helpers.sort}
+                    dir={helpers.dir}
+                    onSort={helpers.onSort}
+                    emptyTitle={helpers.emptyTitle}
+                    emptyBody={helpers.emptyBody}
+                    emptyAction={
+                      can('leads:write') ? (
+                        <button className="btn btn-primary btn-sm" onClick={helpers.openCreate}>
+                          <Plus size={14} /> New lead
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                </div>
+                <div className="md:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
+                  {helpers.loading ? (
+                    <Spinner />
+                  ) : rows.length === 0 ? (
+                    <div className="empty">
+                      <div className="serif text-[18px]" style={{ color: 'var(--ink)' }}>{helpers.emptyTitle}</div>
+                      <div className="mt-1 text-[13px]">{helpers.emptyBody}</div>
+                    </div>
+                  ) : (
+                    rows.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => helpers.onRowClick(l)}
+                        className="w-full text-left p-3.5 transition-colors hover:bg-black/5 block"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                              {l.subject}
+                            </div>
+                            <div className="text-[12px] muted truncate mt-0.5">
+                              {l.company_name ?? 'No company'} · {l.contact_name}
+                            </div>
+                          </div>
+                          <Badge value={l.status} />
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                          <span className="font-semibold mono" style={{ color: 'var(--ink)' }}>
+                            {inr(l.estimated_value)}
+                          </span>
+                          <span className="muted mono">
+                            Score {l.score ?? 0} · {l.owner_name ?? 'Unassigned'}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px] muted">
+                          <span>{titleCase(l.source ?? 'website')}</span>
+                          <span className="mono">{l.next_follow_up ? `Follow-up ${fmtDate(l.next_follow_up)}` : fmtDate(l.created_at)}</span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </>
+            );
+          }
+
+          if (helpers.loading) return <Spinner />;
+
+          const stageList = rows.some((r) => r.status === 'disqualified')
+            ? [...LEAD_STAGES, { key: 'disqualified', label: 'Disqualified', tag: 'kanban-tag kanban-tag-dark' } as const]
+            : [...LEAD_STAGES];
+
+          const columns = stageList.map((stage) => {
+            const items = rows.filter((r) => (r.status || 'new') === stage.key);
+            return {
+              ...stage,
+              items,
+              value: items.reduce((s, l) => s + Number(l.estimated_value || 0), 0),
+            };
+          });
+          const visibleColumns = mobileStage === 'all'
+            ? columns
+            : columns.filter((c) => c.key === mobileStage);
+
+          return (
+            <div className="p-3 sm:p-4">
+              {/* Mobile stage quick selector */}
+              <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-3 [-webkit-overflow-scrolling:touch]">
+                <button
+                  type="button"
+                  onClick={() => setMobileStage('all')}
+                  className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                  style={{
+                    background: mobileStage === 'all' ? 'var(--brand)' : 'var(--surface-2)',
+                    color: mobileStage === 'all' ? 'var(--surface)' : 'var(--ink-soft)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  All ({columns.reduce((s, c) => s + c.items.length, 0)})
+                </button>
+                {columns.map((col) => (
+                  <button
+                    key={col.key}
+                    type="button"
+                    onClick={() => setMobileStage(col.key)}
+                    className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    style={{
+                      background: mobileStage === col.key ? 'var(--brand)' : 'var(--surface-2)',
+                      color: mobileStage === col.key ? 'var(--surface)' : 'var(--ink-soft)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    {col.label} ({col.items.length})
+                  </button>
+                ))}
+              </div>
+
+              <div className={`kanban ${mobileStage !== 'all' ? 'kanban-single' : ''}`}>
+                {visibleColumns.map((col) => {
+                  const canDropStage = col.key !== 'converted' && col.key !== 'disqualified';
+                  return (
+                    <div
+                      key={col.key}
+                      className={`kanban-col ${dragOver === col.key && canDropStage ? 'drag-over' : ''}`}
+                      onDragOver={(e) => {
+                        if (!canDropStage) return;
+                        e.preventDefault();
+                        setDragOver(col.key);
+                      }}
+                      onDragLeave={() => setDragOver(null)}
+                      onDrop={() => {
+                        if (dragId && canDropStage) {
+                          moveStatus.mutate({ id: dragId, status: col.key });
+                        }
+                        setDragId(null);
+                        setDragOver(null);
+                      }}
+                    >
+                      <div className="flex items-center justify-between px-1 pb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[15.5px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                            {col.label}
+                          </span>
+                          <span className="kanban-stage-count">{col.items.length}</span>
+                        </div>
+                        <span className="text-[12px] muted mono">{inrShort(col.value)}</span>
+                      </div>
+
+                      {col.items.map((l) => {
+                        const locked = ['converted', 'disqualified'].includes(l.status);
+                        return (
+                          <div
+                            key={l.id}
+                            className="kanban-card"
+                            draggable={!locked && can('leads:write')}
+                            onDragStart={() => setDragId(l.id)}
+                            onDragEnd={() => setDragId(null)}
+                            onClick={() => helpers.onRowClick(l)}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={col.tag}>{col.label}</span>
+                              <div className="flex items-center gap-1.5">
+                                {can('leads:write') && !locked ? (
+                                  <select
+                                    aria-label={`Move ${l.subject} status`}
+                                    className="md:hidden h-7 px-2 rounded-lg text-[11px] font-medium"
+                                    style={{ background: 'var(--surface-3)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+                                    value={l.status}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => {
+                                      const next = e.target.value;
+                                      if (next && next !== l.status) moveStatus.mutate({ id: l.id, status: next });
+                                    }}
+                                  >
+                                    {LEAD_STAGES.filter((s) => s.key !== 'converted').map((st) => (
+                                      <option key={st.key} value={st.key}>{st.label}</option>
+                                    ))}
+                                  </select>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-icon btn-sm"
+                                  style={{ width: 26, height: 26 }}
+                                  onClick={(e) => { e.stopPropagation(); helpers.onRowClick(l); }}
+                                  aria-label={`Open ${l.subject}`}
+                                >
+                                  <MoreHorizontal size={15} />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                              {l.subject}
+                            </div>
+                            <p className="mt-1 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: 'var(--ink-soft)' }}>
+                              {l.company_name ? `${l.company_name} · ` : ''}{l.contact_name}
+                            </p>
+
+                            <div className="mt-3 flex items-center gap-2.5">
+                              <Avatar name={l.owner_name ?? 'Unassigned'} size={28} />
+                              <div className="min-w-0">
+                                <div className="text-[12.5px] font-semibold truncate">{l.owner_name ?? 'Unassigned'}</div>
+                                <div className="text-[11px] muted mono">{inrShort(l.estimated_value)}</div>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 pt-2.5 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                              <span className="inline-flex items-center gap-1.5 mono">
+                                <Calendar size={12} /> {fmtDate(l.next_follow_up ?? l.created_at)}
+                              </span>
+                              <span className="mono font-medium">
+                                Score {l.score ?? 0}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {!col.items.length ? (
+                        <div className="card text-[12px] muted text-center py-6">
+                          {canDropStage ? `No leads in ${col.label}` : 'Converted leads appear here'}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }}
+      </ResourcePage>
       <LeadBulkUploadModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
     </>
   );
