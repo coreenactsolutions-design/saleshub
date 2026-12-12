@@ -24,17 +24,18 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
       {/* Top Bar Contract: 3 zones — Wordmark | 4 concise single-line nav links | 1 primary CTA */}
-      <div className="sticky top-0 z-40 px-3 sm:px-5 pt-2">
+      <div className="sticky top-0 z-40 px-2.5 sm:px-5 pt-2 w-full">
         <header
-          className="max-w-[1520px] mx-auto flex items-center justify-between gap-3 sm:gap-6 lg:gap-8 px-3 sm:px-5 h-14 sm:h-16 rounded-2xl"
+          className="w-full min-w-0 max-w-[1520px] mx-auto flex items-center justify-between gap-2 sm:gap-6 lg:gap-8 px-2.5 sm:px-5 h-14 sm:h-16 rounded-2xl"
           style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-sm)' }}
         >
           <Link
             to="/welcome"
-            className="flex items-center shrink-0"
+            className="flex items-center min-w-0 shrink"
             aria-label="Flo360 home"
           >
-            <BrandLogo height={30} />
+            <BrandLogo height={24} className="sm:hidden max-w-full" />
+            <BrandLogo height={30} className="hidden sm:block" />
           </Link>
 
           <nav
@@ -58,17 +59,17 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Link
               to={me ? '/' : '/login'}
-              className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
+              className="btn btn-primary btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
             >
               <span className="hidden sm:inline">{me ? 'Open Workspace' : 'Launch Workspace'}</span>
               <span className="sm:hidden">{me ? 'Workspace' : 'Launch'}</span>
             </Link>
             <button
               type="button"
-              className="btn btn-ghost btn-icon btn-sm md:hidden"
+              className="btn btn-ghost btn-icon btn-sm md:hidden shrink-0"
               onClick={() => setMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
               aria-expanded={menuOpen}

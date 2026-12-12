@@ -359,7 +359,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       {/* Top Mode Switcher & Contextual Actions */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1 p-1 rounded-xl" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+        <div className="flex items-center gap-1 p-1 rounded-xl max-w-full overflow-x-auto [-webkit-overflow-scrolling:touch]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
           <button
             className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
             style={{

@@ -143,6 +143,7 @@ button { font-family: inherit; }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn-sm { height: 32px; padding: 0 12px; font-size: 12.5px; border-radius: 10px; }
 .btn-icon { width: 36px; padding: 0; }
+.btn-sm.btn-icon { width: 32px; height: 32px; padding: 0; }
 
 .input::-webkit-outer-spin-button, .input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .input[type='number'] { -moz-appearance: textfield; }
@@ -332,13 +333,14 @@ button { font-family: inherit; }
 .main { min-width: 0; display: flex; flex-direction: column; background: var(--surface-2); overflow-x: clip; }
 .topbar-wrap {
   padding: 10px 14px 0; position: sticky; top: 0; z-index: 30;
+  width: 100%; max-width: 100%; min-width: 0;
   background: linear-gradient(180deg, var(--surface-2) 78%, transparent 100%);
 }
 .topbar {
   height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 14px;
   border: 1px solid var(--line); border-radius: 16px;
   background: var(--surface); box-shadow: var(--shadow-sm);
-  min-width: 0;
+  width: 100%; max-width: 100%; min-width: 0;
 }
 .page { padding: 12px 14px 36px; width: 100%; max-width: 100%; margin: 0 auto; min-width: 0; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; flex-wrap: wrap; }
@@ -532,8 +534,8 @@ table.data tbody tr:last-child td { border-bottom: none; }
 }
 @media (max-width: 640px) {
   .page { padding: 10px 12px 32px; }
-  .topbar-wrap { padding: 8px 12px 0; }
-  .topbar { height: 50px; padding: 0 8px 0 10px; gap: 6px; border-radius: 14px; }
+  .topbar-wrap { padding: 8px 10px 0; }
+  .topbar { height: 48px; padding: 0 6px; gap: 4px; border-radius: 14px; }
   .card-pad { padding: 15px; }
   .toolbar .input,
   .toolbar .select,

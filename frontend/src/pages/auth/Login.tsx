@@ -468,19 +468,20 @@ export default function Login() {
       <CrmGeometricBackground isDark={theme === 'dark'} />
 
       {/* Quiet utility top row */}
-      <header className="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-5">
+      <header className="relative z-10 w-full min-w-0 flex items-center justify-between gap-3 px-4 sm:px-8 pt-4 sm:pt-5">
         <Link
           to="/welcome"
-          className="inline-flex items-center gap-2 text-[13px] font-medium hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 text-[13px] font-medium hover:underline underline-offset-4 min-w-0 truncate"
           style={{ color: 'var(--ink-soft)' }}
         >
-          <ArrowLeft size={14} /> Back to Flo360 overview
+          <ArrowLeft size={14} className="shrink-0" />
+          <span className="truncate">Back to Flo360 overview</span>
         </Link>
 
         <button
           type="button"
           onClick={toggleTheme}
-          className="btn btn-sm btn-icon"
+          className="btn btn-sm btn-icon shrink-0"
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
         >

@@ -991,14 +991,14 @@ export function AppShell() {
             </button>
 
             <button
-              className="flex items-center gap-2 px-2 h-9 rounded-xl text-[13px] flex-1 min-w-0 max-w-[440px]"
+              className="flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2 h-8 sm:h-9 rounded-xl text-[12.5px] sm:text-[13px] flex-1 min-w-0 max-w-[440px] overflow-hidden"
               style={{ color: 'var(--ink-muted)' }}
               onClick={() => setPaletteOpen(true)}
               aria-label="Search customer, lead or deal"
             >
-              <Search size={15} className="shrink-0" />
-              <span className="truncate text-left hidden xs:inline sm:inline">Search customer, lead or deal…</span>
-              <span className="truncate text-left sm:hidden">Search…</span>
+              <Search size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
+              <span className="truncate text-left hidden sm:inline">Search customer, lead or deal…</span>
+              <span className="truncate text-left sm:hidden">Search</span>
               <kbd
                 className="ml-auto text-[10.5px] px-1.5 py-0.5 rounded-md hidden md:inline-block shrink-0"
                 style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
@@ -1007,16 +1007,16 @@ export function AppShell() {
               </kbd>
             </button>
 
-            <div className="ml-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="ml-auto flex items-center gap-0.5 sm:gap-1.5 shrink-0">
               <span className="hidden xl:inline-block text-[12px] muted px-2 whitespace-nowrap">
                 {me?.tenant?.name} · {pageName}
               </span>
 
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={toggleTheme} aria-label="Toggle theme">
+              <button className="btn btn-ghost btn-icon btn-sm shrink-0" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
               </button>
 
-              <div className="relative">
+              <div className="relative shrink-0">
                 <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setNotifOpen((o) => !o)} aria-label="Notifications">
                   <Bell size={15} />
                   {me?.unread_notifications ? (
@@ -1031,8 +1031,12 @@ export function AppShell() {
                 <NotificationsPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
               </div>
 
-              <div className="relative">
-                <button className="flex items-center gap-1 sm:gap-1.5 pl-1 pr-1 sm:pr-1.5 py-1 rounded-xl hover:bg-black/5" onClick={() => setUserMenu((s) => !s)}>
+              <div className="relative shrink-0">
+                <button
+                  className="flex items-center justify-center gap-1 sm:gap-1.5 w-8 h-8 sm:w-auto sm:h-auto p-0 sm:pl-1 sm:pr-1.5 sm:py-1 rounded-xl hover:bg-black/5"
+                  onClick={() => setUserMenu((s) => !s)}
+                  aria-label="Open account menu"
+                >
                   <Avatar name={me?.user?.name} src={me?.user?.avatar_url} size={28} />
                   <ChevronsUpDown size={13} style={{ color: 'var(--ink-muted)' }} className="hidden sm:block" />
                 </button>
@@ -1084,7 +1088,7 @@ export function AppShell() {
               {canWith(me?.permissions ?? [], 'ai:use') ? (
                 <button
                   type="button"
-                  className="btn btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
+                  className="btn btn-sm whitespace-nowrap shrink-0 w-8 h-8 p-0 sm:w-auto sm:px-3"
                   onClick={() => setCopilotOpen(true)}
                   title="Open contextual flo Copilot for this page"
                   aria-label="Ask flo Copilot"
@@ -1095,7 +1099,7 @@ export function AppShell() {
               ) : null}
 
               <button
-                className="btn btn-primary btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
+                className="btn btn-primary btn-sm whitespace-nowrap shrink-0 w-8 h-8 p-0 sm:w-auto sm:px-3"
                 onClick={() => navigate('/opportunities')}
                 aria-label="Add deal"
               >
