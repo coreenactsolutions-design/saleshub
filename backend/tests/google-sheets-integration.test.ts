@@ -549,6 +549,25 @@ describe('FLO360 Google Sheets Integration (Two-Way, Approval-Controlled)', () =
     expect(cfgEmail.status).toBe(200);
     expect(cfgEmail.body.data.google_email).toBe('sheets.backup@byteeit.com');
     expect(cfgEmail.body.data.status).toBe('pending_auth');
+
+    // Rejects invalid OAuth Client IDs or secrets
+    const badClientId = await req('PATCH', '/integrations/google/settings', secondTenantToken, {
+      oauth_client_id: 'GOCSPX-not-a-public-client-id',
+    });
+    expect(badClientId.status).toBe(400);
+
+    // Persists valid public Web Client ID in PostgreSQL and exposes it in status
+    const sampleClientId = '409560434934-coreenactwebclient.apps.googleusercontent.com';
+    const goodClientId = await req('PATCH', '/integrations/google/settings', secondTenantToken, {
+      oauth_client_id: sampleClientId,
+    });
+    expect(goodClientId.status).toBe(200);
+    expect(goodClientId.body.data.oauth_client_id).toBe(sampleClientId);
+
+    const statusAfterClientId = await req('GET', '/integrations/google/status', secondTenantToken);
+    expect(statusAfterClientId.status).toBe(200);
+    expect(statusAfterClientId.body.data.oauth_client_id).toBe(sampleClientId);
+    expect(statusAfterClientId.body.data.oauth_client_id_source).toBe('database');
   });
 });
 

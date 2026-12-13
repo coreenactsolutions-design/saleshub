@@ -16,7 +16,7 @@ import {
   SCOPES,
 } from '@/lib/googleAuth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
-import { ChangeSyncEmailModal, GoogleSignInButton } from './GoogleSignInButton';
+import { ChangeSyncEmailModal, GoogleSignInButton, OAuthClientSetupModal } from './GoogleSignInButton';
 import {
   GoogleConnectionsSection,
   GoogleOverviewSection,
@@ -59,6 +59,7 @@ export interface ConnectGoogleOptions {
   switchAccount?: boolean;
   reassignConfigurations?: boolean;
   replacePrevious?: boolean;
+  clientIdOverride?: string;
 }
 
 const SUB_TABS: Array<{
@@ -89,6 +90,8 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
   const { push } = useToast();
   const [connecting, setConnecting] = useState(false);
   const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+  const [oauthSetupOpen, setOauthSetupOpen] = useState(false);
+  const [pendingConnectOpts, setPendingConnectOpts] = useState<ConnectGoogleOptions | undefined>(undefined);
   const [hasMemoryToken, setHasMemoryToken] = useState(() => Boolean(getGoogleAccessToken()));
 
   useEffect(() => {
@@ -107,15 +110,27 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
   const metrics = status?.metrics ?? {};
   const activeEmail: string | null = status?.active_connection?.google_email ?? status?.configured_email ?? null;
   const pendingAuth = Boolean(status?.pending_authorization && !status?.connected);
+  const effectiveOAuthClientId =
+    status?.oauth_client_id?.trim() ||
+    (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ||
+    '';
   const otherConnectedAccounts = (status?.connections ?? []).filter(
     (c: any) => c.status === 'connected' && !c.is_primary,
   );
 
   const handleConnectGoogle = async (options?: ConnectGoogleOptions) => {
+    const resolvedClientId = options?.clientIdOverride?.trim() || effectiveOAuthClientId;
+    if (!resolvedClientId) {
+      setPendingConnectOpts(options);
+      setChangeEmailOpen(false);
+      setOauthSetupOpen(true);
+      return;
+    }
+
     setConnecting(true);
     try {
       const auth = await googleSignIn({
-        clientId: status?.oauth_client_id,
+        clientId: resolvedClientId,
         loginHint: options?.loginHint,
         switchAccount: options?.switchAccount,
       });
@@ -175,6 +190,24 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
       push(`Google Sheets sync email saved as ${res.data?.google_email}. Authorize with Google when ready to sync.`);
     },
     onError: (e: any) => push(e?.message ?? 'Could not save Google sync email', 'error'),
+  });
+
+  const saveOAuthClientMut = useMutation({
+    mutationFn: ({ clientId }: { clientId: string; authorizeAfterSave: boolean }) =>
+      googleSheetsApi.updateSettings({ oauth_client_id: clientId }),
+    onSuccess: (_res, vars) => {
+      qc.invalidateQueries({ queryKey: ['google-sheets'] });
+      setOauthSetupOpen(false);
+      push('Google OAuth Web Client ID saved in PostgreSQL');
+      if (vars.authorizeAfterSave) {
+        const nextOpts = pendingConnectOpts ?? { loginHint: activeEmail ?? undefined };
+        setPendingConnectOpts(undefined);
+        void handleConnectGoogle({ ...nextOpts, clientIdOverride: vars.clientId });
+      } else {
+        setPendingConnectOpts(undefined);
+      }
+    },
+    onError: (e: any) => push(e?.message ?? 'Could not save Google OAuth Client ID', 'error'),
   });
 
   return (
@@ -246,6 +279,25 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
           )}
         </div>
       </div>
+
+      {!isLoading && !effectiveOAuthClientId ? (
+        <div
+          className="card px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-[12.5px]"
+          style={{ background: 'var(--warning-soft)', borderColor: 'transparent' }}
+        >
+          <div className="min-w-0" style={{ color: 'var(--warning)' }}>
+            <strong>One-time Google OAuth setup needed:</strong> Add your Google Cloud Web Client ID (<code className="font-mono">*.apps.googleusercontent.com</code>) to enable sign-in for{' '}
+            <strong className="font-mono">{activeEmail ?? 'your Google account'}</strong>.
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary shrink-0"
+            onClick={() => setOauthSetupOpen(true)}
+          >
+            <Settings size={13} /> Configure OAuth Client ID
+          </button>
+        </div>
+      ) : null}
 
       {/* Horizontal Sub-Navigation Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -352,6 +404,20 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
         }
         onSaveEmailOnly={(email, reassign) => configureEmailMut.mutate({ email, reassign })}
         onSelectExistingConnection={(id, reassign) => switchExistingMut.mutate({ id, reassign })}
+      />
+
+      <OAuthClientSetupModal
+        open={oauthSetupOpen}
+        initialClientId={effectiveOAuthClientId}
+        syncEmail={pendingConnectOpts?.loginHint ?? activeEmail}
+        saving={saveOAuthClientMut.isPending}
+        onClose={() => {
+          setOauthSetupOpen(false);
+          setPendingConnectOpts(undefined);
+        }}
+        onSave={(clientId, authorizeAfterSave) =>
+          saveOAuthClientMut.mutate({ clientId, authorizeAfterSave })
+        }
       />
     </div>
   );

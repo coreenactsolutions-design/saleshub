@@ -53,8 +53,23 @@ export interface TenantGoogleSettings {
   rate_limit_max_retries: number;
   default_timezone: string;
   configured_sync_email?: string | null;
+  oauth_client_id?: string | null;
   failure_notification_emails: string[];
   scheduler_enabled: boolean;
+}
+
+export const GOOGLE_OAUTH_CLIENT_ID_REGEX = /^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/;
+
+export function normalizeGoogleOAuthClientId(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  if (!GOOGLE_OAUTH_CLIENT_ID_REGEX.test(trimmed)) {
+    throw badRequest(
+      'Invalid Google OAuth Web Client ID. It must end with .apps.googleusercontent.com (never enter a Client Secret).',
+    );
+  }
+  return trimmed;
 }
 
 export const DEFAULT_TENANT_GOOGLE_SETTINGS: TenantGoogleSettings = {
@@ -66,6 +81,7 @@ export const DEFAULT_TENANT_GOOGLE_SETTINGS: TenantGoogleSettings = {
   max_rows_per_batch: 500,
   rate_limit_max_retries: 4,
   default_timezone: 'Asia/Kolkata',
+  oauth_client_id: null,
   failure_notification_emails: [],
   scheduler_enabled: true,
 };
@@ -82,9 +98,14 @@ export async function updateTenantGoogleSettings(
   ip?: string,
 ): Promise<TenantGoogleSettings> {
   const current = await getTenantGoogleSettings(ctx.tenantId);
+  const nextClientId =
+    patch.oauth_client_id !== undefined
+      ? normalizeGoogleOAuthClientId(patch.oauth_client_id)
+      : current.oauth_client_id ?? null;
   const next: TenantGoogleSettings = {
     ...current,
     ...patch,
+    oauth_client_id: nextClientId,
     // Hard safeguard: never allow silent auto-deletions globally
     allow_auto_deletions: false,
     max_rows_per_batch: Math.min(2000, Math.max(25, Number(patch.max_rows_per_batch ?? current.max_rows_per_batch))),
@@ -201,6 +222,10 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
     : false;
   const pendingAuth = Boolean(activeConnection && activeConnection.status === 'pending_auth');
 
+  const dbClientId = settings.oauth_client_id?.trim() || null;
+  const envClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
+  const effectiveClientId = dbClientId || envClientId || null;
+
   return {
     connected: Boolean(activeConnection && activeConnection.status === 'connected'),
     pending_authorization: pendingAuth,
@@ -215,7 +240,8 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
     active_connection: activeConnection,
     connections: stats.connections,
     required_scopes: GOOGLE_REQUIRED_SCOPES,
-    oauth_client_id: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+    oauth_client_id: effectiveClientId,
+    oauth_client_id_source: dbClientId ? 'database' : envClientId ? 'env' : null,
     metrics: {
       connected_accounts: stats.connections.filter((c: any) => c.status === 'connected').length,
       spreadsheets: stats.spreadsheetCount,

@@ -299,3 +299,139 @@ export function ChangeSyncEmailModal({
   );
 }
 
+const GOOGLE_CLIENT_ID_PATTERN = /^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/;
+
+export function OAuthClientSetupModal({
+  open,
+  initialClientId,
+  syncEmail,
+  saving,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  initialClientId?: string | null;
+  syncEmail?: string | null;
+  saving?: boolean;
+  onClose: () => void;
+  onSave: (clientId: string, authorizeAfterSave: boolean) => void;
+}) {
+  const [clientId, setClientId] = React.useState(initialClientId ?? '');
+  const [copiedOrigin, setCopiedOrigin] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setClientId(initialClientId ?? '');
+      setCopiedOrigin(false);
+    }
+  }, [open, initialClientId]);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const trimmed = clientId.trim();
+  const isValid = GOOGLE_CLIENT_ID_PATTERN.test(trimmed);
+
+  const handleCopyOrigin = async () => {
+    if (!origin) return;
+    try {
+      await navigator.clipboard.writeText(origin);
+      setCopiedOrigin(true);
+      setTimeout(() => setCopiedOrigin(false), 2000);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title="Configure Google OAuth 2.0 Web Client ID"
+      onClose={onClose}
+      width={600}
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!isValid || saving}
+            onClick={() => onSave(trimmed, false)}
+          >
+            {saving ? 'Saving…' : 'Save Client ID'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!isValid || saving}
+            onClick={() => onSave(trimmed, true)}
+          >
+            {saving ? 'Saving…' : syncEmail ? `Save & Authorize ${syncEmail}` : 'Save & Authorize with Google'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div
+          className="rounded-xl p-3.5 text-[12.5px] leading-relaxed"
+          style={{ background: 'var(--info-soft)', color: 'var(--info)' }}
+        >
+          FLO360 uses direct <strong>Google Identity Services</strong> (no Firebase) and stores all integration settings inside your PostgreSQL database. Enter your public Google OAuth 2.0 <strong>Web Client ID</strong> below, or set <code className="font-mono">GOOGLE_CLIENT_ID</code> in your deployment environment variables.
+        </div>
+
+        <ol className="space-y-2 text-[12.5px] list-decimal pl-5 soft">
+          <li>
+            In Google Cloud Console, enable <strong>Google Sheets API</strong> and <strong>Google Drive API</strong>, then create an <strong>OAuth 2.0 Client ID</strong> of type <strong>Web application</strong>.
+          </li>
+          <li>
+            Add this app origin to <strong>Authorized JavaScript origins</strong>:
+            <div
+              className="mt-1.5 flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+              style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
+            >
+              <code className="font-mono text-[11.5px] truncate" style={{ color: 'var(--ink)' }}>{origin}</code>
+              <button
+                type="button"
+                className="btn btn-sm shrink-0"
+                onClick={() => void handleCopyOrigin()}
+              >
+                {copiedOrigin ? 'Copied' : 'Copy Origin'}
+              </button>
+            </div>
+          </li>
+          <li>
+            {syncEmail ? (
+              <>
+                If your OAuth consent screen is in Testing mode, add <strong className="font-mono">{syncEmail}</strong> under <strong>Test users</strong>.
+              </>
+            ) : (
+              <>If your OAuth consent screen is in Testing mode, add your Google sync email under <strong>Test users</strong>.</>
+            )}
+          </li>
+        </ol>
+
+        <div>
+          <label className="label">Google OAuth 2.0 Web Client ID (public)</label>
+          <input
+            type="text"
+            className="input font-mono text-[12.5px]"
+            placeholder="123456789012-abc123xyz.apps.googleusercontent.com"
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            autoComplete="off"
+          />
+          {trimmed && !isValid ? (
+            <div className="text-[11.5px] mt-1.5" style={{ color: 'var(--danger)' }}>
+              Must be a public Google Web Client ID ending in <span className="font-mono">.apps.googleusercontent.com</span>. Never paste a Client Secret.
+            </div>
+          ) : (
+            <div className="text-[11.5px] muted mt-1.5">
+              Saved directly in FLO360&apos;s PostgreSQL database for this workspace. Client Secrets are not needed or accepted.
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+

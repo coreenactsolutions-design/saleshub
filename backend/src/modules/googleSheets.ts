@@ -1028,6 +1028,7 @@ router.patch(
       max_rows_per_batch: z.number().int().min(25).max(2000).optional(),
       rate_limit_max_retries: z.number().int().min(1).max(6).optional(),
       default_timezone: z.string().min(2).max(80).optional(),
+      oauth_client_id: z.string().max(240).nullable().optional(),
       failure_notification_emails: z.array(z.string().email()).optional(),
       scheduler_enabled: z.boolean().optional(),
     });

@@ -931,6 +931,7 @@ export function GoogleSettingsSection({
     max_rows_per_batch: 500,
     rate_limit_max_retries: 4,
     default_timezone: 'Asia/Kolkata',
+    oauth_client_id: '',
     scheduler_enabled: true,
     failure_notification_emails: [] as string[],
   });
@@ -938,7 +939,10 @@ export function GoogleSettingsSection({
 
   useEffect(() => {
     if (res?.data) {
-      setForm(res.data);
+      setForm({
+        ...res.data,
+        oauth_client_id: res.data.oauth_client_id ?? '',
+      });
       setEmailsInput((res.data.failure_notification_emails ?? []).join(', '));
     }
   }, [res?.data]);
@@ -951,6 +955,7 @@ export function GoogleSettingsSection({
         .filter(Boolean);
       return googleSheetsApi.updateSettings({
         ...form,
+        oauth_client_id: String(form.oauth_client_id ?? '').trim() || null,
         max_rows_per_batch: Number(form.max_rows_per_batch),
         rate_limit_max_retries: Number(form.rate_limit_max_retries),
         failure_notification_emails: emails,
@@ -1083,6 +1088,29 @@ export function GoogleSettingsSection({
               onChange={(e) => setEmailsInput(e.target.value)}
               placeholder="ops@company.com, admin@company.com"
             />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="label">
+              Google OAuth 2.0 Web Client ID (public, stored in PostgreSQL)
+              {status?.oauth_client_id_source === 'env' && !form.oauth_client_id ? (
+                <span className="ml-2 text-[11px] font-normal muted">· Currently using GOOGLE_CLIENT_ID env var</span>
+              ) : null}
+            </label>
+            <input
+              className="input font-mono text-[12.5px]"
+              value={form.oauth_client_id ?? ''}
+              onChange={(e) => setForm({ ...form, oauth_client_id: e.target.value })}
+              placeholder="123456789012-abc123xyz.apps.googleusercontent.com"
+              autoComplete="off"
+            />
+            <div className="text-[11.5px] muted mt-1">
+              Authorized JavaScript origin for Google Cloud Console:{' '}
+              <code className="font-mono" style={{ color: 'var(--ink)' }}>
+                {typeof window !== 'undefined' ? window.location.origin : ''}
+              </code>
+              {' '}· Leave blank to inherit the server <code className="font-mono">GOOGLE_CLIENT_ID</code> environment variable.
+            </div>
           </div>
         </div>
 
