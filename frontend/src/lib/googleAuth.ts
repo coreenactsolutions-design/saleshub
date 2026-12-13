@@ -68,12 +68,13 @@ export const googleSignIn = async (options?: {
     const signInProvider = createGoogleProvider(options?.loginHint);
     const result = await signInWithPopup(auth, signInProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
+    const token = credential?.accessToken;
+    if (!token) {
       throw new Error('Could not obtain Google Workspace access token. Please allow requested permissions.');
     }
-    cachedAccessToken = credential.accessToken;
+    cachedAccessToken = token;
     cachedUser = result.user;
-    return { user: result.user, accessToken: cachedAccessToken };
+    return { user: result.user, accessToken: token };
   } finally {
     isSigningIn = false;
   }
