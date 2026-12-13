@@ -1593,7 +1593,7 @@ CREATE TABLE IF NOT EXISTS google_connections (
   token_tag               text,
   token_expires_at        timestamptz,
   status                  text NOT NULL DEFAULT 'connected'
-                          CHECK (status IN ('connected','expired','revoked','disconnected')),
+                          CHECK (status IN ('connected','pending_auth','expired','revoked','disconnected')),
   is_primary              boolean NOT NULL DEFAULT true,
   last_synced_at          timestamptz,
   last_verified_at        timestamptz,

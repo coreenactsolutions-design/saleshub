@@ -44,7 +44,13 @@ export function GoogleOverviewSection({
         <KpiCard
           label="Google Accounts"
           value={m.connected_accounts ?? 0}
-          sub={status?.connected ? status.active_connection?.google_email : 'Not connected'}
+          sub={
+            status?.connected
+              ? status.active_connection?.google_email
+              : status?.pending_authorization && status?.active_connection?.google_email
+                ? `${status.active_connection.google_email} · Authorize`
+                : 'Not connected'
+          }
           tone={status?.connected ? 'success' : 'warning'}
           icon={<Link2 size={16} />}
           onClick={() => navigate('/integrations/google-sheets/connections')}
@@ -238,11 +244,21 @@ export function GoogleOverviewSection({
                 body={
                   status?.connected
                     ? 'Start an import, export, or two-way sync to see audited job activity here.'
-                    : 'Connect your Google account first to browse Drive spreadsheets and run your first sync.'
+                    : status?.pending_authorization && status?.active_connection?.google_email
+                      ? `${status.active_connection.google_email} is configured for this workspace. Authorize Google access to browse spreadsheets and start syncing.`
+                      : 'Connect your Google account first to browse Drive spreadsheets and run your first sync.'
                 }
                 action={
                   !status?.connected ? (
-                    <GoogleSignInButton onClick={onConnectGoogle} loading={connecting} />
+                    <GoogleSignInButton
+                      onClick={onConnectGoogle}
+                      loading={connecting}
+                      label={
+                        status?.pending_authorization && status?.active_connection?.google_email
+                          ? `Authorize ${status.active_connection.google_email}`
+                          : 'Sign in with Google'
+                      }
+                    />
                   ) : (
                     <button
                       type="button"
@@ -358,7 +374,7 @@ export function GoogleConnectionsSection({
         </div>
         <div className="shrink-0 flex flex-col items-start md:items-end gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {status?.connected ? (
+            {status?.connected || status?.pending_authorization ? (
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
@@ -369,14 +385,29 @@ export function GoogleConnectionsSection({
               </button>
             ) : null}
             <GoogleSignInButton
-              onClick={() => onConnectGoogle({ switchAccount: Boolean(status?.connected) })}
+              onClick={() =>
+                onConnectGoogle({
+                  loginHint: status?.pending_authorization ? status?.active_connection?.google_email : undefined,
+                  switchAccount: Boolean(status?.connected),
+                })
+              }
               loading={connecting}
-              label={status?.connected ? 'Add / Connect Another Email' : 'Sign in with Google'}
+              label={
+                status?.connected
+                  ? 'Add / Connect Another Email'
+                  : status?.pending_authorization && status?.active_connection?.google_email
+                    ? `Authorize ${status.active_connection.google_email}`
+                    : 'Sign in with Google'
+              }
             />
           </div>
           {status?.connected && !hasMemoryToken ? (
             <span className="text-[11.5px]" style={{ color: 'var(--warning)' }}>
               Reconnect to refresh live browser session token for instant Drive browsing.
+            </span>
+          ) : status?.pending_authorization && status?.active_connection?.google_email ? (
+            <span className="text-[11.5px]" style={{ color: 'var(--warning)' }}>
+              {status.active_connection.google_email} is configured in PostgreSQL — complete Google sign-in to activate live sheet sync.
             </span>
           ) : null}
         </div>
@@ -409,12 +440,21 @@ export function GoogleConnectionsSection({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-[14px] truncate">{c.google_name ?? c.google_email}</span>
-                      <Badge value={c.status === 'connected' ? 'active' : c.status === 'expired' ? 'warning' : 'inactive'} label={c.status} />
+                      <Badge
+                        value={
+                          c.status === 'connected'
+                            ? 'active'
+                            : c.status === 'pending_auth' || c.status === 'expired'
+                              ? 'warning'
+                              : 'inactive'
+                        }
+                        label={c.status === 'pending_auth' ? 'awaiting authorization' : c.status}
+                      />
                       {c.is_primary ? <span className="badge badge-brand">Primary Sync Email</span> : null}
                     </div>
                     <div className="text-[12.5px] muted truncate font-mono">{c.google_email}</div>
                     <div className="text-[11.5px] muted mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                      <span>Verified: {fmtDateTime(c.last_verified_at)}</span>
+                      <span>Verified: {c.last_verified_at ? fmtDateTime(c.last_verified_at) : 'Pending OAuth consent'}</span>
                       <span>Last Sync: {c.last_synced_at ? fmtDateTime(c.last_synced_at) : 'Never'}</span>
                       <span>Token Expires: {c.token_expires_at ? fmtDateTime(c.token_expires_at) : '—'}</span>
                     </div>
@@ -431,7 +471,16 @@ export function GoogleConnectionsSection({
                       <CheckCircle2 size={13} /> Use for Sync
                     </button>
                   ) : null}
-                  {c.status !== 'connected' || (c.is_primary && !hasMemoryToken) ? (
+                  {c.status === 'pending_auth' ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => onConnectGoogle({ loginHint: c.google_email, switchAccount: false })}
+                      disabled={connecting}
+                    >
+                      <Link2 size={13} /> Authorize with Google
+                    </button>
+                  ) : c.status !== 'connected' || (c.is_primary && !hasMemoryToken) ? (
                     <button
                       type="button"
                       className="btn btn-sm"

@@ -965,7 +965,8 @@ export function GoogleSettingsSection({
 
   if (isLoading) return <div className="card p-10"><Spinner label="Loading integration settings" /></div>;
 
-  const activeEmail = status?.active_connection?.google_email ?? null;
+  const activeEmail = status?.active_connection?.google_email ?? status?.configured_email ?? null;
+  const isConnected = Boolean(status?.connected);
 
   return (
     <div className="space-y-5 max-w-4xl">
@@ -973,9 +974,13 @@ export function GoogleSettingsSection({
         <div className="space-y-1 min-w-0">
           <div className="text-[14.5px] font-semibold">Active Google Sheets Sync Email</div>
           <div className="text-[12.5px] muted">
-            {activeEmail ? (
+            {activeEmail && isConnected ? (
               <>
                 Currently syncing with <strong className="font-mono" style={{ color: 'var(--ink)' }}>{activeEmail}</strong>. Switch to another Google email anytime without losing your field mappings.
+              </>
+            ) : activeEmail ? (
+              <>
+                Configured for <strong className="font-mono" style={{ color: 'var(--ink)' }}>{activeEmail}</strong> (awaiting Google OAuth authorization). Authorize this account or switch to another email anytime.
               </>
             ) : (
               'No Google account is currently connected for synchronization.'

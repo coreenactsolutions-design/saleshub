@@ -934,7 +934,7 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         token_iv text,
         token_tag text,
         token_expires_at timestamptz,
-        status text NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','expired','revoked','disconnected')),
+        status text NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','pending_auth','expired','revoked','disconnected')),
         is_primary boolean NOT NULL DEFAULT true,
         last_synced_at timestamptz,
         last_verified_at timestamptz,
@@ -943,6 +943,9 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         updated_at timestamptz NOT NULL DEFAULT now(),
         UNIQUE (tenant_id, google_email)
       );
+      ALTER TABLE google_connections DROP CONSTRAINT IF EXISTS google_connections_status_check;
+      ALTER TABLE google_connections ADD CONSTRAINT google_connections_status_check
+        CHECK (status IN ('connected','pending_auth','expired','revoked','disconnected'));
       CREATE INDEX IF NOT EXISTS idx_google_connections_tenant ON google_connections(tenant_id, status, updated_at DESC);
 
       CREATE TABLE IF NOT EXISTS google_spreadsheets (
@@ -1254,6 +1257,76 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
          AND code = 'analyst'
          AND NOT ('integrations:read' = ANY(permissions));
     `);
+
+  // Idempotently provision Coreenact Solutions (COR) Google Sheets connectivity with shalv.kumar@byteeit.com
+  const corTenant = await candidate.query(
+    `SELECT id, settings FROM tenants WHERE code = 'COR' LIMIT 1`,
+  );
+  const corId: string | undefined = corTenant.rows[0]?.id;
+  if (corId) {
+    const ownerRes = await candidate.query(
+      `SELECT u.id
+         FROM users u
+         JOIN tenant_users tu ON tu.user_id = u.id
+        WHERE tu.tenant_id = $1
+        ORDER BY (lower(u.email) = 'shalv@coreenact.in') DESC, tu.created_at ASC
+        LIMIT 1`,
+      [corId],
+    );
+    const ownerId: string | null = ownerRes.rows[0]?.id ?? null;
+    const connectedCheck = await candidate.query(
+      `SELECT id FROM google_connections WHERE tenant_id = $1 AND status = 'connected' LIMIT 1`,
+      [corId],
+    );
+    const shouldBePrimary = (connectedCheck.rows?.length ?? 0) === 0;
+
+    await candidate.query(
+      `INSERT INTO google_connections (
+         tenant_id, user_id, google_email, google_name, scopes, status, is_primary, metadata
+       ) VALUES (
+         $1, $2, 'shalv.kumar@byteeit.com', 'Shalv Kumar (Coreenact Solutions)',
+         ARRAY[
+           'https://www.googleapis.com/auth/spreadsheets',
+           'https://www.googleapis.com/auth/drive.metadata.readonly'
+         ],
+         'pending_auth', $3, $4::jsonb
+       )
+       ON CONFLICT (tenant_id, google_email) DO NOTHING`,
+      [
+        corId,
+        ownerId,
+        shouldBePrimary,
+        JSON.stringify({
+          provider: 'google_workspace',
+          workspace: 'Coreenact Solutions',
+          configured_sync_email: 'shalv.kumar@byteeit.com',
+          awaiting_oauth_consent: true,
+        }),
+      ],
+    );
+
+    const existingGoogleSettings = corTenant.rows[0]?.settings?.google_sheets;
+    if (!existingGoogleSettings) {
+      await candidate.query(
+        `UPDATE tenants
+            SET settings = jsonb_set(
+                  COALESCE(settings, '{}'::jsonb),
+                  '{google_sheets}',
+                  $2::jsonb,
+                  true
+                ),
+                updated_at = now()
+          WHERE id = $1`,
+        [
+          corId,
+          JSON.stringify({
+            configured_sync_email: 'shalv.kumar@byteeit.com',
+            failure_notification_emails: ['shalv.kumar@byteeit.com'],
+          }),
+        ],
+      );
+    }
+  }
 }
 
 export async function ensureDbReady(): Promise<void> {

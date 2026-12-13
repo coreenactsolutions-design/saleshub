@@ -508,5 +508,47 @@ describe('FLO360 Google Sheets Integration (Two-Way, Approval-Controlled)', () =
     expect(oldConnRow?.status).toBe('disconnected');
     expect(oldConnRow?.encrypted_access_token).toBeNull();
   });
+
+  it('pre-configures Coreenact Solutions Google Sheets connectivity with shalv.kumar@byteeit.com and upgrades on OAuth consent', async () => {
+    const corStatus = await req('GET', '/integrations/google/status', secondTenantToken);
+    expect(corStatus.status).toBe(200);
+    expect(corStatus.body.data.pending_authorization).toBe(true);
+    expect(corStatus.body.data.configured_email).toBe('shalv.kumar@byteeit.com');
+    expect(corStatus.body.data.active_connection.google_email).toBe('shalv.kumar@byteeit.com');
+    expect(corStatus.body.data.active_connection.status).toBe('pending_auth');
+    expect(corStatus.body.data.active_connection.is_primary).toBe(true);
+    expect(corStatus.body.data.settings.failure_notification_emails).toContain('shalv.kumar@byteeit.com');
+
+    const preId = corStatus.body.data.active_connection.id;
+
+    // Completing Google OAuth for shalv.kumar@byteeit.com upgrades the same row to connected
+    vi.spyOn(googleApi, 'verifyGoogleAccessToken').mockResolvedValueOnce({
+      email: 'shalv.kumar@byteeit.com',
+      name: 'Shalv Kumar',
+      sub: 'google-sub-shalv-byteeit',
+    });
+    const connectCor = await req(
+      'POST',
+      '/integrations/google/connect',
+      secondTenantToken,
+      {},
+      { 'X-Google-Access-Token': 'ya29.shalv_kumar_byteeit_oauth_token' },
+    );
+    expect(connectCor.status).toBe(200);
+    expect(connectCor.body.data.id).toBe(preId);
+    expect(connectCor.body.data.google_email).toBe('shalv.kumar@byteeit.com');
+    expect(connectCor.body.data.status).toBe('connected');
+    expect(connectCor.body.data.is_primary).toBe(true);
+
+    // Admins can also pre-configure an additional sync email in PostgreSQL
+    const cfgEmail = await req('POST', '/integrations/google/connections/configure', secondTenantToken, {
+      google_email: 'sheets.backup@byteeit.com',
+      google_name: 'ByteeIT Backup Sheets',
+      set_primary: false,
+    });
+    expect(cfgEmail.status).toBe(200);
+    expect(cfgEmail.body.data.google_email).toBe('sheets.backup@byteeit.com');
+    expect(cfgEmail.body.data.status).toBe('pending_auth');
+  });
 });
 

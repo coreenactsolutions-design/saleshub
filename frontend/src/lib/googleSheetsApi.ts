@@ -38,6 +38,17 @@ export const googleSheetsApi = {
       },
     }),
 
+  configureSyncEmail: (payload: {
+    google_email: string;
+    google_name?: string;
+    set_primary?: boolean;
+    reassign_configurations?: boolean;
+  }) =>
+    api<{ data: any }>('/integrations/google/connections/configure', {
+      method: 'POST',
+      body: payload,
+    }),
+
   setPrimaryConnection: (connectionId: string, reassignConfigurations = true) =>
     api<{ data: any }>(`/integrations/google/connections/${encodeURIComponent(connectionId)}/set-primary`, {
       method: 'POST',

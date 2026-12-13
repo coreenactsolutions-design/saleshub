@@ -9,6 +9,7 @@ import {
   addWorksheetToSpreadsheet,
   approveSyncRequest,
   computeNextRunAt,
+  configureGoogleSyncEmail,
   connectGoogleAccount,
   createOrRegisterSpreadsheet,
   disconnectGoogleAccount,
@@ -103,6 +104,32 @@ router.post(
         expiresInSec: parsed.data.expires_in,
         reassignConfigurations: parsed.data.reassign_configurations,
         replacePrevious: parsed.data.replace_previous,
+      },
+      req.ip,
+    );
+    res.json({ data: conn });
+  }),
+);
+
+router.post(
+  '/connections/configure',
+  requirePermission('integrations:write'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      google_email: z.string().email(),
+      google_name: z.string().max(200).optional(),
+      set_primary: z.boolean().optional(),
+      reassign_configurations: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest('A valid Google email address is required.', parsed.error.flatten());
+    const conn = await configureGoogleSyncEmail(
+      req.ctx,
+      {
+        googleEmail: parsed.data.google_email,
+        googleName: parsed.data.google_name,
+        setPrimary: parsed.data.set_primary,
+        reassignConfigurations: parsed.data.reassign_configurations,
       },
       req.ip,
     );

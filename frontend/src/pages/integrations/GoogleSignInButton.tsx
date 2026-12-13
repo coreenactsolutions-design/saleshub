@@ -136,15 +136,18 @@ export function ChangeSyncEmailModal({
   currentEmail,
   otherConnectedAccounts,
   connecting,
+  savingEmail,
   switchingId,
   onClose,
   onSwitchWithNewEmail,
+  onSaveEmailOnly,
   onSelectExistingConnection,
 }: {
   open: boolean;
   currentEmail?: string | null;
   otherConnectedAccounts: Array<{ id: string; google_email: string; google_name?: string | null }>;
   connecting: boolean;
+  savingEmail?: boolean;
   switchingId?: string | null;
   onClose: () => void;
   onSwitchWithNewEmail: (opts: {
@@ -152,6 +155,7 @@ export function ChangeSyncEmailModal({
     reassignConfigurations: boolean;
     replacePrevious: boolean;
   }) => void;
+  onSaveEmailOnly?: (email: string, reassignConfigurations: boolean) => void;
   onSelectExistingConnection: (connectionId: string, reassignConfigurations: boolean) => void;
 }) {
   const [targetEmail, setTargetEmail] = React.useState('');
@@ -236,7 +240,7 @@ export function ChangeSyncEmailModal({
             ) : null}
           </div>
 
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap items-center gap-2">
             <GoogleSignInButton
               loading={connecting}
               label="Continue with New Google Account"
@@ -248,6 +252,16 @@ export function ChangeSyncEmailModal({
                 })
               }
             />
+            {onSaveEmailOnly ? (
+              <button
+                type="button"
+                className="btn btn-sm h-10"
+                disabled={connecting || savingEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail.trim())}
+                onClick={() => onSaveEmailOnly(targetEmail.trim(), reassignConfigs)}
+              >
+                {savingEmail ? 'Saving…' : 'Save Email Only'}
+              </button>
+            ) : null}
           </div>
         </div>
 

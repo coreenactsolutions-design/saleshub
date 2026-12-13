@@ -105,7 +105,8 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
   });
   const status = statusRes?.data;
   const metrics = status?.metrics ?? {};
-  const activeEmail: string | null = status?.active_connection?.google_email ?? null;
+  const activeEmail: string | null = status?.active_connection?.google_email ?? status?.configured_email ?? null;
+  const pendingAuth = Boolean(status?.pending_authorization && !status?.connected);
   const otherConnectedAccounts = (status?.connections ?? []).filter(
     (c: any) => c.status === 'connected' && !c.is_primary,
   );
@@ -161,6 +162,21 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
     onError: (e: any) => push(e?.message ?? 'Could not switch Google sync email', 'error'),
   });
 
+  const configureEmailMut = useMutation({
+    mutationFn: ({ email, reassign }: { email: string; reassign: boolean }) =>
+      googleSheetsApi.configureSyncEmail({
+        google_email: email,
+        set_primary: true,
+        reassign_configurations: reassign,
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['google-sheets'] });
+      setChangeEmailOpen(false);
+      push(`Google Sheets sync email saved as ${res.data?.google_email}. Authorize with Google when ready to sync.`);
+    },
+    onError: (e: any) => push(e?.message ?? 'Could not save Google sync email', 'error'),
+  });
+
   return (
     <div className="space-y-5">
       {/* Header Banner */}
@@ -180,6 +196,8 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
               <Badge value="active" label="Integration Hub" />
               {status?.connected ? (
                 <Badge value="completed" label={`Sync Email · ${activeEmail ?? ''}`} />
+              ) : pendingAuth && activeEmail ? (
+                <Badge value="pending" label={`Configured · ${activeEmail}`} />
               ) : (
                 <Badge value="pending" label="Not Connected" />
               )}
@@ -192,7 +210,21 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!status?.connected ? (
-            <GoogleSignInButton onClick={() => void handleConnectGoogle()} loading={connecting} />
+            <>
+              <GoogleSignInButton
+                onClick={() => void handleConnectGoogle({ loginHint: activeEmail ?? undefined })}
+                loading={connecting}
+                label={pendingAuth && activeEmail ? `Authorize ${activeEmail}` : 'Sign in with Google'}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setChangeEmailOpen(true)}
+                disabled={connecting}
+              >
+                <Mail size={14} /> {activeEmail ? 'Change Sync Email' : 'Set Sync Email'}
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -264,7 +296,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
           {section === 'overview' ? (
             <GoogleOverviewSection
               status={status}
-              onConnectGoogle={() => void handleConnectGoogle()}
+              onConnectGoogle={() => void handleConnectGoogle({ loginHint: activeEmail ?? undefined })}
               onOpenChangeEmail={() => setChangeEmailOpen(true)}
               connecting={connecting}
             />
@@ -280,7 +312,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
           ) : null}
           {section === 'spreadsheets' ? (
             <GoogleSpreadsheetsSection
-              onConnectGoogle={() => void handleConnectGoogle()}
+              onConnectGoogle={() => void handleConnectGoogle({ loginHint: activeEmail ?? undefined })}
               connecting={connecting}
             />
           ) : null}
@@ -307,6 +339,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
         currentEmail={activeEmail}
         otherConnectedAccounts={otherConnectedAccounts}
         connecting={connecting}
+        savingEmail={configureEmailMut.isPending}
         switchingId={switchExistingMut.isPending ? switchExistingMut.variables?.id ?? null : null}
         onClose={() => setChangeEmailOpen(false)}
         onSwitchWithNewEmail={(opts) =>
@@ -317,6 +350,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
             replacePrevious: opts.replacePrevious,
           })
         }
+        onSaveEmailOnly={(email, reassign) => configureEmailMut.mutate({ email, reassign })}
         onSelectExistingConnection={(id, reassign) => switchExistingMut.mutate({ id, reassign })}
       />
     </div>

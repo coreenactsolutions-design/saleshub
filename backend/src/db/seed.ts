@@ -1130,6 +1130,9 @@ export async function seedAll(
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
     await activeDb.query(`TRUNCATE TABLE
+      google_sync_errors, google_sync_logs, google_sync_conflicts, google_sync_approvals,
+      google_external_record_mappings, google_sync_records, google_sync_jobs, google_sync_schedules,
+      google_field_mappings, google_sync_configurations, google_worksheets, google_spreadsheets, google_connections,
       user_support_requests, user_connected_apps, user_api_tokens, user_sessions,
       productivity_automation_runs, productivity_settings,
       lead_allocation_logs, lead_ownership_history, lead_transfer_requests, lead_assignments,
@@ -1199,6 +1202,54 @@ export async function seedAll(
 
   // The internal workspace owner is also the platform administrator.
   await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
+
+  // Provision Coreenact Solutions Google Sheets connectivity with shalv.kumar@byteeit.com
+  const corRes = await activeDb.query<{ id: string }>("SELECT id FROM tenants WHERE code = 'COR' LIMIT 1");
+  const shalvRes = await activeDb.query<{ id: string }>("SELECT id FROM users WHERE lower(email) = 'shalv@coreenact.in' LIMIT 1");
+  if (corRes.rows[0]?.id) {
+    const corId = corRes.rows[0].id;
+    await activeDb.query(
+      `INSERT INTO google_connections (
+         tenant_id, user_id, google_email, google_name, scopes, status, is_primary, metadata
+       ) VALUES (
+         $1, $2, 'shalv.kumar@byteeit.com', 'Shalv Kumar (Coreenact Solutions)',
+         ARRAY[
+           'https://www.googleapis.com/auth/spreadsheets',
+           'https://www.googleapis.com/auth/drive.metadata.readonly'
+         ],
+         'pending_auth', true, $3::jsonb
+       )
+       ON CONFLICT (tenant_id, google_email) DO NOTHING`,
+      [
+        corId,
+        shalvRes.rows[0]?.id ?? null,
+        JSON.stringify({
+          provider: 'google_workspace',
+          workspace: 'Coreenact Solutions',
+          configured_sync_email: 'shalv.kumar@byteeit.com',
+          awaiting_oauth_consent: true,
+        }),
+      ],
+    );
+    await activeDb.query(
+      `UPDATE tenants
+          SET settings = jsonb_set(
+                COALESCE(settings, '{}'::jsonb),
+                '{google_sheets}',
+                $2::jsonb,
+                true
+              ),
+              updated_at = now()
+        WHERE id = $1`,
+      [
+        corId,
+        JSON.stringify({
+          configured_sync_email: 'shalv.kumar@byteeit.com',
+          failure_notification_emails: ['shalv.kumar@byteeit.com'],
+        }),
+      ],
+    );
+  }
 
   const existingRegs = await activeDb.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM demo_registrations');
   if ((existingRegs.rows[0]?.c ?? 0) === 0) {

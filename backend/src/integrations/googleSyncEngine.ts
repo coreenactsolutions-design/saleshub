@@ -52,6 +52,7 @@ export interface TenantGoogleSettings {
   max_rows_per_batch: number;
   rate_limit_max_retries: number;
   default_timezone: string;
+  configured_sync_email?: string | null;
   failure_notification_emails: string[];
   scheduler_enabled: boolean;
 }
@@ -188,14 +189,29 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
     countTenantConnectionsAndStats(tenantId),
     getTenantGoogleSettings(tenantId),
   ]);
-  const activeConnection = stats.connections.find((c: any) => c.status === 'connected') ?? stats.connections[0] ?? null;
+  const activeConnection =
+    stats.connections.find((c: any) => c.status === 'connected' && c.is_primary) ??
+    stats.connections.find((c: any) => c.status === 'connected') ??
+    stats.connections.find((c: any) => c.status === 'pending_auth' && c.is_primary) ??
+    stats.connections.find((c: any) => c.status === 'pending_auth') ??
+    stats.connections[0] ??
+    null;
   const tokenExpired = activeConnection?.token_expires_at
     ? new Date(activeConnection.token_expires_at).getTime() <= Date.now()
     : false;
+  const pendingAuth = Boolean(activeConnection && activeConnection.status === 'pending_auth');
 
   return {
     connected: Boolean(activeConnection && activeConnection.status === 'connected'),
-    needs_reauth: Boolean(activeConnection && (activeConnection.status === 'expired' || activeConnection.status === 'revoked' || tokenExpired)),
+    pending_authorization: pendingAuth,
+    configured_email: activeConnection?.google_email ?? settings.configured_sync_email ?? null,
+    needs_reauth: Boolean(
+      activeConnection &&
+        (activeConnection.status === 'pending_auth' ||
+          activeConnection.status === 'expired' ||
+          activeConnection.status === 'revoked' ||
+          tokenExpired),
+    ),
     active_connection: activeConnection,
     connections: stats.connections,
     required_scopes: GOOGLE_REQUIRED_SCOPES,
@@ -272,7 +288,7 @@ export async function connectGoogleAccount(
                 token_tag = NULL,
                 token_expires_at = NULL,
                 updated_at = now()
-          WHERE tenant_id = $1 AND google_email <> $2 AND status = 'connected'`,
+          WHERE tenant_id = $1 AND google_email <> $2 AND status IN ('connected','pending_auth')`,
         [ctx.tenantId, verified.email],
       );
     } else {
@@ -372,6 +388,119 @@ export async function connectGoogleAccount(
   });
 
   return conn;
+}
+
+export async function configureGoogleSyncEmail(
+  ctx: AuthContext,
+  input: {
+    googleEmail: string;
+    googleName?: string;
+    setPrimary?: boolean;
+    reassignConfigurations?: boolean;
+  },
+  ip?: string,
+) {
+  const correlationId = crypto.randomUUID();
+  const normalizedEmail = input.googleEmail.trim().toLowerCase();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw badRequest('A valid Google email address is required.');
+  }
+  const makePrimary = input.setPrimary !== false;
+  const reassignConfigs = input.reassignConfigurations !== false;
+
+  const saved = await withTransaction(async (client) => {
+    if (makePrimary) {
+      await client.query(
+        `UPDATE google_connections SET is_primary = false, updated_at = now() WHERE tenant_id = $1 AND lower(google_email) <> $2`,
+        [ctx.tenantId, normalizedEmail],
+      );
+    }
+
+    const res = await client.query<any>(
+      `INSERT INTO google_connections (
+         tenant_id, user_id, google_email, google_name, scopes, status, is_primary, metadata
+       ) VALUES ($1,$2,$3,$4,$5,'pending_auth',$6,$7::jsonb)
+       ON CONFLICT (tenant_id, google_email)
+       DO UPDATE SET
+         user_id = COALESCE(EXCLUDED.user_id, google_connections.user_id),
+         google_name = COALESCE(EXCLUDED.google_name, google_connections.google_name),
+         scopes = CASE WHEN array_length(google_connections.scopes, 1) > 0 THEN google_connections.scopes ELSE EXCLUDED.scopes END,
+         status = CASE WHEN google_connections.status = 'connected' THEN 'connected' ELSE 'pending_auth' END,
+         is_primary = CASE WHEN $6 THEN true ELSE google_connections.is_primary END,
+         updated_at = now()
+       RETURNING id, google_email, google_name, avatar_url, scopes, status, is_primary, token_expires_at, last_synced_at, last_verified_at, created_at, updated_at`,
+      [
+        ctx.tenantId,
+        ctx.userId,
+        normalizedEmail,
+        input.googleName?.trim() || normalizedEmail,
+        GOOGLE_REQUIRED_SCOPES,
+        makePrimary,
+        JSON.stringify({
+          provider: 'google_workspace',
+          configured_by: ctx.userName,
+          configured_sync_email: normalizedEmail,
+        }),
+      ],
+    );
+    const conn = res.rows[0];
+
+    let reassignedCount = 0;
+    if (makePrimary && reassignConfigs) {
+      const upd = await client.query(
+        `UPDATE google_sync_configurations
+            SET connection_id = $2, updated_at = now()
+          WHERE tenant_id = $1 AND (connection_id IS NULL OR connection_id <> $2)`,
+        [ctx.tenantId, conn.id],
+      );
+      reassignedCount = upd.rowCount ?? 0;
+    }
+
+    if (makePrimary) {
+      await client.query(
+        `UPDATE tenants
+            SET settings = jsonb_set(
+                  COALESCE(settings, '{}'::jsonb),
+                  '{google_sheets,configured_sync_email}',
+                  to_jsonb($2::text),
+                  true
+                ),
+                updated_at = now()
+          WHERE id = $1`,
+        [ctx.tenantId, normalizedEmail],
+      );
+    }
+
+    const summary = `Configured Google Sheets sync email ${normalizedEmail}${conn.status === 'pending_auth' ? ' (awaiting Google OAuth consent)' : ''}`;
+    await writeSyncLog(
+      ctx.tenantId,
+      {
+        correlationId,
+        eventType: 'google_sync_email_configured',
+        message: summary,
+        actorId: ctx.userId,
+        actorName: ctx.userName,
+        details: { google_email: normalizedEmail, status: conn.status, reassigned_configurations: reassignedCount },
+      },
+      client,
+    );
+    await recordAudit(
+      {
+        tenantId: ctx.tenantId,
+        userId: ctx.userId,
+        userName: ctx.userName,
+        entity: 'google_connections',
+        entityId: conn.id,
+        action: 'configure_sync_email',
+        summary,
+        ip,
+      },
+      client,
+    );
+    return { ...conn, reassigned_configurations: reassignedCount };
+  });
+
+  return saved;
 }
 
 export async function setPrimaryGoogleConnection(
