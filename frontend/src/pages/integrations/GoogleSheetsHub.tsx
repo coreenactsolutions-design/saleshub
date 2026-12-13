@@ -114,6 +114,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
     setConnecting(true);
     try {
       const auth = await googleSignIn({
+        clientId: status?.oauth_client_id,
         loginHint: options?.loginHint,
         switchAccount: options?.switchAccount,
       });

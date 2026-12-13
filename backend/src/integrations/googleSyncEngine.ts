@@ -199,6 +199,7 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
     active_connection: activeConnection,
     connections: stats.connections,
     required_scopes: GOOGLE_REQUIRED_SCOPES,
+    oauth_client_id: process.env.GOOGLE_CLIENT_ID?.trim() || null,
     metrics: {
       connected_accounts: stats.connections.filter((c: any) => c.status === 'connected').length,
       spreadsheets: stats.spreadsheetCount,
