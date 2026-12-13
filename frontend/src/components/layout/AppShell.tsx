@@ -271,6 +271,7 @@ const NAV: NavGroup[] = [
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read' },
+      { to: '/admin/pricing', label: 'Pricing & plans', icon: <BadgeIndianRupee size={15} />, permission: 'tenants:write', superAdminOnly: true },
       { to: '/admin/audit', label: 'Audit log', icon: <Activity size={15} />, permission: 'audit:read' },
       { to: '/admin/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
     ],

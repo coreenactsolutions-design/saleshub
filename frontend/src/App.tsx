@@ -8,6 +8,7 @@ import PipelinePage from '@/pages/marketing/PipelinePage';
 import CapabilitiesPage from '@/pages/marketing/CapabilitiesPage';
 import ImpactPage from '@/pages/marketing/ImpactPage';
 import DemoPage from '@/pages/marketing/DemoPage';
+import PricingPage from '@/pages/marketing/PricingPage';
 import Login from '@/pages/auth/Login';
 import Register from '@/pages/auth/Register';
 import Signup from '@/pages/auth/Signup';
@@ -59,6 +60,7 @@ import AdminUsers from '@/pages/admin/AdminUsers';
 import AdminRegistrations from '@/pages/admin/AdminRegistrations';
 import AdminRoles from '@/pages/admin/AdminRoles';
 import AdminTenants from '@/pages/admin/AdminTenants';
+import AdminPricing from '@/pages/admin/AdminPricing';
 import AdminAudit from '@/pages/admin/AdminAudit';
 import AdminSettings from '@/pages/admin/AdminSettings';
 import UserProfile from '@/pages/profile/UserProfile';
@@ -118,6 +120,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/welcome" element={<Landing />} />
+      <Route path="/pricing" element={<PricingPage />} />
+      <Route path="/explore/pricing" element={<PricingPage />} />
       <Route path="/explore/pipeline" element={<PipelinePage />} />
       <Route path="/explore/capabilities" element={<CapabilitiesPage />} />
       <Route path="/explore/impact" element={<ImpactPage />} />
@@ -212,6 +216,7 @@ export default function App() {
         <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
         <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />
+        <Route path="/admin/pricing" element={<Guarded permission="tenants:write"><AdminPricing /></Guarded>} />
         <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />
         <Route path="/admin/settings" element={<Guarded permission="tenants:write"><AdminSettings /></Guarded>} />
 

@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { asyncHandler } from '../core/http';
 import { one, query } from '../db';
+import {
+  listDbAddons,
+  listDbPlans,
+  PRICING_ADDONS_NOTE,
+  PRICING_FAQS,
+  PRICING_GST_NOTE,
+} from '../core/plans';
 
 const router = Router();
 
@@ -180,6 +187,31 @@ router.get(
           pendingRegistrations: Number(kpiRow?.pending_registrations ?? 0),
         },
         stages,
+      },
+    });
+  }),
+);
+
+router.get(
+  '/pricing',
+  asyncHandler(async (_req, res) => {
+    const [plans, addons] = await Promise.all([listDbPlans(false), listDbAddons(false)]);
+    const paidPlans = plans.filter((p) => !p.isCustom && p.annualPricePerUser > 0);
+    const startingPrice = paidPlans.length
+      ? Math.min(...paidPlans.map((p) => p.annualPricePerUser))
+      : 399;
+    const trialDays = paidPlans[0]?.trialDays ?? 14;
+
+    res.json({
+      data: {
+        currency: 'INR',
+        startingPrice,
+        trialDays,
+        gstNote: PRICING_GST_NOTE,
+        addonsNote: PRICING_ADDONS_NOTE,
+        plans,
+        addons,
+        faqs: PRICING_FAQS,
       },
     });
   }),

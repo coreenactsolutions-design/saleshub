@@ -83,7 +83,8 @@ export interface SignupInput {
   fullName: string;
   email: string;
   password: string;
-  plan?: 'starter' | 'growth' | 'enterprise';
+  plan?: 'starter' | 'growth' | 'professional' | 'enterprise';
+  billingCycle?: 'annual' | 'monthly';
   gstin?: string;
   stateCode?: string;
 }

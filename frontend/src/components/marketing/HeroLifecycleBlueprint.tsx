@@ -159,10 +159,12 @@ export function HeroLifecycleBlueprint({
   isAuthenticated,
   isDark,
   metrics,
+  startingPrice = 399,
 }: {
   isAuthenticated: boolean;
   isDark: boolean;
   metrics: HeroMetrics;
+  startingPrice?: number;
 }) {
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [autoCycle, setAutoCycle] = useState<boolean>(true);
@@ -511,18 +513,22 @@ export function HeroLifecycleBlueprint({
         {/* Primary CTA + Secondary Text Link */}
         <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 w-full sm:w-auto flo-enter-delay-1">
           <Link
-            to={isAuthenticated ? '/flo' : '/register'}
+            to={isAuthenticated ? '/flo' : '/register?plan=growth&billing=annual'}
             className="btn btn-primary w-full sm:w-auto h-11 sm:h-12 px-5 sm:px-7 text-[14px] sm:text-[14.5px] whitespace-nowrap shrink-0"
           >
-            {isAuthenticated ? 'Open flo AI Command Centre' : 'Open Live Demo'} <ArrowRight size={15} />
+            {isAuthenticated ? 'Open flo AI Command Centre' : 'Start 14-Day Free Trial'} <ArrowRight size={15} />
           </Link>
           <Link
-            to="/explore/pipeline"
-            className="text-[13.5px] sm:text-[14px] font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0 py-1 sm:py-0"
+            to="/pricing"
+            className="text-[13.5px] sm:text-[14px] font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0 py-1 sm:py-0 tabular-nums"
             style={{ color: 'var(--ink)' }}
           >
-            Explore Pipeline
+            Plans from ₹{startingPrice.toLocaleString('en-IN')}/user/mo
           </Link>
+        </div>
+
+        <div className="mt-3 text-[12px] sm:text-[12.5px] flo-enter-delay-1" style={{ color: 'var(--ink-soft)' }}>
+          14-day free trial · No credit card required · GST-ready Indian CRM
         </div>
 
         {/* Interactive 6-Stage Lifecycle Blueprint Controller Dock */}

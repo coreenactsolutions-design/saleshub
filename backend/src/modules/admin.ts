@@ -1,10 +1,19 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { z } from 'zod';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, requireAnyPermission, requirePermission, signToken } from '../middleware/auth';
 import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
-import { getPlanSpec, SAAS_PLANS } from '../core/plans';
+import {
+  getDbPlanSpec,
+  getTenantEffectiveEntitlements,
+  listDbAddons,
+  listDbPlans,
+  PRICING_ADDONS_NOTE,
+  PRICING_FAQS,
+  PRICING_GST_NOTE,
+} from '../core/plans';
 import {
   sendApprovalAcceptedEmail,
   sendApprovalRejectedEmail,
@@ -91,12 +100,21 @@ router.post(
         [req.ctx.tenantId, user.rows[0].id],
       );
       if (existing.rows[0]) throw conflict('This person is already a member of the workspace');
+      const entitlements = await getTenantEffectiveEntitlements(req.ctx.tenantId, req.ctx.tenantMode, client);
+      if (entitlements.trialExpired) {
+        throw forbidden('Your 14-day Flo360 free trial has expired. Upgrade your plan in Settings → Billing to add team members.');
+      }
       const sub = await client.query<{ seats: number; seats_used: number }>(
         'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
         [req.ctx.tenantId],
       );
-      if (sub.rows[0] && sub.rows[0].seats_used >= sub.rows[0].seats) {
-        throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${sub.rows[0].seats}). Upgrade your plan or remove inactive members.`);
+      const effectiveLimit = sub.rows[0]
+        ? (req.ctx.tenantMode === 'internal'
+            ? sub.rows[0].seats
+            : Math.min(sub.rows[0].seats, entitlements.seatLimit))
+        : entitlements.seatLimit;
+      if (sub.rows[0] && sub.rows[0].seats_used >= effectiveLimit) {
+        throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${effectiveLimit}). Upgrade your plan or remove inactive members.`);
       }
       const membership = await client.query(
         `INSERT INTO tenant_users
@@ -364,7 +382,7 @@ router.post(
     }
     const chosenPassword = trimmedPassword || 'Welcome@123';
     const created = await withTransaction(async (client) => {
-      const planSpec = getPlanSpec(typeof plan === 'string' ? plan : 'growth');
+      const planSpec = await getDbPlanSpec(typeof plan === 'string' ? plan : 'growth', client);
       const defaultLogoUrl = typeof req.body?.logoUrl === 'string' && req.body.logoUrl.trim()
         ? req.body.logoUrl.trim()
         : '/assets/aistudio/coreenact-logo_bfc38e0e.png';
@@ -580,7 +598,7 @@ router.delete(
 router.get(
   '/settings',
   asyncHandler(async (req, res) => {
-    const [tenant, subscription, pendingPlanRequest] = await Promise.all([
+    const [tenant, subscription, pendingPlanRequest, plans, entitlements] = await Promise.all([
       one('SELECT * FROM tenants WHERE id = $1', [req.ctx.tenantId]),
       one('SELECT * FROM subscriptions WHERE tenant_id = $1', [req.ctx.tenantId]),
       one(
@@ -590,6 +608,8 @@ router.get(
           ORDER BY created_at DESC LIMIT 1`,
         [req.ctx.tenantId],
       ),
+      listDbPlans(false),
+      getTenantEffectiveEntitlements(req.ctx.tenantId, req.ctx.tenantMode),
     ]);
     res.json({
       data: {
@@ -597,7 +617,8 @@ router.get(
         subscription,
         pendingPlanRequest,
         entitlements: MODULE_ENTITLEMENTS,
-        plans: SAAS_PLANS,
+        effectiveEntitlements: entitlements,
+        plans,
       },
     });
   }),
@@ -606,7 +627,8 @@ router.get(
 router.get(
   '/plans',
   asyncHandler(async (_req, res) => {
-    res.json({ data: SAAS_PLANS });
+    const plans = await listDbPlans(false);
+    res.json({ data: plans });
   }),
 );
 
@@ -617,7 +639,7 @@ async function applyTenantPlanChange(
   requestedSeats: number | undefined,
   actor: { userId: string; userName: string },
 ) {
-  const planSpec = getPlanSpec(planCode);
+  const planSpec = await getDbPlanSpec(planCode, client);
   const subRes = await client.query(
     'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
     [tenantId],
@@ -664,7 +686,7 @@ router.post(
   requirePermission('tenants:write'),
   asyncHandler(async (req, res) => {
     const { plan, seats, notes } = req.body ?? {};
-    const planSpec = getPlanSpec(typeof plan === 'string' ? plan : undefined);
+    const planSpec = await getDbPlanSpec(typeof plan === 'string' ? plan : undefined);
 
     if (req.ctx.isPlatformAdmin) {
       const updated = await withTransaction((client) =>
@@ -1013,11 +1035,13 @@ router.post(
         const wsName = String(workspaceName || reg.company_name).trim();
         const baseCode = wsName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'DEMO';
         const uniqueCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
-        const planSpec = getPlanSpec(reg.requested_plan);
+        const planSpec = await getDbPlanSpec(reg.requested_plan, client);
+        const billingCycle = reg.billing_cycle === 'monthly' ? 'monthly' : 'annual';
+        const trialDays = Math.max(1, Number(planSpec.trialDays || 14));
         const tRes = await client.query(
           `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status, trial_ends_on, settings)
-           VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + INTERVAL '14 days', $6::jsonb) RETURNING id`,
-          [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase(),
+           VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + ($6::int * INTERVAL '1 day'), $7::jsonb) RETURNING id`,
+          [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase(), trialDays,
            JSON.stringify({ fiscal_year_start: '04-01', invoice_prefix: 'INV', logo_url: '/assets/aistudio/coreenact-logo_bfc38e0e.png' })],
         );
         targetTenantId = tRes.rows[0].id;
@@ -1029,9 +1053,9 @@ router.post(
           );
         }
         await client.query(
-          `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, renews_on)
-           VALUES ($1,$2,$3,$4,0,'trialing',$5, CURRENT_DATE + INTERVAL '14 days')`,
-          [targetTenantId, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr],
+          `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, billing_cycle, renews_on)
+           VALUES ($1,$2,$3,$4,0,'trialing',$5,$6, CURRENT_DATE + ($7::int * INTERVAL '1 day'))`,
+          [targetTenantId, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr, billingCycle, trialDays],
         );
         const adminRole = await client.query<{ id: string }>(
           `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
@@ -1197,6 +1221,279 @@ router.post(
       reason: row.rejection_reason,
     });
     res.json({ data: { ...row, emailSent } });
+  }),
+);
+
+/* ------------ SUPER ADMIN COMMERCIAL PRICING & PLAN MANAGEMENT ---------- */
+const planUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  shortName: z.string().trim().min(2).max(60).optional(),
+  tagline: z.string().trim().min(2).max(300).optional(),
+  badgeText: z.string().trim().max(60).nullable().optional(),
+  isPopular: z.boolean().optional(),
+  isCustom: z.boolean().optional(),
+  annualPricePerUser: z.number().int().min(0).max(500_000).optional(),
+  monthlyPricePerUser: z.number().int().min(0).max(500_000).optional(),
+  annualTotalPerUser: z.number().int().min(0).max(6_000_000).optional(),
+  seats: z.number().int().min(1).max(100_000).optional(),
+  maxUsers: z.number().int().min(1).max(100_000).optional(),
+  trialDays: z.number().int().min(1).max(90).optional(),
+  modules: z.array(z.string().trim().min(1).max(60)).optional(),
+  features: z.array(z.string().trim().min(1).max(200)).optional(),
+  featureFlags: z.record(z.string(), z.boolean()).optional(),
+  aiTier: z.string().trim().min(1).max(80).optional(),
+  aiMonthlyCredits: z.number().int().min(0).max(10_000_000).optional(),
+  aiMonthlyTokenLimit: z.number().int().min(0).max(1_000_000_000).optional(),
+  aiAgentsEnabled: z.boolean().optional(),
+  ctaLabel: z.string().trim().min(2).max(60).optional(),
+  isActive: z.boolean().optional(),
+  syncExistingTenants: z.boolean().optional(),
+});
+
+const addonSchema = z.object({
+  code: z.string().trim().min(2).max(60).regex(/^[a-z0-9_]+$/).optional(),
+  name: z.string().trim().min(2).max(160),
+  priceLabel: z.string().trim().min(1).max(80),
+  billingType: z.enum(['monthly', 'one_time', 'usage', 'custom']).default('monthly'),
+  description: z.string().trim().max(400).optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+  isActive: z.boolean().optional(),
+});
+
+router.get(
+  '/pricing',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const [plans, addons] = await Promise.all([listDbPlans(true), listDbAddons(true)]);
+    res.json({
+      data: {
+        plans,
+        addons,
+        faqs: PRICING_FAQS,
+        gstNote: PRICING_GST_NOTE,
+        addonsNote: PRICING_ADDONS_NOTE,
+        allModules: MODULE_ENTITLEMENTS,
+      },
+    });
+  }),
+);
+
+router.patch(
+  '/pricing/plans/:code',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const code = String(req.params.code || '').trim().toLowerCase();
+    const existing = await one<any>('SELECT * FROM saas_plans WHERE code = $1', [code]);
+    if (!existing) throw notFound(`Plan '${code}' not found`);
+
+    const parsed = planUpdateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid plan configuration', parsed.error.flatten());
+    }
+    const d = parsed.data;
+
+    const nextAnnual = d.annualPricePerUser ?? Number(existing.annual_price_per_user);
+    const nextMonthly = d.monthlyPricePerUser ?? Number(existing.monthly_price_per_user);
+    const nextAnnualTotal =
+      d.annualTotalPerUser !== undefined
+        ? d.annualTotalPerUser
+        : d.annualPricePerUser !== undefined
+          ? nextAnnual * 12
+          : Number(existing.annual_total_per_user);
+    const nextSeats = d.seats ?? Number(existing.default_seats);
+    const nextMaxUsers = d.maxUsers ?? Math.max(nextSeats, Number(existing.max_users));
+    const nextFeatureFlags = d.featureFlags
+      ? { ...(existing.feature_flags ?? {}), ...d.featureFlags }
+      : existing.feature_flags;
+
+    const updatedPlan = await withTransaction(async (client) => {
+      if (d.isPopular === true) {
+        await client.query(`UPDATE saas_plans SET is_popular = false WHERE code <> $1`, [code]);
+      }
+
+      await client.query(
+        `UPDATE saas_plans SET
+            name = COALESCE($2, name),
+            short_name = COALESCE($3, short_name),
+            tagline = COALESCE($4, tagline),
+            badge_text = CASE WHEN $5::boolean THEN $6 ELSE badge_text END,
+            is_popular = COALESCE($7, is_popular),
+            is_custom = COALESCE($8, is_custom),
+            annual_price_per_user = $9,
+            monthly_price_per_user = $10,
+            annual_total_per_user = $11,
+            default_seats = $12,
+            max_users = $13,
+            trial_days = COALESCE($14, trial_days),
+            modules = COALESCE($15, modules),
+            features = COALESCE($16, features),
+            feature_flags = $17::jsonb,
+            ai_tier = COALESCE($18, ai_tier),
+            ai_monthly_credits = COALESCE($19, ai_monthly_credits),
+            ai_monthly_token_limit = COALESCE($20, ai_monthly_token_limit),
+            ai_agents_enabled = COALESCE($21, ai_agents_enabled),
+            cta_label = COALESCE($22, cta_label),
+            is_active = COALESCE($23, is_active),
+            updated_at = now()
+          WHERE code = $1`,
+        [
+          code,
+          d.name ?? null,
+          d.shortName ?? null,
+          d.tagline ?? null,
+          d.badgeText !== undefined,
+          d.badgeText ?? null,
+          d.isPopular ?? null,
+          d.isCustom ?? null,
+          nextAnnual,
+          nextMonthly,
+          nextAnnualTotal,
+          nextSeats,
+          nextMaxUsers,
+          d.trialDays ?? null,
+          d.modules ?? null,
+          d.features ?? null,
+          JSON.stringify(nextFeatureFlags ?? {}),
+          d.aiTier ?? null,
+          d.aiMonthlyCredits ?? null,
+          d.aiMonthlyTokenLimit ?? null,
+          d.aiAgentsEnabled ?? null,
+          d.ctaLabel ?? null,
+          d.isActive ?? null,
+        ],
+      );
+
+      if (d.syncExistingTenants) {
+        const syncedMrr = (d.isCustom ?? existing.is_custom) ? 0 : nextAnnual * nextSeats;
+        await client.query(
+          `UPDATE subscriptions s
+              SET modules = COALESCE($2, s.modules),
+                  seats = GREATEST(s.seats_used, $3),
+                  mrr = $4
+             FROM tenants t
+            WHERE s.tenant_id = t.id
+              AND t.mode = 'saas'
+              AND s.plan = $1`,
+          [code, d.modules ?? null, nextMaxUsers, syncedMrr],
+        );
+      }
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'saas_plans',
+          entityId: code,
+          action: 'update',
+          summary: `Updated commercial pricing plan '${code}' (₹${nextAnnual}/user/mo, max ${nextMaxUsers} users, ${d.aiMonthlyCredits ?? existing.ai_monthly_credits} AI credits)`,
+          changes: d,
+        },
+        client,
+      );
+
+      return getDbPlanSpec(code, client);
+    });
+
+    res.json({ data: updatedPlan });
+  }),
+);
+
+router.post(
+  '/pricing/addons',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const parsed = addonSchema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid add-on payload');
+    const d = parsed.data;
+    const code =
+      d.code ||
+      d.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 50) ||
+      `addon_${Date.now()}`;
+
+    const row = await one(
+      `INSERT INTO saas_addons (code, name, price_label, billing_type, description, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       RETURNING *`,
+      [code, d.name, d.priceLabel, d.billingType, d.description ?? '', d.sortOrder ?? 99, d.isActive !== false],
+    );
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'saas_addons',
+      entityId: row?.id,
+      action: 'create',
+      summary: `Created pricing add-on '${d.name}' (${d.priceLabel})`,
+    });
+    const addons = await listDbAddons(true);
+    res.status(201).json({ data: addons.find((a) => a.id === row?.id) ?? row });
+  }),
+);
+
+router.patch(
+  '/pricing/addons/:id',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const parsed = addonSchema.partial().safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid add-on update');
+    const d = parsed.data;
+    const row = await one(
+      `UPDATE saas_addons SET
+          name = COALESCE($2, name),
+          price_label = COALESCE($3, price_label),
+          billing_type = COALESCE($4, billing_type),
+          description = COALESCE($5, description),
+          sort_order = COALESCE($6, sort_order),
+          is_active = COALESCE($7, is_active),
+          updated_at = now()
+        WHERE id = $1 RETURNING *`,
+      [
+        req.params.id,
+        d.name ?? null,
+        d.priceLabel ?? null,
+        d.billingType ?? null,
+        d.description ?? null,
+        d.sortOrder ?? null,
+        d.isActive ?? null,
+      ],
+    );
+    if (!row) throw notFound('Add-on service not found');
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'saas_addons',
+      entityId: req.params.id,
+      action: 'update',
+      summary: `Updated pricing add-on '${row.name}' (${row.price_label})`,
+      changes: d,
+    });
+    const addons = await listDbAddons(true);
+    res.json({ data: addons.find((a) => a.id === req.params.id) ?? row });
+  }),
+);
+
+router.delete(
+  '/pricing/addons/:id',
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    const row = await one('DELETE FROM saas_addons WHERE id = $1 RETURNING id, name', [req.params.id]);
+    if (!row) throw notFound('Add-on service not found');
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'saas_addons',
+      entityId: req.params.id,
+      action: 'delete',
+      summary: `Removed pricing add-on '${row.name}'`,
+    });
+    res.status(204).send();
   }),
 );
 

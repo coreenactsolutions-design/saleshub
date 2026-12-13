@@ -4,6 +4,7 @@ import { Type, type Schema } from '../ai/schema';
 import { one, query } from '../db';
 import { asyncHandler, badRequest, notFound } from '../core/http';
 import { authenticate, requirePermission } from '../middleware/auth';
+import { requirePlanFeature } from '../core/plans';
 import { buildCommandCentreSnapshot, gatherGroundedCrmContext } from '../ai/context';
 import { generateAiJson, generateAiText, getTenantAiQuota } from '../ai/gateway';
 import {
@@ -155,6 +156,7 @@ router.get(
 router.post(
   '/ask',
   requirePermission('ai:use'),
+  requirePlanFeature('ai_assistant'),
   asyncHandler(async (req, res) => {
     const parsed = askSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -356,6 +358,7 @@ router.get(
 router.post(
   '/copilot',
   requirePermission('ai:use'),
+  requirePlanFeature('ai_assistant'),
   asyncHandler(async (req, res) => {
     const parsed = copilotSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -421,6 +424,7 @@ router.post(
 router.post(
   '/agents/:agentKey/run',
   requirePermission('ai:use'),
+  requirePlanFeature('ai_assistant'),
   asyncHandler(async (req, res) => {
     const parsed = agentRunSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw badRequest('Invalid agent parameters');
@@ -683,6 +687,7 @@ router.get(
 router.post(
   '/recommendations/refresh',
   requirePermission('ai:use'),
+  requirePlanFeature('ai_recommendations'),
   asyncHandler(async (req, res) => {
     const stats = await generateWorkspaceRecommendations(req.ctx.tenantId, {
       userId: req.ctx.userId,
@@ -806,6 +811,7 @@ router.get(
 router.post(
   '/intelligence/lead/:id/analyze',
   requirePermission('leads:read'),
+  requirePlanFeature('predictive_lead_scoring'),
   asyncHandler(async (req, res) => {
     const data = await analyzeLeadIntelligence(req.ctx, req.params.id, {
       useLlm: Boolean(req.body?.useLlm),
@@ -827,6 +833,7 @@ router.get(
 router.post(
   '/intelligence/opportunity/:id/analyze',
   requirePermission('opportunities:read'),
+  requirePlanFeature('opportunity_insights'),
   asyncHandler(async (req, res) => {
     const data = await analyzeOpportunityIntelligence(req.ctx, req.params.id, {
       useLlm: Boolean(req.body?.useLlm),

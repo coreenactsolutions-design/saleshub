@@ -1894,3 +1894,50 @@ CREATE TABLE IF NOT EXISTS google_sync_errors (
 );
 CREATE INDEX IF NOT EXISTS idx_google_sync_errors_tenant ON google_sync_errors(tenant_id, resolved_at, created_at DESC);
 
+-- ---------------------------------------------------------------------
+-- COMMERCIAL PRICING CATALOG (Super Admin editable, PostgreSQL-backed)
+-- ---------------------------------------------------------------------
+ALTER TABLE demo_registrations ADD COLUMN IF NOT EXISTS billing_cycle text NOT NULL DEFAULT 'annual';
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS billing_cycle text NOT NULL DEFAULT 'annual';
+
+CREATE TABLE IF NOT EXISTS saas_plans (
+  code                   text PRIMARY KEY,
+  name                   text NOT NULL,
+  short_name             text NOT NULL,
+  tagline                text NOT NULL,
+  badge_text             text,
+  is_popular             boolean NOT NULL DEFAULT false,
+  is_custom              boolean NOT NULL DEFAULT false,
+  currency               text NOT NULL DEFAULT 'INR',
+  annual_price_per_user  int NOT NULL DEFAULT 0,
+  monthly_price_per_user int NOT NULL DEFAULT 0,
+  annual_total_per_user  int NOT NULL DEFAULT 0,
+  default_seats          int NOT NULL DEFAULT 5,
+  max_users              int NOT NULL DEFAULT 5,
+  trial_days             int NOT NULL DEFAULT 14,
+  modules                text[] NOT NULL DEFAULT '{}',
+  features               text[] NOT NULL DEFAULT '{}',
+  feature_flags          jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ai_tier                text NOT NULL DEFAULT 'Standard',
+  ai_monthly_credits     int NOT NULL DEFAULT 0,
+  ai_monthly_token_limit int NOT NULL DEFAULT 0,
+  ai_agents_enabled      boolean NOT NULL DEFAULT false,
+  cta_label              text NOT NULL DEFAULT 'Start free trial',
+  sort_order             int NOT NULL DEFAULT 0,
+  is_active              boolean NOT NULL DEFAULT true,
+  updated_at             timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS saas_addons (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code         text NOT NULL UNIQUE,
+  name         text NOT NULL,
+  price_label  text NOT NULL,
+  billing_type text NOT NULL DEFAULT 'monthly' CHECK (billing_type IN ('monthly','one_time','usage','custom')),
+  description  text,
+  sort_order   int NOT NULL DEFAULT 0,
+  is_active    boolean NOT NULL DEFAULT true,
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+
+

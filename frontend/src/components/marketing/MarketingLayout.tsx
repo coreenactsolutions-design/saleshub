@@ -7,6 +7,7 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 const NAV_ITEMS = [
   { to: '/explore/pipeline', label: 'Pipeline' },
   { to: '/explore/capabilities', label: 'Capabilities' },
+  { to: '/pricing', label: 'Pricing' },
   { to: '/explore/impact', label: 'Impact' },
   { to: '/explore/demo', label: 'Request Demo' },
 ];
@@ -116,6 +117,7 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-6 flex-wrap">
             <Link to="/explore/pipeline" className="hover:underline">Pipeline</Link>
             <Link to="/explore/capabilities" className="hover:underline">Capabilities</Link>
+            <Link to="/pricing" className="hover:underline">Pricing</Link>
             <Link to="/explore/impact" className="hover:underline">Impact</Link>
             <Link to="/explore/demo" className="hover:underline">Request Demo</Link>
             <Link to="/login" className="hover:underline">Sign in</Link>

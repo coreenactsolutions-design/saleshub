@@ -1,53 +1,57 @@
-import { useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, CheckCircle2, Lock, Mail, Sparkles, User } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import {
+  type BillingCycle,
+  FALLBACK_PRICING_CATALOG,
+  formatRupees,
+  type PlanCode,
+  usePublicPricing,
+} from '@/lib/pricing';
 
-const PLANS = [
-  {
-    code: 'starter' as const,
-    name: 'Starter',
-    price: '₹4,999/mo',
-    seats: '5 seats',
-    summary: 'CRM, quotations & GST invoicing',
-  },
-  {
-    code: 'growth' as const,
-    name: 'Growth',
-    price: '₹14,999/mo',
-    seats: '25 seats',
-    summary: 'Adds projects, SLA support & BI reports',
-  },
-  {
-    code: 'enterprise' as const,
-    name: 'Enterprise',
-    price: '₹39,999/mo',
-    seats: '100 seats',
-    summary: 'Full suite + campaigns, partners & portal',
-  },
-];
+const VALID_PLANS: PlanCode[] = ['starter', 'growth', 'professional', 'enterprise'];
 
 export default function Signup() {
   const { signup, me } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { data: pricingData } = usePublicPricing();
+  const catalog = pricingData ?? FALLBACK_PRICING_CATALOG;
+
+  const queryPlan = searchParams.get('plan') as PlanCode | null;
+  const queryBilling = searchParams.get('billing') as BillingCycle | null;
+
   const [workspaceName, setWorkspaceName] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [plan, setPlan] = useState<'starter' | 'growth' | 'enterprise'>('growth');
+  const [plan, setPlan] = useState<PlanCode>(
+    queryPlan && VALID_PLANS.includes(queryPlan) ? queryPlan : 'growth',
+  );
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(
+    queryBilling === 'monthly' ? 'monthly' : 'annual',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
+  useEffect(() => {
+    if (queryPlan && VALID_PLANS.includes(queryPlan)) setPlan(queryPlan);
+    if (queryBilling === 'monthly' || queryBilling === 'annual') setBillingCycle(queryBilling);
+  }, [queryPlan, queryBilling]);
+
   if (me) return <Navigate to="/" replace />;
+
+  const activePlan = catalog.plans.find((p) => p.code === plan) ?? catalog.plans[1] ?? catalog.plans[0];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      await signup({ workspaceName, fullName, email, password, plan });
+      await signup({ workspaceName, fullName, email, password, plan, billingCycle });
       setSubmitted(true);
     } catch (err: any) {
       setError(err.message ?? 'Could not submit trial application');
@@ -68,26 +72,24 @@ export default function Signup() {
         </div>
 
         <div className="relative max-w-[440px]">
-          <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider px-2.5 py-1 rounded-full mb-4"
-               style={{ background: 'rgba(255,255,255,.08)', color: '#a5b4fc' }}>
-            <Sparkles size={12} /> 14-day free SaaS trial
+          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium mb-4" style={{ color: '#b9e458' }}>
+            <Sparkles size={13} /> {catalog.trialDays}-day free trial · Starts at {formatRupees(catalog.startingPrice)}/user/mo
           </div>
           <h1 className="serif text-[40px] leading-[1.08] text-white">
             Launch your isolated workspace in seconds.
           </h1>
           <p className="mt-4 text-[14px] leading-relaxed" style={{ color: '#cbd5e1' }}>
-            Instant multi-tenant provisioning with default roles, GST billing setup, and module
-            entitlements — no credit card required during trial.
+            Multi-tenant CRM with GST billing, Google Sheets two-way sync, and embedded flo AI — no credit card required during your 14-day free trial.
           </p>
         </div>
 
         <div className="relative text-[11.5px]" style={{ color: '#64748b' }}>
-          Multi-tenant SaaS · Isolated data boundary · Instant provisioning
+          Multi-tenant SaaS · Isolated data boundary · Prices exclude applicable GST
         </div>
       </div>
 
       <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface)' }}>
-        <div className="w-full max-w-[430px]">
+        <div className="w-full max-w-[460px]">
           <div className="lg:hidden mb-5">
             <BrandLogo height={30} />
           </div>
@@ -97,10 +99,10 @@ export default function Signup() {
             <div className="card card-pad space-y-3" style={{ background: 'var(--surface-2)' }}>
               <div className="flex items-center gap-2" style={{ color: 'var(--success)' }}>
                 <CheckCircle2 size={20} />
-                <span className="text-[16px] font-semibold">Trial application submitted</span>
+                <span className="text-[16px] font-semibold">14-day trial request submitted</span>
               </div>
               <p className="text-[13.5px] leading-relaxed muted">
-                Your 14-day <strong>{PLANS.find((p) => p.code === plan)?.name}</strong> trial request for{' '}
+                Your 14-day <strong>{activePlan?.name}</strong> ({billingCycle}) trial request for{' '}
                 <strong>{workspaceName}</strong> has been sent to our Super Admin for approval.
               </p>
               <p className="text-[13px] muted">
@@ -114,8 +116,10 @@ export default function Signup() {
             </div>
           ) : (
             <>
-              <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Apply for a 14-day trial</h2>
-              <p className="text-[13px] muted mt-1">Submit your workspace request. Access is activated upon Super Admin approval.</p>
+              <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Start your 14-day free trial</h2>
+              <p className="text-[13px] muted mt-1">
+                Includes Professional features during your 14-day trial. No credit card required.
+              </p>
 
               <form onSubmit={submit} className="mt-5 space-y-3.5">
                 <div>
@@ -176,32 +180,66 @@ export default function Signup() {
                 </div>
 
                 <div>
-                  <label className="label">Select plan (free for 14 days)</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {PLANS.map((p) => {
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="label mb-0">Select plan (free for 14 days)</label>
+                    <div
+                      className="inline-flex items-center p-0.5 rounded-full text-[11px]"
+                      style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle('annual')}
+                        className="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer"
+                        style={{
+                          background: billingCycle === 'annual' ? 'var(--ink)' : 'transparent',
+                          color: billingCycle === 'annual' ? 'var(--surface)' : 'var(--ink-soft)',
+                        }}
+                      >
+                        Annual
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle('monthly')}
+                        className="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer"
+                        style={{
+                          background: billingCycle === 'monthly' ? 'var(--ink)' : 'transparent',
+                          color: billingCycle === 'monthly' ? 'var(--surface)' : 'var(--ink-soft)',
+                        }}
+                      >
+                        Monthly
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {catalog.plans.map((p) => {
                       const active = plan === p.code;
+                      const unitPrice = billingCycle === 'annual' ? p.annualPricePerUser : p.monthlyPricePerUser;
                       return (
                         <button
                           type="button"
                           key={p.code}
                           onClick={() => setPlan(p.code)}
-                          className="text-left rounded-lg p-2.5 transition-all"
+                          className="text-left rounded-lg p-2.5 transition-all cursor-pointer"
                           style={{
                             border: active ? '1.5px solid var(--brand)' : '1px solid var(--line)',
                             background: active ? 'var(--brand-soft)' : 'var(--surface-2)',
                           }}
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[12.5px] font-semibold">{p.name}</span>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[12.5px] font-semibold">{p.shortName}</span>
                             {active ? <Check size={13} style={{ color: 'var(--brand)' }} /> : null}
                           </div>
-                          <div className="text-[11.5px] font-medium mt-0.5">{p.price}</div>
-                          <div className="text-[10.5px] muted">{p.seats}</div>
+                          <div className="text-[12px] font-semibold mt-0.5 tabular-nums">
+                            {p.isCustom ? 'Custom pricing' : `${formatRupees(unitPrice)} /user/mo`}
+                          </div>
+                          <div className="text-[10.5px] muted">
+                            {p.isPopular ? 'Most popular' : `Up to ${p.maxUsers} users`}
+                          </div>
                         </button>
                       );
                     })}
                   </div>
-                  <div className="hint mt-1">{PLANS.find((p) => p.code === plan)?.summary}</div>
+                  <div className="hint mt-1">{activePlan?.tagline}</div>
                 </div>
 
                 {error ? (
@@ -211,7 +249,7 @@ export default function Signup() {
                 ) : null}
 
                 <button className="btn btn-primary w-full" disabled={busy}>
-                  {busy ? 'Submitting request…' : 'Submit trial request'} <ArrowRight size={15} />
+                  {busy ? 'Submitting request…' : `Start 14-day free trial`} <ArrowRight size={15} />
                 </button>
               </form>
             </>

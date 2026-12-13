@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ImagePlus, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -6,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
 import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, titleCase } from '@/lib/format';
+import { formatRupees } from '@/lib/pricing';
 
 export default function AdminSettings() {
   const { can, refresh, me } = useAuth();
@@ -340,16 +342,23 @@ export default function AdminSettings() {
         </div>
       </div>
 
-      {me?.tenant?.mode === 'saas' && plans.length > 0 ? (
+      {(me?.tenant?.mode === 'saas' || isSuperAdmin) && plans.length > 0 ? (
         <div className="card card-pad mt-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles size={15} style={{ color: 'var(--brand)' }} />
-            <div className="text-[14px] font-semibold">Plans & billing</div>
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
+            <div className="flex items-center gap-2">
+              <Sparkles size={15} style={{ color: 'var(--brand)' }} />
+              <div className="text-[14px] font-semibold">Plans &amp; billing</div>
+            </div>
+            {isSuperAdmin ? (
+              <Link to="/admin/pricing" className="btn btn-sm">
+                Manage pricing, limits &amp; AI credits
+              </Link>
+            ) : null}
           </div>
           <p className="text-[12.5px] muted mb-4">
             {isSuperAdmin
-              ? 'Switch plans anytime to unlock additional modules and team seats for your workspace.'
-              : 'Request a plan change anytime. Changes take effect once approved by the Super Admin.'}
+              ? 'Switch workspace plans anytime or open Commercial Pricing to update prices, user limits, and AI credits across Flo360.'
+              : 'Request a plan change anytime. Changes take effect once approved by the Super Admin. Prices exclude applicable GST.'}
           </p>
           {pendingPlanRequest ? (
             <div
@@ -364,7 +373,7 @@ export default function AdminSettings() {
               <span className="badge badge-warning">Pending</span>
             </div>
           ) : null}
-          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))' }}>
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 230px), 1fr))' }}>
             {plans.map((p) => {
               const isCurrent = (sub.plan ?? tenant.plan) === p.code;
               const isRequested = pendingPlanRequest?.requested_plan === p.code;
@@ -378,19 +387,35 @@ export default function AdminSettings() {
                   }}
                 >
                   <div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span className="text-[14px] font-semibold">{p.name}</span>
                       {isCurrent ? <span className="badge badge-brand">Current</span> : null}
+                      {!isCurrent && p.isPopular ? <span className="badge badge-success">Popular</span> : null}
                       {!isCurrent && isRequested ? <span className="badge badge-warning">Requested</span> : null}
                     </div>
-                    <div className="text-[20px] font-bold mt-1">{inr(p.mrr)}<span className="text-[12px] font-normal muted">/mo</span></div>
+                    <div className="text-[20px] font-bold mt-1 tabular-nums">
+                      {p.isCustom ? (
+                        'Custom pricing'
+                      ) : (
+                        <>
+                          {formatRupees(p.annualPricePerUser)}
+                          <span className="text-[12px] font-normal muted"> /user/mo</span>
+                        </>
+                      )}
+                    </div>
                     <div className="text-[12px] muted mt-1">{p.tagline}</div>
                     <div className="mt-3 space-y-1 text-[12px]">
-                      <div className="flex items-center gap-1.5"><Check size={12} /> Up to {p.seats} seats</div>
+                      <div className="flex items-center gap-1.5"><Check size={12} /> Up to {p.maxUsers ?? p.seats} users</div>
+                      <div className="flex items-center gap-1.5">
+                        <Check size={12} />{' '}
+                        {Number(p.aiMonthlyCredits ?? 0) > 0
+                          ? `${Number(p.aiMonthlyCredits).toLocaleString('en-IN')} AI credits/mo`
+                          : 'Core CRM suite'}
+                      </div>
                       <div className="flex items-center gap-1.5"><Check size={12} /> {p.modules.length} modules included</div>
                     </div>
                   </div>
-                  {can('tenants:write') ? (
+                  {can('tenants:write') && me?.tenant?.mode === 'saas' ? (
                     <button
                       className={`btn btn-sm mt-4 w-full ${isCurrent || pendingPlanRequest ? '' : 'btn-primary'}`}
                       disabled={isCurrent || Boolean(pendingPlanRequest) || switchPlan.isPending}
@@ -404,8 +429,8 @@ export default function AdminSettings() {
                           : switchPlan.isPending && switchPlan.variables === p.code
                             ? 'Submitting…'
                             : isSuperAdmin
-                              ? `Switch to ${p.name}`
-                              : `Request ${p.name}`}
+                              ? `Switch to ${p.shortName ?? p.name}`
+                              : `Request ${p.shortName ?? p.name}`}
                     </button>
                   ) : null}
                 </div>

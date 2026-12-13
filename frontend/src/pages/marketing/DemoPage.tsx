@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Calendar, Check } from 'lucide-react';
 import { MarketingLayout } from '@/components/marketing/MarketingLayout';
 import { LaunchTimelineGraphic } from '@/components/marketing/LandingBlueprintGraphics';
@@ -32,11 +32,14 @@ const FOCUS_TRACKS = [
 
 export default function DemoPage() {
   const { theme } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedPlan = searchParams.get('plan') || 'growth';
+  const isEnterprise = requestedPlan === 'enterprise';
   const [focusId, setFocusId] = useState<string>('pipeline');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
-  const [teamSize, setTeamSize] = useState('25-100');
+  const [teamSize, setTeamSize] = useState(isEnterprise ? '100-500' : '25-100');
   const [password, setPassword] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,7 +72,8 @@ export default function DemoPage() {
           email: email.trim(),
           companyName: company.trim(),
           teamSize,
-          focusArea: track.label,
+          focusArea: isEnterprise ? `Enterprise: ${track.label}` : track.label,
+          plan: requestedPlan,
           password,
           notes: notes.trim(),
         },
@@ -217,13 +221,15 @@ export default function DemoPage() {
             ) : (
               <div>
                 <div className="flex items-center gap-2 text-[12.5px] font-semibold muted mb-1">
-                  <Calendar size={14} /> Book a Guided Walkthrough
+                  <Calendar size={14} /> {isEnterprise ? 'Flo360 Enterprise Sales' : 'Book a Guided Walkthrough'}
                 </div>
                 <h2 className="text-[22px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                  Request a tailored sandbox
+                  {isEnterprise ? 'Request customised Enterprise pricing' : 'Request a tailored sandbox'}
                 </h2>
                 <p className="mt-1.5 text-[13.5px]" style={{ color: 'var(--ink-soft)' }}>
-                  Share your team details and we will prepare a workspace pre-loaded with your Excel template and GST state codes.
+                  {isEnterprise
+                    ? 'Tell us about your branches, territories, custom integrations, and AI usage needs. Our team will prepare a tailored commercial quotation.'
+                    : 'Share your team details and we will prepare a workspace pre-loaded with your Excel template and GST state codes.'}
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-5 space-y-4">

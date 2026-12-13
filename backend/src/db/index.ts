@@ -109,6 +109,7 @@ async function initPglite(): Promise<void> {
   await instance.transaction(async (tx) => {
     const client = wrapPgliteRunner(tx);
     await seedAll(client, { truncate: false });
+    await ensurePricingCatalogSeeded(client);
   });
 
   pglite = instance;
@@ -154,6 +155,67 @@ async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
     console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
     const { seedAll } = await import('./seed');
     await seedAll(candidate, { truncate: false });
+  }
+  await ensurePricingCatalogSeeded(candidate);
+}
+
+async function ensurePricingCatalogSeeded(
+  candidate: { query: (sql: string, params?: any[]) => Promise<any> },
+): Promise<void> {
+  const { DEFAULT_SAAS_PLANS, DEFAULT_SAAS_ADDONS } = await import('../core/plans');
+  for (const plan of DEFAULT_SAAS_PLANS) {
+    await candidate.query(
+      `INSERT INTO saas_plans
+         (code, name, short_name, tagline, badge_text, is_popular, is_custom, currency,
+          annual_price_per_user, monthly_price_per_user, annual_total_per_user,
+          default_seats, max_users, trial_days, modules, features, feature_flags,
+          ai_tier, ai_monthly_credits, ai_monthly_token_limit, ai_agents_enabled,
+          cta_label, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24)
+       ON CONFLICT (code) DO NOTHING`,
+      [
+        plan.code,
+        plan.name,
+        plan.shortName,
+        plan.tagline,
+        plan.badgeText,
+        plan.isPopular,
+        plan.isCustom,
+        plan.currency,
+        plan.annualPricePerUser,
+        plan.monthlyPricePerUser,
+        plan.annualTotalPerUser,
+        plan.seats,
+        plan.maxUsers,
+        plan.trialDays,
+        plan.modules,
+        plan.features,
+        JSON.stringify(plan.featureFlags),
+        plan.aiTier,
+        plan.aiMonthlyCredits,
+        plan.aiMonthlyTokenLimit,
+        plan.aiAgentsEnabled,
+        plan.ctaLabel,
+        plan.sortOrder,
+        plan.isActive,
+      ],
+    );
+  }
+  for (const addon of DEFAULT_SAAS_ADDONS) {
+    await candidate.query(
+      `INSERT INTO saas_addons (code, name, price_label, billing_type, description, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (code) DO NOTHING`,
+      [
+        addon.code,
+        addon.name,
+        addon.priceLabel,
+        addon.billingType,
+        addon.description,
+        addon.sortOrder,
+        addon.isActive,
+      ],
+    );
   }
 }
 
@@ -1256,7 +1318,54 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
        WHERE is_system = true
          AND code = 'analyst'
          AND NOT ('integrations:read' = ANY(permissions));
+
+      -- Commercial Pricing Catalog (Super Admin editable without code deployment)
+      ALTER TABLE demo_registrations ADD COLUMN IF NOT EXISTS billing_cycle text NOT NULL DEFAULT 'annual';
+      ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS billing_cycle text NOT NULL DEFAULT 'annual';
+
+      CREATE TABLE IF NOT EXISTS saas_plans (
+        code                   text PRIMARY KEY,
+        name                   text NOT NULL,
+        short_name             text NOT NULL,
+        tagline                text NOT NULL,
+        badge_text             text,
+        is_popular             boolean NOT NULL DEFAULT false,
+        is_custom              boolean NOT NULL DEFAULT false,
+        currency               text NOT NULL DEFAULT 'INR',
+        annual_price_per_user  int NOT NULL DEFAULT 0,
+        monthly_price_per_user int NOT NULL DEFAULT 0,
+        annual_total_per_user  int NOT NULL DEFAULT 0,
+        default_seats          int NOT NULL DEFAULT 5,
+        max_users              int NOT NULL DEFAULT 5,
+        trial_days             int NOT NULL DEFAULT 14,
+        modules                text[] NOT NULL DEFAULT '{}',
+        features               text[] NOT NULL DEFAULT '{}',
+        feature_flags          jsonb NOT NULL DEFAULT '{}'::jsonb,
+        ai_tier                text NOT NULL DEFAULT 'Standard',
+        ai_monthly_credits     int NOT NULL DEFAULT 0,
+        ai_monthly_token_limit int NOT NULL DEFAULT 0,
+        ai_agents_enabled      boolean NOT NULL DEFAULT false,
+        cta_label              text NOT NULL DEFAULT 'Start free trial',
+        sort_order             int NOT NULL DEFAULT 0,
+        is_active              boolean NOT NULL DEFAULT true,
+        updated_at             timestamptz NOT NULL DEFAULT now()
+      );
+
+      CREATE TABLE IF NOT EXISTS saas_addons (
+        id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        code         text NOT NULL UNIQUE,
+        name         text NOT NULL,
+        price_label  text NOT NULL,
+        billing_type text NOT NULL DEFAULT 'monthly' CHECK (billing_type IN ('monthly','one_time','usage','custom')),
+        description  text,
+        sort_order   int NOT NULL DEFAULT 0,
+        is_active    boolean NOT NULL DEFAULT true,
+        updated_at   timestamptz NOT NULL DEFAULT now()
+      );
     `);
+
+  // Idempotently seed commercial pricing plans and add-ons (never overwrites Super Admin edits)
+  await ensurePricingCatalogSeeded(candidate);
 
   // Idempotently provision Coreenact Solutions (COR) Google Sheets connectivity with shalv.kumar@byteeit.com
   const corTenant = await candidate.query(

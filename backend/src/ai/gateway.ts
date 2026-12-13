@@ -1,7 +1,7 @@
 import { config } from '../config';
 import { one, query } from '../db';
 import { ApiError } from '../core/http';
-import { getPlanSpec } from '../core/plans';
+import { getTenantEffectiveEntitlements } from '../core/plans';
 import type { AuthContext } from '../middleware/auth';
 import type { Schema } from './schema';
 
@@ -30,8 +30,14 @@ export interface AiJsonResult<T> {
 
 export interface TenantAiQuota {
   planCode: string;
+  assignedPlanCode: string;
   aiTier: string;
   aiAgentsEnabled: boolean;
+  isTrialing: boolean;
+  trialExpired: boolean;
+  monthlyCredits: number;
+  creditsUsedThisMonth: number;
+  remainingCredits: number;
   monthlyTokenLimit: number;
   tokensUsedThisMonth: number;
   remainingTokens: number;
@@ -108,10 +114,11 @@ export function isAiConfigured(): boolean {
 }
 
 export async function getTenantAiQuota(ctx: AuthContext): Promise<TenantAiQuota> {
-  const [sub, usage] = await Promise.all([
-    one<{ plan: string }>('SELECT plan FROM subscriptions WHERE tenant_id = $1 LIMIT 1', [ctx.tenantId]),
-    one<{ tokens: number }>(
-      `SELECT COALESCE(SUM(total_tokens), 0)::int AS tokens
+  const [entitlements, usage] = await Promise.all([
+    getTenantEffectiveEntitlements(ctx.tenantId, ctx.tenantMode),
+    one<{ tokens: number; requests: number }>(
+      `SELECT COALESCE(SUM(total_tokens), 0)::int AS tokens,
+              COUNT(*)::int AS requests
          FROM ai_usage_logs
         WHERE tenant_id = $1
           AND status = 'ok'
@@ -120,18 +127,27 @@ export async function getTenantAiQuota(ctx: AuthContext): Promise<TenantAiQuota>
     ),
   ]);
 
-  const planCode = ctx.tenantMode === 'internal' ? 'enterprise' : (sub?.plan ?? 'growth');
-  const spec = getPlanSpec(planCode);
   const used = Number(usage?.tokens ?? 0);
-  const limit = spec.aiMonthlyTokenLimit;
+  const creditsUsed = Number(usage?.requests ?? 0);
+  const limit = entitlements.aiMonthlyTokenLimit;
+  const monthlyCredits = entitlements.aiMonthlyCredits;
   const remaining = Math.max(0, limit - used);
-  const utilizationPct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const remainingCredits = Math.max(0, monthlyCredits - creditsUsed);
+  const tokenPct = limit > 0 ? Math.round((used / limit) * 100) : (monthlyCredits === 0 ? 100 : 0);
+  const creditPct = monthlyCredits > 0 ? Math.round((creditsUsed / monthlyCredits) * 100) : 100;
+  const utilizationPct = Math.min(100, Math.max(tokenPct, creditPct));
   const active = resolveActiveProvider();
 
   return {
-    planCode: spec.code,
-    aiTier: spec.aiTier,
-    aiAgentsEnabled: ctx.tenantMode === 'internal' ? true : spec.aiAgentsEnabled,
+    planCode: entitlements.effectivePlanCode,
+    assignedPlanCode: entitlements.assignedPlanCode,
+    aiTier: entitlements.plan.aiTier,
+    aiAgentsEnabled: entitlements.tenantMode === 'internal' ? true : entitlements.aiAgentsEnabled,
+    isTrialing: entitlements.isTrialing,
+    trialExpired: entitlements.trialExpired,
+    monthlyCredits,
+    creditsUsedThisMonth: creditsUsed,
+    remainingCredits,
     monthlyTokenLimit: limit,
     tokensUsedThisMonth: used,
     remainingTokens: remaining,
@@ -300,7 +316,14 @@ async function invokeModel(params: {
   const active = resolveActiveProvider();
   const model = active.model;
   const quota = await getTenantAiQuota(params.ctx);
-  if (quota.remainingTokens <= 0) {
+  if (quota.trialExpired) {
+    throw new ApiError(
+      403,
+      'Your 14-day Flo360 free trial has expired. Upgrade your plan in Settings → Billing to continue using flo AI.',
+      'trial_expired',
+    );
+  }
+  if (quota.monthlyCredits <= 0 || quota.remainingCredits <= 0 || quota.remainingTokens <= 0) {
     await logUsage({
       tenantId: params.ctx.tenantId,
       userId: params.ctx.userId,
@@ -313,11 +336,16 @@ async function invokeModel(params: {
       estimatedCostInr: 0,
       latencyMs: 0,
       status: 'quota_blocked',
-      errorMessage: 'Monthly tenant AI token quota reached',
+      errorMessage:
+        quota.monthlyCredits <= 0
+          ? 'AI credits are not included in the current plan'
+          : 'Monthly tenant AI credit or token quota reached',
     });
     throw new ApiError(
       429,
-      `Monthly flo AI quota (${quota.monthlyTokenLimit.toLocaleString('en-IN')} tokens) reached for your ${quota.aiTier} plan. Upgrade plan to continue.`,
+      quota.monthlyCredits <= 0
+        ? 'AI features require Flo360 Growth or higher (or an Additional AI credit pack). Upgrade your plan to unlock flo AI.'
+        : `Monthly flo AI allowance (${quota.monthlyCredits.toLocaleString('en-IN')} credits / ${quota.monthlyTokenLimit.toLocaleString('en-IN')} tokens) reached for your ${quota.aiTier} plan. Upgrade plan or add an AI credit pack to continue.`,
       'ai_quota_exceeded',
     );
   }

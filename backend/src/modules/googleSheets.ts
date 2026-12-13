@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requirePermission } from '../middleware/auth';
+import { requirePlanFeature } from '../core/plans';
 import { asyncHandler, badRequest, notFound, paginate } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { recordAudit } from '../core/audit';
@@ -77,6 +78,7 @@ router.get(
 router.post(
   '/connect',
   requirePermission('integrations:write'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const schema = z.object({
       access_token: z.string().min(16).optional(),
@@ -114,6 +116,7 @@ router.post(
 router.post(
   '/connections/configure',
   requirePermission('integrations:write'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const schema = z.object({
       google_email: z.string().email(),
@@ -642,6 +645,7 @@ router.post(
 router.post(
   '/import/execute',
   requirePermission('integrations:sync'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const parsed = importBodySchema.safeParse(req.body);
     if (!parsed.success) throw badRequest('Invalid import execute request.', parsed.error.flatten());
@@ -721,6 +725,7 @@ router.post(
 router.post(
   '/export/execute',
   requirePermission('integrations:sync'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const parsed = exportBodySchema.safeParse(req.body);
     if (!parsed.success) throw badRequest('Invalid export execute request.', parsed.error.flatten());
@@ -765,6 +770,7 @@ const twoWayBodySchema = z.object({
 router.post(
   '/sync/preview',
   requirePermission('integrations:sync'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const parsed = twoWayBodySchema.safeParse(req.body);
     if (!parsed.success) throw badRequest('Invalid two-way sync preview request.', parsed.error.flatten());
@@ -788,6 +794,7 @@ router.post(
 router.post(
   '/sync/execute',
   requirePermission('integrations:sync'),
+  requirePlanFeature('google_sheets_sync'),
   asyncHandler(async (req, res) => {
     const parsed = twoWayBodySchema.safeParse(req.body);
     if (!parsed.success) throw badRequest('Invalid two-way sync execute request.', parsed.error.flatten());

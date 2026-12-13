@@ -18,6 +18,8 @@ import {
   TeamCadenceBlueprintGraphic,
 } from '@/components/marketing/LandingBlueprintGraphics';
 import { inr, inrShort } from '@/lib/format';
+import { PricingPlanCards } from '@/pages/marketing/PricingPage';
+import { type BillingCycle, FALLBACK_PRICING_CATALOG, formatRupees, usePublicPricing } from '@/lib/pricing';
 
 type FlowActKey = 'excel' | 'pipeline' | 'gst' | 'delivery';
 
@@ -92,6 +94,9 @@ export default function Landing() {
   const [leadPassword, setLeadPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pricingBilling, setPricingBilling] = useState<BillingCycle>('annual');
+  const { data: pricingData } = usePublicPricing();
+  const pricingCatalog = pricingData ?? FALLBACK_PRICING_CATALOG;
   const [submitted, setSubmitted] = useState(false);
 
   const [liveMetrics, setLiveMetrics] = useState<{
@@ -176,6 +181,7 @@ export default function Landing() {
         isAuthenticated={Boolean(me)}
         isDark={theme === 'dark'}
         metrics={liveMetrics}
+        startingPrice={pricingCatalog.startingPrice}
       />
 
       {/* Full-Width 4-Column Geometric Proof Strip */}
@@ -514,6 +520,71 @@ export default function Landing() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Commercial Pricing Preview Section */}
+      <section id="pricing" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-10">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-7">
+          <div className="max-w-[660px]">
+            <div className="text-[12.5px] font-semibold muted mb-2">
+              Simple pricing · {pricingCatalog.trialDays}-day free trial · Starts at {formatRupees(pricingCatalog.startingPrice)}/user/month
+            </div>
+            <h2
+              className="text-[28px] sm:text-[36px] font-bold tracking-tight leading-tight"
+              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
+            >
+              Simple pricing. Powerful CRM.
+            </h2>
+            <p className="mt-2.5 text-[14.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
+              Choose the right plan for your sales team. Start small, grow faster and upgrade whenever your business needs more.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex items-center p-1 rounded-full"
+              style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
+              role="tablist"
+              aria-label="Homepage pricing billing toggle"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pricingBilling === 'annual'}
+                onClick={() => setPricingBilling('annual')}
+                className="px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer"
+                style={{
+                  background: pricingBilling === 'annual' ? 'var(--ink)' : 'transparent',
+                  color: pricingBilling === 'annual' ? 'var(--surface)' : 'var(--ink-soft)',
+                }}
+              >
+                Annual billing
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pricingBilling === 'monthly'}
+                onClick={() => setPricingBilling('monthly')}
+                className="px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer"
+                style={{
+                  background: pricingBilling === 'monthly' ? 'var(--ink)' : 'transparent',
+                  color: pricingBilling === 'monthly' ? 'var(--surface)' : 'var(--ink-soft)',
+                }}
+              >
+                Monthly billing
+              </button>
+            </div>
+            <Link to="/pricing" className="btn btn-sm whitespace-nowrap">
+              Compare all features &amp; add-ons <ArrowRight size={13} />
+            </Link>
+          </div>
+        </div>
+
+        <PricingPlanCards plans={pricingCatalog.plans} billing={pricingBilling} compact />
+
+        <p className="mt-5 text-[12px] muted text-center">
+          {pricingCatalog.gstNote}
+        </p>
       </section>
 
       {/* Lead Capture / Demo Request Section */}

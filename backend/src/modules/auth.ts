@@ -6,7 +6,7 @@ import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, signToken } from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
-import { getPlanSpec } from '../core/plans';
+import { getDbPlanSpec } from '../core/plans';
 import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendPasswordResetEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
@@ -158,6 +158,7 @@ async function submitPendingRegistration(opts: {
   password: string;
   minPasswordLength: number;
   requestedPlan?: string;
+  billingCycle?: string;
   phone?: string | null;
   teamSize?: string | null;
   focusArea?: string | null;
@@ -167,7 +168,8 @@ async function submitPendingRegistration(opts: {
   const cleanEmail = opts.email.trim().toLowerCase();
   const cleanCompany = opts.companyName.trim();
   const cleanPass = opts.password;
-  const planSpec = getPlanSpec(opts.requestedPlan);
+  const planSpec = await getDbPlanSpec(opts.requestedPlan);
+  const billingCycle = opts.billingCycle === 'monthly' ? 'monthly' : 'annual';
 
   if (!cleanName) throw badRequest('Full name is required');
   if (!cleanCompany) throw badRequest('Workspace / company name is required');
@@ -198,9 +200,9 @@ async function submitPendingRegistration(opts: {
   const { reg, adminEmails } = await withTransaction(async (client) => {
     const regRes = await client.query(
       `INSERT INTO demo_registrations
-         (full_name, email, phone, company_name, team_size, requested_plan, focus_area, notes, password_hash, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
-       RETURNING id, full_name, email, phone, company_name, team_size, requested_plan, focus_area, notes, status, created_at`,
+         (full_name, email, phone, company_name, team_size, requested_plan, billing_cycle, focus_area, notes, password_hash, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+       RETURNING id, full_name, email, phone, company_name, team_size, requested_plan, billing_cycle, focus_area, notes, status, created_at`,
       [
         cleanName,
         cleanEmail,
@@ -208,6 +210,7 @@ async function submitPendingRegistration(opts: {
         cleanCompany,
         String(opts.teamSize ?? `${planSpec.seats} seats`),
         planSpec.code,
+        billingCycle,
         opts.focusArea ? opts.focusArea.trim() : `${planSpec.name} Trial`,
         opts.notes ? opts.notes.trim() : null,
         hash,
@@ -272,7 +275,7 @@ async function submitPendingRegistration(opts: {
 router.post(
   '/signup',
   asyncHandler(async (req, res) => {
-    const { workspaceName, fullName, email, password, plan } = req.body ?? {};
+    const { workspaceName, fullName, email, password, plan, billingCycle } = req.body ?? {};
     const data = await submitPendingRegistration({
       fullName: String(fullName ?? ''),
       email: String(email ?? ''),
@@ -280,6 +283,7 @@ router.post(
       password: String(password ?? ''),
       minPasswordLength: 8,
       requestedPlan: typeof plan === 'string' ? plan : 'growth',
+      billingCycle: typeof billingCycle === 'string' ? billingCycle : 'annual',
     });
     res.status(201).json({ data });
   }),
@@ -289,7 +293,7 @@ router.post(
   '/register-demo',
   asyncHandler(async (req, res) => {
     const {
-      fullName, email, phone, companyName, teamSize, focusArea, notes, password, plan,
+      fullName, email, phone, companyName, teamSize, focusArea, notes, password, plan, billingCycle,
     } = req.body ?? {};
     const data = await submitPendingRegistration({
       fullName: String(fullName ?? ''),
@@ -298,6 +302,7 @@ router.post(
       password: String(password ?? ''),
       minPasswordLength: 6,
       requestedPlan: typeof plan === 'string' ? plan : 'growth',
+      billingCycle: typeof billingCycle === 'string' ? billingCycle : 'annual',
       phone: phone ? String(phone) : null,
       teamSize: teamSize ? String(teamSize) : '25-100',
       focusArea: focusArea ? String(focusArea) : 'Pipeline & CRM',
