@@ -69,10 +69,24 @@ router.post(
   asyncHandler(async (req, res) => {
     const { productId, price, discountPct } = req.body ?? {};
     if (!productId || price === undefined) throw badRequest('productId and price are required');
+    const numericPrice = Number(price);
+    const numericDisc = discountPct !== undefined ? Number(discountPct) : 0;
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      throw badRequest('Price must be a non-negative number');
+    }
+    if (!Number.isFinite(numericDisc) || numericDisc < 0 || numericDisc > 100) {
+      throw badRequest('Discount percentage must be between 0 and 100');
+    }
+    const [pl, prod] = await Promise.all([
+      one('SELECT id FROM price_lists WHERE tenant_id = $1 AND id = $2', [req.ctx.tenantId, req.params.id]),
+      one('SELECT id FROM products WHERE tenant_id = $1 AND id = $2', [req.ctx.tenantId, productId]),
+    ]);
+    if (!pl) throw notFound('Price list not found');
+    if (!prod) throw badRequest('Product not found in this workspace');
     const row = await one(
       `INSERT INTO price_list_items (tenant_id, price_list_id, product_id, price, discount_pct)
        VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [req.ctx.tenantId, req.params.id, productId, price, discountPct ?? 0],
+      [req.ctx.tenantId, req.params.id, productId, numericPrice, numericDisc],
     );
     res.status(201).json({ data: row });
   }),
@@ -235,6 +249,25 @@ router.get(
   }),
 );
 
+async function assertQuotationRelations(
+  tenantId: string,
+  b: Record<string, any>,
+  client: any,
+) {
+  if (b.account_id) {
+    const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [tenantId, b.account_id]);
+    if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
+  }
+  if (b.contact_id) {
+    const c = await client.query('SELECT id FROM contacts WHERE tenant_id = $1 AND id = $2', [tenantId, b.contact_id]);
+    if (!c.rows[0]) throw badRequest('Contact not found in this workspace');
+  }
+  if (b.opportunity_id) {
+    const o = await client.query('SELECT id FROM opportunities WHERE tenant_id = $1 AND id = $2', [tenantId, b.opportunity_id]);
+    if (!o.rows[0]) throw badRequest('Opportunity not found in this workspace');
+  }
+}
+
 router.post(
   '/quotations',
   requirePermission('quotations:write'),
@@ -242,6 +275,7 @@ router.post(
     const b = req.body ?? {};
     if (!b.title) throw badRequest('A quotation title is required');
     const created = await withTransaction(async (client) => {
+      await assertQuotationRelations(req.ctx.tenantId, b, client);
       const code = await nextCode(req.ctx.tenantId, 'quotation', client);
       const res2 = await client.query(
         `INSERT INTO quotations (tenant_id, code, title, account_id, contact_id, opportunity_id,
@@ -278,11 +312,12 @@ router.patch(
         [req.ctx.tenantId, req.params.id],
       );
       if (!existing.rows[0]) throw notFound();
-      if (existing.rows[0].status === 'approved' && !req.body.force) {
-        throw conflict('Approved quotations are locked. Create a revision instead.');
+      if (['approved', 'accepted'].includes(existing.rows[0].status)) {
+        throw conflict('Approved or accepted quotations are locked. Create a revision instead.');
       }
+      await assertQuotationRelations(req.ctx.tenantId, b, client);
       const fields = ['title', 'account_id', 'contact_id', 'opportunity_id', 'valid_until',
-        'place_of_supply', 'advance_pct', 'terms', 'notes', 'status'];
+        'place_of_supply', 'advance_pct', 'terms', 'notes'];
       const sets: string[] = [];
       const values: unknown[] = [req.ctx.tenantId, req.params.id];
       for (const f of fields) {
@@ -330,8 +365,14 @@ router.post(
       req.ctx.tenantId, req.params.id,
     ]);
     const approver = await one<{ user_id: string }>(
-      `SELECT tu.user_id FROM tenant_users tu JOIN roles r ON r.id = tu.role_id
-        WHERE tu.tenant_id = $1 AND ('*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions))
+      `SELECT tu.user_id
+         FROM tenant_users tu
+         JOIN roles r ON r.id = tu.role_id
+         JOIN users u ON u.id = tu.user_id
+        WHERE tu.tenant_id = $1
+          AND tu.status = 'active'
+          AND u.status = 'active'
+          AND ('*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions))
         LIMIT 1`,
       [req.ctx.tenantId],
     );
@@ -379,6 +420,55 @@ router.post(
         client,
       );
       await notify(req.ctx.tenantId, q.owner_id, 'Quotation approved', `${q.code} is approved and ready to send`, `/quotations/${q.id}`, 'success', client);
+    });
+    res.json({ data: { ok: true } });
+  }),
+);
+
+router.post(
+  '/quotations/:id/reject',
+  requirePermission('quotations:approve'),
+  asyncHandler(async (req, res) => {
+    const comments = req.body?.comments ? String(req.body.comments).trim() : null;
+    const q = await one<any>('SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!q) throw notFound();
+    if (!['sent', 'draft'].includes(q.status)) {
+      throw conflict('This quotation cannot be rejected in its current state');
+    }
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE quotations SET status = 'rejected', updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      await client.query(
+        `UPDATE approvals SET status = 'rejected', decided_at = now(), comments = $3
+          WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2 AND status = 'pending'`,
+        [req.ctx.tenantId, req.params.id, comments],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotations',
+          entityId: req.params.id,
+          action: 'reject',
+          summary: `Rejected quotation ${q.code}${comments ? `: ${comments}` : ''}`,
+        },
+        client,
+      );
+      await notify(
+        req.ctx.tenantId,
+        q.owner_id,
+        'Quotation rejected',
+        comments ? `${q.code} was rejected: ${comments}` : `${q.code} was rejected`,
+        `/quotations/${q.id}`,
+        'warning',
+        client,
+      );
     });
     res.json({ data: { ok: true } });
   }),
@@ -439,8 +529,161 @@ router.use(
     sortable: ['order_date', 'amount', 'created_at'],
     defaultSort: 'created_at desc',
     select: `t.*, a.legal_name AS account_name, u.full_name AS owner_name,
-             (SELECT COUNT(*)::int FROM invoices i WHERE i.sales_order_id = t.id) AS invoice_count`,
+             (SELECT COUNT(*)::int FROM invoices i WHERE i.sales_order_id = t.id) AS invoice_count,
+             (SELECT COUNT(*)::int FROM projects p WHERE p.sales_order_id = t.id) AS project_count`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.owner_id',
+  }),
+);
+
+router.post(
+  '/sales-orders/:id/create-invoice',
+  requirePermission('invoices:write'),
+  asyncHandler(async (req, res) => {
+    const created = await withTransaction(async (client) => {
+      const soRes = await client.query('SELECT * FROM sales_orders WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
+        req.ctx.tenantId, req.params.id,
+      ]);
+      const so = soRes.rows[0];
+      if (!so) throw notFound('Sales order not found');
+      if (!so.account_id) throw badRequest('Attach an account to this sales order before invoicing');
+      if (so.status === 'cancelled') throw conflict('Cancelled sales orders cannot be invoiced');
+
+      const acc = await client.query<{ state_code: string | null; credit_terms_days: number | null }>(
+        'SELECT state_code, credit_terms_days FROM accounts WHERE tenant_id = $1 AND id = $2',
+        [req.ctx.tenantId, so.account_id],
+      );
+      const place = acc.rows[0]?.state_code ?? req.ctx.tenantStateCode;
+      const docType = req.body?.doc_type === 'proforma' ? 'proforma' : 'tax_invoice';
+      const code = await nextCode(req.ctx.tenantId, docType === 'proforma' ? 'proforma' : 'invoice', client);
+      const interstate = isInterstate(req.ctx.tenantStateCode, place);
+      const terms = Number(acc.rows[0]?.credit_terms_days ?? 30);
+
+      const invRes = await client.query(
+        `INSERT INTO invoices (tenant_id, code, doc_type, account_id, sales_order_id, quotation_id,
+              invoice_date, due_date, place_of_supply, is_interstate, status, notes, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,CURRENT_DATE, CURRENT_DATE + $7::int, $8,$9,'draft',$10,$11) RETURNING *`,
+        [
+          req.ctx.tenantId, code, docType, so.account_id, so.id, so.quotation_id ?? null,
+          terms, place, interstate, `Generated from sales order ${so.code}`, req.ctx.userId,
+        ],
+      );
+      const invoiceId = invRes.rows[0].id;
+
+      if (so.quotation_id) {
+        const qItems = await client.query(
+          'SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order',
+          [req.ctx.tenantId, so.quotation_id],
+        );
+        let order = 0;
+        for (const item of qItems.rows) {
+          await client.query(
+            `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
+                  quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
+            [
+              req.ctx.tenantId, invoiceId, item.product_id, item.description, item.hsn_sac,
+              item.quantity, item.unit_price, item.discount_pct, item.gst_rate, order++,
+            ],
+          );
+        }
+      } else {
+        await client.query(
+          `INSERT INTO invoice_items (tenant_id, invoice_id, description, quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+           VALUES ($1,$2,$3,1,$4,0,18,0,0)`,
+          [req.ctx.tenantId, invoiceId, `Order ${so.code} billing`, Number(so.amount ?? 0)],
+        );
+      }
+
+      const itemsRes = await client.query(
+        'SELECT quantity, unit_price, discount_pct, gst_rate FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2',
+        [req.ctx.tenantId, invoiceId],
+      );
+      const totals = computeTotals(
+        itemsRes.rows.map((i: any) => ({
+          quantity: Number(i.quantity),
+          unit_price: Number(i.unit_price),
+          discount_pct: Number(i.discount_pct),
+          gst_rate: Number(i.gst_rate),
+        })),
+        interstate,
+      );
+      await client.query(
+        `UPDATE invoices SET subtotal=$3, discount_total=$4, taxable_value=$5, cgst=$6, sgst=$7,
+                igst=$8, round_off=$9, total=$10, balance=$10, updated_at=now()
+          WHERE tenant_id=$1 AND id=$2`,
+        [
+          req.ctx.tenantId, invoiceId, totals.subtotal, totals.discount_total, totals.taxable_value,
+          totals.cgst, totals.sgst, totals.igst, totals.round_off, totals.total,
+        ],
+      );
+      await client.query(
+        `UPDATE invoice_items SET line_total = sub.total
+           FROM (SELECT id, ROUND(quantity*unit_price*(1-discount_pct/100)*(1+gst_rate/100),2) AS total
+                   FROM invoice_items WHERE tenant_id=$1 AND invoice_id=$2) sub
+          WHERE invoice_items.id = sub.id`,
+        [req.ctx.tenantId, invoiceId],
+      );
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'invoices',
+          entityId: invoiceId,
+          action: 'create',
+          summary: `Invoice ${code} raised from sales order ${so.code}`,
+        },
+        client,
+      );
+      const fullInv = await client.query('SELECT * FROM invoices WHERE id = $1', [invoiceId]);
+      return fullInv.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+router.post(
+  '/sales-orders/:id/create-project',
+  requirePermission('projects:write'),
+  asyncHandler(async (req, res) => {
+    const created = await withTransaction(async (client) => {
+      const so = await client.query(
+        `SELECT so.*, a.legal_name AS account_name
+           FROM sales_orders so LEFT JOIN accounts a ON a.id = so.account_id
+          WHERE so.tenant_id = $1 AND so.id = $2 FOR UPDATE OF so`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      const order = so.rows[0];
+      if (!order) throw notFound('Sales order not found');
+      if (order.status === 'cancelled') throw conflict('Cancelled sales orders cannot launch delivery projects');
+      const code = await nextCode(req.ctx.tenantId, 'project', client);
+      const name = String(req.body?.name ?? `${order.account_name ?? order.code} Implementation`).trim();
+      const proj = await client.query(
+        `INSERT INTO projects (tenant_id, code, name, account_id, sales_order_id, manager_id,
+              type, status, start_on, due_on, budget, progress, health)
+         VALUES ($1,$2,$3,$4,$5,$6,'implementation','planning',CURRENT_DATE,$7,$8,0,'green') RETURNING *`,
+        [
+          req.ctx.tenantId, code, name, order.account_id ?? null, order.id,
+          req.body?.manager_id ?? order.owner_id ?? req.ctx.userId,
+          order.expected_delivery ?? null, Number(order.amount ?? 0),
+        ],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'projects',
+          entityId: proj.rows[0].id,
+          action: 'create',
+          summary: `Created project ${code} from sales order ${order.code}`,
+        },
+        client,
+      );
+      return proj.rows[0];
+    });
+    res.status(201).json({ data: created });
   }),
 );
 

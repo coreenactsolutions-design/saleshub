@@ -12,6 +12,7 @@ export default function AdminUsers() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ email: '', fullName: '', roleId: '', title: '' });
+  const [removeTarget, setRemoveTarget] = useState<any | null>(null);
 
   const users = useQuery({ queryKey: ['admin-users'], queryFn: () => api<{ data: any[] }>('/admin/users') });
   const roles = useQuery({ queryKey: ['admin-roles'], queryFn: () => api<{ data: any[] }>('/admin/roles') });
@@ -30,7 +31,11 @@ export default function AdminUsers() {
   const update = useMutation({
     mutationFn: ({ userId, patch }: { userId: string; patch: any }) =>
       api(`/admin/users/${userId}`, { method: 'PATCH', body: patch }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); push('Member updated'); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+      push('Member updated');
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -39,6 +44,7 @@ export default function AdminUsers() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-users'] });
       qc.invalidateQueries({ queryKey: ['me'] });
+      setRemoveTarget(null);
       push('Member removed from workspace');
     },
     onError: (e: any) => push(e.message, 'error'),
@@ -110,11 +116,7 @@ export default function AdminUsers() {
                           className="btn btn-sm"
                           style={{ color: 'var(--danger)' }}
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Remove ${u.full_name} from this workspace?`)) {
-                              remove.mutate(u.id);
-                            }
-                          }}
+                          onClick={() => setRemoveTarget(u)}
                         >
                           Remove
                         </button>
@@ -165,6 +167,30 @@ export default function AdminUsers() {
           </div>
           <p className="hint">New people get the workspace default password and can change it after first sign-in.</p>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(removeTarget)}
+        title="Remove workspace member"
+        width={420}
+        onClose={() => !remove.isPending && setRemoveTarget(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={remove.isPending} onClick={() => setRemoveTarget(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={remove.isPending}
+              onClick={() => removeTarget && remove.mutate(removeTarget.id)}
+            >
+              {remove.isPending ? 'Removing…' : 'Remove member'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-[13px] muted">
+          Remove <strong>{removeTarget?.full_name}</strong> ({removeTarget?.email}) from {me?.tenant?.name}? Their active seat in this workspace will be released.
+        </p>
       </Modal>
     </div>
   );

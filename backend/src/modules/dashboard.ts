@@ -29,7 +29,7 @@ router.get(
              (SELECT COUNT(*)::text FROM tasks WHERE tenant_id = $1 AND status NOT IN ('completed','cancelled')) AS open_tasks,
              (SELECT COUNT(*)::text FROM tasks WHERE tenant_id = $1 AND status NOT IN ('completed','cancelled') AND due_date < now()) AS overdue_tasks,
              (SELECT COUNT(*)::text FROM leads WHERE tenant_id = $1 AND owner_id IS NULL AND status NOT IN ('converted','disqualified')) AS unassigned_leads,
-             (SELECT COUNT(*)::text FROM lead_transfer_requests WHERE tenant_id = $1 AND status = 'pending_approval') AS pending_transfers`,
+             (SELECT COUNT(*)::text FROM lead_transfer_requests WHERE tenant_id = $1 AND status = 'pending') AS pending_transfers`,
           [t],
         ),
         query(
@@ -147,10 +147,10 @@ router.get(
 router.post(
   '/notifications/:id/read',
   asyncHandler(async (req, res) => {
-    await query('UPDATE notifications SET read_at = now() WHERE id = $1 AND tenant_id = $2', [
-      req.params.id,
-      req.ctx.tenantId,
-    ]);
+    await query(
+      'UPDATE notifications SET read_at = now() WHERE id = $1 AND tenant_id = $2 AND (user_id = $3 OR user_id IS NULL)',
+      [req.params.id, req.ctx.tenantId, req.ctx.userId],
+    );
     res.json({ data: { ok: true } });
   }),
 );

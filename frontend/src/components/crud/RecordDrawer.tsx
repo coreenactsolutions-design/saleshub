@@ -24,6 +24,7 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
   const isEdit = Boolean(record?.id);
   const [values, setValues] = useState<Record<string, any>>({});
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -33,6 +34,7 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
     });
     setValues(initial);
     setError(null);
+    setConfirmDelete(false);
   }, [open, record, config]);
 
   const save = useMutation({
@@ -123,15 +125,35 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
 
         <div className="drawer-foot">
           {canDelete ? (
-            <button
-              className="btn btn-sm"
-              style={{ color: 'var(--danger)', marginRight: 'auto' }}
-              onClick={() => {
-                if (confirm(`Delete this ${config.singular.toLowerCase()}? This cannot be undone.`)) remove.mutate();
-              }}
-            >
-              <Trash2 size={14} /> Delete
-            </button>
+            confirmDelete ? (
+              <div className="flex items-center gap-1.5 mr-auto">
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                >
+                  <Trash2 size={14} /> {remove.isPending ? 'Deleting…' : 'Confirm delete'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={remove.isPending}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ color: 'var(--danger)', marginRight: 'auto' }}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 size={14} /> Delete
+              </button>
+            )
           ) : null}
           <button className="btn btn-sm" onClick={onClose}>Cancel</button>
           {canWrite ? (

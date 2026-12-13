@@ -1323,7 +1323,7 @@ router.post(
     if (!task) throw notFound('Task not found');
     const item = await one(
       `INSERT INTO task_checklists (tenant_id, task_id, title, assignee_id, sort_order)
-       VALUES ($1,$2,$3,$4,(SELECT COALESCE(MAX(sort_order),0)+1 FROM task_checklists WHERE task_id = $2))
+       VALUES ($1,$2,$3,$4,(SELECT COALESCE(MAX(sort_order),0)+1 FROM task_checklists WHERE tenant_id = $1 AND task_id = $2))
        RETURNING *`,
       [req.ctx.tenantId, req.params.id, title.slice(0, 240), req.body?.assignee_id ?? null],
     );

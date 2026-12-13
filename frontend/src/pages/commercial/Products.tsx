@@ -50,12 +50,31 @@ export default function Products() {
 
 function PriceLists() {
   const { data } = useQuery({ queryKey: ['price-lists'], queryFn: () => api<{ data: any[] }>('/price-lists') });
-  const first = data?.data?.[0];
+  const rows = data?.data ?? [];
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const active = rows.find((r) => r.id === selectedId) ?? rows[0] ?? null;
 
   return (
     <div className="mt-4">
       <ResourcePage config={priceListConfig} />
-      {first ? <PriceListItems priceListId={first.id} name={first.name} /> : null}
+      {rows.length > 0 && active ? (
+        <div className="mt-4 space-y-2">
+          <div className="flex items-center justify-end gap-2">
+            <label className="text-[12px] muted" htmlFor="active-price-list-select">Inspect overrides for:</label>
+            <select
+              id="active-price-list-select"
+              className="select w-auto min-w-[220px]"
+              value={active.id}
+              onChange={(e) => setSelectedId(e.target.value)}
+            >
+              {rows.map((r) => (
+                <option key={r.id} value={r.id}>{r.name} ({r.currency ?? 'INR'})</option>
+              ))}
+            </select>
+          </div>
+          <PriceListItems priceListId={active.id} name={active.name} />
+        </div>
+      ) : null}
     </div>
   );
 }

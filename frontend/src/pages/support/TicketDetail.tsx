@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Lock, MessageSquare, RotateCcw } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { fmtDateTime, relative, titleCase } from '@/lib/format';
 
@@ -16,6 +16,9 @@ export default function TicketDetail() {
   const [comment, setComment] = useState('');
   const [internal, setInternal] = useState(false);
   const [resolution, setResolution] = useState('');
+  const [csat, setCsat] = useState('');
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['ticket', id],
@@ -34,9 +37,34 @@ export default function TicketDetail() {
   });
 
   const resolve = useMutation({
-    mutationFn: () => api(`/tickets/${id}/resolve`, { method: 'POST', body: { resolution } }),
-    onSuccess: () => { refresh(); setResolution(''); push('Ticket resolved'); },
+    mutationFn: () =>
+      api(`/tickets/${id}/resolve`, {
+        method: 'POST',
+        body: { resolution, ...(csat ? { csat: Number(csat) } : {}) },
+      }),
+    onSuccess: () => { refresh(); setResolution(''); setCsat(''); push('Ticket resolved'); },
     onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const closeTicket = useMutation({
+    mutationFn: () => api(`/tickets/${id}/close`, { method: 'POST', body: {} }),
+    onSuccess: () => { refresh(); push('Ticket closed'); },
+    onError: (e: any) => push(e.message ?? 'Could not close ticket', 'error'),
+  });
+
+  const reopenTicket = useMutation({
+    mutationFn: () =>
+      api(`/tickets/${id}/reopen`, {
+        method: 'POST',
+        body: { reason: reopenReason.trim() || 'Reopened for follow-up' },
+      }),
+    onSuccess: () => {
+      refresh();
+      setReopenOpen(false);
+      setReopenReason('');
+      push('Ticket reopened');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not reopen ticket', 'error'),
   });
 
   if (isLoading) return <Spinner />;
@@ -68,6 +96,25 @@ export default function TicketDetail() {
           <Badge value={t.status} />
           <Badge value={t.billing_type} />
           {t.sla_breached ? <span className="badge badge-danger">SLA breached</span> : <span className="badge badge-success">Within SLA</span>}
+          {can('tickets:write') && t.status !== 'closed' ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={closeTicket.isPending}
+              onClick={() => closeTicket.mutate()}
+            >
+              <Lock size={13} /> Close ticket
+            </button>
+          ) : null}
+          {can('tickets:write') && ['resolved', 'closed'].includes(t.status) ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setReopenOpen(true)}
+            >
+              <RotateCcw size={13} /> Reopen
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -152,7 +199,18 @@ export default function TicketDetail() {
             <div className="card card-pad">
               <div className="text-[13px] font-semibold mb-2">Resolve</div>
               <textarea className="textarea" placeholder="Resolution summary (visible to the customer)" value={resolution} onChange={(e) => setResolution(e.target.value)} />
-              <button className="btn btn-primary btn-sm w-full mt-2" disabled={!resolution || resolve.isPending} onClick={() => resolve.mutate()}>
+              <div className="mt-2">
+                <label className="label" htmlFor="ticket-csat">Customer CSAT (optional)</label>
+                <select id="ticket-csat" className="select" value={csat} onChange={(e) => setCsat(e.target.value)}>
+                  <option value="">Not recorded</option>
+                  <option value="5">5 — Very satisfied</option>
+                  <option value="4">4 — Satisfied</option>
+                  <option value="3">3 — Neutral</option>
+                  <option value="2">2 — Dissatisfied</option>
+                  <option value="1">1 — Very dissatisfied</option>
+                </select>
+              </div>
+              <button className="btn btn-primary btn-sm w-full mt-2.5" disabled={!resolution || resolve.isPending} onClick={() => resolve.mutate()}>
                 <CheckCircle2 size={14} /> {resolve.isPending ? 'Resolving…' : 'Mark resolved'}
               </button>
             </div>
@@ -165,6 +223,37 @@ export default function TicketDetail() {
           <RecordTimeline entity="tickets" recordId={id} />
         </div>
       ) : null}
+
+      <Modal
+        open={reopenOpen}
+        title={`Reopen ticket ${t.code}`}
+        onClose={() => !reopenTicket.isPending && setReopenOpen(false)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={reopenTicket.isPending} onClick={() => setReopenOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={reopenTicket.isPending}
+              onClick={() => reopenTicket.mutate()}
+            >
+              {reopenTicket.isPending ? 'Reopening…' : 'Reopen ticket'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">Reason for reopening</label>
+          <textarea
+            className="textarea"
+            rows={3}
+            value={reopenReason}
+            onChange={(e) => setReopenReason(e.target.value)}
+            placeholder="Issue re-occurred in production after deployment…"
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

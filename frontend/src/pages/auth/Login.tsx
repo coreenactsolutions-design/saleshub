@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, Moon, Sun } from 'lucide-react';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { Modal } from '@/components/ui/Primitives';
 
 function CrmGeometricBackground({ isDark }: { isDark: boolean }) {
   const strokeMain = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.13)';
@@ -446,6 +448,15 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotErr, setForgotErr] = useState<string | null>(null);
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
 
   if (me) return <Navigate to="/" replace />;
 
@@ -460,6 +471,73 @@ export default function Login() {
       setError(err.message ?? 'Could not sign in');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openForgot = () => {
+    setForgotEmail(email.trim());
+    setResetCode('');
+    setNewPass('');
+    setConfirmPass('');
+    setForgotErr(null);
+    setForgotMsg(null);
+    setForgotStep('request');
+    setForgotOpen(true);
+  };
+
+  const requestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotErr(null);
+    setForgotMsg(null);
+    setForgotBusy(true);
+    try {
+      const res = await api<{ data: { message: string; demo_reset_code?: string } }>('/auth/forgot-password', {
+        method: 'POST',
+        body: { email: forgotEmail.trim() },
+      });
+      if (res.data?.demo_reset_code) {
+        setResetCode(res.data.demo_reset_code);
+        setForgotMsg(`Demo mode code generated: ${res.data.demo_reset_code}. Enter your new password below.`);
+      } else {
+        setForgotMsg(res.data?.message ?? 'If that email exists, a 6-digit reset code has been sent.');
+      }
+      setForgotStep('reset');
+    } catch (err: any) {
+      setForgotErr(err.message ?? 'Could not request reset code');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const submitReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotErr(null);
+    if (newPass.length < 8) {
+      setForgotErr('Password must be at least 8 characters');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setForgotErr('Passwords do not match');
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      await api('/auth/reset-password', {
+        method: 'POST',
+        body: {
+          email: forgotEmail.trim(),
+          code: resetCode.trim(),
+          newPassword: newPass,
+        },
+      });
+      setEmail(forgotEmail.trim());
+      setPassword('');
+      setForgotOpen(false);
+      setError(null);
+    } catch (err: any) {
+      setForgotErr(err.message ?? 'Could not reset password');
+    } finally {
+      setForgotBusy(false);
     }
   };
 
@@ -534,7 +612,17 @@ export default function Login() {
             </div>
 
             <div>
-              <label className="label" htmlFor="password">Password</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="label" htmlFor="password">Password</label>
+                <button
+                  type="button"
+                  onClick={openForgot}
+                  className="text-[12px] font-medium hover:underline underline-offset-4 mb-1.5"
+                  style={{ color: 'var(--brand)' }}
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <Lock
                   size={15}
@@ -610,6 +698,105 @@ export default function Login() {
       <footer className="relative z-10 px-5 pb-5 text-center text-[12px] muted">
         Lead Capture · Qualification · Pipeline · Approvals · GST Invoicing · Delivery
       </footer>
+
+      <Modal
+        open={forgotOpen}
+        title={forgotStep === 'request' ? 'Reset your password' : 'Enter verification code'}
+        onClose={() => !forgotBusy && setForgotOpen(false)}
+        width={440}
+      >
+        {forgotStep === 'request' ? (
+          <form onSubmit={requestReset} className="space-y-4">
+            <p className="text-[13px] muted">
+              Enter your registered work email and we will issue a 6-digit password reset code.
+            </p>
+            <div>
+              <label className="label" htmlFor="forgot-email">Work email</label>
+              <input
+                id="forgot-email"
+                type="email"
+                className="input"
+                required
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="name@company.com"
+              />
+            </div>
+            {forgotErr ? (
+              <div className="rounded-xl px-3 py-2 text-[12.5px]" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                {forgotErr}
+              </div>
+            ) : null}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn btn-sm" onClick={() => setForgotOpen(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={forgotBusy || !forgotEmail.trim()}>
+                {forgotBusy ? 'Sending…' : 'Send reset code'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={submitReset} className="space-y-3.5">
+            {forgotMsg ? (
+              <div className="rounded-xl px-3 py-2 text-[12.5px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}>
+                {forgotMsg}
+              </div>
+            ) : null}
+            <div>
+              <label className="label" htmlFor="reset-code">6-digit code</label>
+              <input
+                id="reset-code"
+                className="input mono"
+                required
+                maxLength={6}
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value)}
+                placeholder="123456"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="reset-pass">New password</label>
+              <input
+                id="reset-pass"
+                type="password"
+                className="input"
+                required
+                minLength={8}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="At least 8 characters"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="reset-pass-confirm">Confirm new password</label>
+              <input
+                id="reset-pass-confirm"
+                type="password"
+                className="input"
+                required
+                minLength={8}
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+              />
+            </div>
+            {forgotErr ? (
+              <div className="rounded-xl px-3 py-2 text-[12.5px]" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                {forgotErr}
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForgotStep('request')}>
+                Back
+              </button>
+              <div className="flex gap-2">
+                <button type="button" className="btn btn-sm" onClick={() => setForgotOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={forgotBusy}>
+                  {forgotBusy ? 'Resetting…' : 'Update password'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -724,7 +724,7 @@ export default function FloCommandCentre() {
 
                 {(cc.pendingActionsPreview ?? []).length === 0 ? (
                   <div className="text-[12.5px] muted py-3">
-                    No actions awaiting review. Run any of the 8 AI agents to generate reviewable CRM actions.
+                    No actions awaiting review. Run any of the {cc.agents?.length ?? 10} AI agents to generate reviewable CRM actions.
                   </div>
                 ) : (
                   <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
@@ -764,7 +764,7 @@ export default function FloCommandCentre() {
 
                 <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
                   <button type="button" className="btn btn-sm w-full" onClick={() => setTab('agents')}>
-                    Manage all 8 AI agents &amp; approvals <ArrowRight size={13} />
+                    Manage all {cc.agents?.length ?? 10} AI agents &amp; approvals <ArrowRight size={13} />
                   </button>
                 </div>
               </div>
@@ -774,14 +774,14 @@ export default function FloCommandCentre() {
       ) : null}
 
       {/* ================================================================= */}
-      {/* TAB 2: 8 AI AGENTS & HUMAN APPROVAL QUEUE                         */}
+      {/* TAB 2: SPECIALIZED AI AGENTS & HUMAN APPROVAL QUEUE               */}
       {/* ================================================================= */}
       {tab === 'agents' ? (
         <div className="space-y-6">
           <div className="card card-pad flex items-center justify-between gap-4 flex-wrap">
             <div className="max-w-[620px]">
               <div className="text-[15px] font-semibold" style={{ fontFamily: 'var(--display)' }}>
-                8 Specialized Business Agents
+                {cc.agents?.length ?? 10} Specialized Business Agents
               </div>
               <p className="text-[12.5px] muted mt-0.5">
                 Each agent scans live authorized CRM data for its domain, produces grounded insights and draft messages, and queues proposed actions below for human review.

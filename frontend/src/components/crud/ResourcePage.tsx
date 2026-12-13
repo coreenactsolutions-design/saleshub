@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { api, apiBase, qs, tokenStore } from '@/lib/api';
@@ -32,11 +32,12 @@ interface Props {
   children?: (rows: any[], helpers: ResourceRenderHelpers) => React.ReactNode;
   renderRowExtra?: (row: any) => React.ReactNode;
   renderDrawerExtra?: (record: any) => React.ReactNode;
+  initialRecordId?: string;
 }
 
 export function ResourcePage({
   config, title, subtitle, actions, columns, hideCreate, onOpenRecord,
-  extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra,
+  extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra, initialRecordId,
 }: Props) {
   const { can } = useAuth();
   const [q, setQ] = useState('');
@@ -47,6 +48,23 @@ export function ResourcePage({
   const [showFilters, setShowFilters] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
+
+  const openedDeepLink = useRef<string | null>(null);
+
+  const deepLinkRecord = useQuery({
+    queryKey: [config.key, 'detail', initialRecordId],
+    enabled: Boolean(initialRecordId),
+    queryFn: () => api<{ data: any }>(`${config.endpoint}/${initialRecordId}`),
+  });
+
+  useEffect(() => {
+    if (!initialRecordId) return;
+    if (deepLinkRecord.data?.data && openedDeepLink.current !== initialRecordId) {
+      openedDeepLink.current = initialRecordId;
+      setSelected(deepLinkRecord.data.data);
+      setDrawerOpen(true);
+    }
+  }, [initialRecordId, deepLinkRecord.data]);
 
   const params = { q, page, pageSize, sort, dir, ...filters, ...extraQuery };
 

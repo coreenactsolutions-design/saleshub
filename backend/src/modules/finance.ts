@@ -97,8 +97,13 @@ router.get(
     const head = await one(
       `SELECT i.*, a.legal_name AS account_name, a.gstin AS account_gstin, a.pan AS account_pan,
               a.billing_address, a.city AS account_city, a.state AS account_state,
-              a.state_code AS account_state_code, a.credit_terms_days
-         FROM invoices i LEFT JOIN accounts a ON a.id = i.account_id
+              a.state_code AS account_state_code, a.pincode AS account_pincode, a.credit_terms_days,
+              so.code AS sales_order_code, q.code AS quotation_code, pr.code AS project_code
+         FROM invoices i
+         LEFT JOIN accounts a ON a.id = i.account_id
+         LEFT JOIN sales_orders so ON so.id = i.sales_order_id
+         LEFT JOIN quotations q ON q.id = i.quotation_id
+         LEFT JOIN projects pr ON pr.id = i.project_id
         WHERE i.tenant_id = $1 AND i.id = $2`,
       [req.ctx.tenantId, req.params.id],
     );
@@ -111,7 +116,12 @@ router.get(
           WHERE pa.tenant_id = $1 AND pa.invoice_id = $2 ORDER BY p.received_on`,
         [req.ctx.tenantId, req.params.id],
       ),
-      one('SELECT name, legal_name, gstin, pan, address_line1, city, state, state_code FROM tenants WHERE id = $1', [req.ctx.tenantId]),
+      one(
+        `SELECT name, legal_name, gstin, pan, address_line1, city, state, state_code, pincode,
+                brand_color, logo_initials, currency, settings
+           FROM tenants WHERE id = $1`,
+        [req.ctx.tenantId],
+      ),
     ]);
     res.json({ data: { ...head, items, payments, supplier } });
   }),
@@ -170,6 +180,138 @@ router.post(
   }),
 );
 
+router.patch(
+  '/invoices/:id',
+  requirePermission('invoices:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const updated = await withTransaction(async (client) => {
+      const existingRes = await client.query(
+        'SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const inv = existingRes.rows[0];
+      if (!inv) throw notFound('Invoice not found');
+      if (inv.status !== 'draft') {
+        throw conflict('Only draft invoices can be edited');
+      }
+
+      if (b.account_id !== undefined && b.account_id !== null) {
+        const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
+          req.ctx.tenantId, b.account_id,
+        ]);
+        if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
+      }
+
+      const nextPlace = b.place_of_supply !== undefined ? b.place_of_supply : inv.place_of_supply;
+      const nextInterstate = isInterstate(req.ctx.tenantStateCode, nextPlace);
+
+      await client.query(
+        `UPDATE invoices SET
+            account_id = COALESCE($3, account_id),
+            invoice_date = COALESCE($4, invoice_date),
+            due_date = COALESCE($5, due_date),
+            place_of_supply = COALESCE($6, place_of_supply),
+            is_interstate = $7,
+            notes = CASE WHEN $8::boolean THEN $9 ELSE notes END,
+            updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [
+          req.ctx.tenantId,
+          inv.id,
+          b.account_id ?? null,
+          b.invoice_date ?? null,
+          b.due_date ?? null,
+          b.place_of_supply ?? null,
+          nextInterstate,
+          b.notes !== undefined,
+          b.notes ?? null,
+        ],
+      );
+
+      if (Array.isArray(b.items)) {
+        await client.query('DELETE FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2', [
+          req.ctx.tenantId, inv.id,
+        ]);
+        let order = 0;
+        for (const item of b.items) {
+          if (!item?.description) throw badRequest('Every invoice line item requires a description');
+          await client.query(
+            `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
+                  quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
+            [
+              req.ctx.tenantId,
+              inv.id,
+              item.product_id ?? null,
+              item.description,
+              item.hsn_sac ?? null,
+              item.quantity ?? 1,
+              item.unit_price ?? 0,
+              item.discount_pct ?? 0,
+              item.gst_rate ?? 18,
+              order++,
+            ],
+          );
+        }
+      }
+
+      await recalcInvoice(req.ctx.tenantId, inv.id, client);
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'invoices',
+          entityId: inv.id,
+          action: 'update',
+          summary: `Updated draft ${inv.doc_type} ${inv.code}`,
+        },
+        client,
+      );
+      const row = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId, inv.id,
+      ]);
+      return row.rows[0];
+    });
+    res.json({ data: updated });
+  }),
+);
+
+router.delete(
+  '/invoices/:id',
+  requirePermission('invoices:write'),
+  asyncHandler(async (req, res) => {
+    await withTransaction(async (client) => {
+      const existingRes = await client.query(
+        'SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const inv = existingRes.rows[0];
+      if (!inv) throw notFound('Invoice not found');
+      if (inv.status !== 'draft') {
+        throw conflict('Only draft invoices can be deleted');
+      }
+      await client.query('DELETE FROM invoices WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId, inv.id,
+      ]);
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'invoices',
+          entityId: inv.id,
+          action: 'delete',
+          summary: `Deleted draft ${inv.doc_type} ${inv.code}`,
+        },
+        client,
+      );
+    });
+    res.status(204).send();
+  }),
+);
+
 /** Issue a document: a proforma stays non-statutory, a tax invoice becomes a legal document. */
 router.post(
   '/invoices/:id/issue',
@@ -180,6 +322,13 @@ router.post(
     ]);
     if (!inv) throw notFound();
     if (inv.status !== 'draft') throw conflict('Only draft documents can be issued');
+    const itemCount = await one<{ count: string }>(
+      'SELECT COUNT(*)::text AS count FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2',
+      [req.ctx.tenantId, req.params.id],
+    );
+    if (Number(itemCount?.count ?? 0) === 0) {
+      throw badRequest('Add at least one line item before issuing this document');
+    }
     const row = await withTransaction(async (client) => {
       const res2 = await client.query(
         `UPDATE invoices SET status = 'issued', issued_at = now(),
@@ -264,7 +413,10 @@ router.post(
       const items = await client.query('SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order', [
         req.ctx.tenantId, quotation.id,
       ]);
-      const acc = await client.query('SELECT state_code, credit_terms_days FROM accounts WHERE id = $1', [quotation.account_id]);
+      const acc = await client.query(
+        'SELECT state_code, credit_terms_days FROM accounts WHERE id = $1 AND tenant_id = $2',
+        [quotation.account_id, req.ctx.tenantId],
+      );
       const place = quotation.place_of_supply ?? acc.rows[0]?.state_code ?? req.ctx.tenantStateCode;
       const docType = req.body?.doc_type ?? 'tax_invoice';
       const code = await nextCode(req.ctx.tenantId, docType === 'proforma' ? 'proforma' : 'invoice', client);
@@ -509,34 +661,54 @@ router.post(
   requirePermission('payments:write'),
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
-    if (!b.account_id || !b.amount) throw badRequest('Account and amount are required');
+    const amount = Number(b.amount);
+    if (!b.account_id || !Number.isFinite(amount) || amount <= 0) {
+      throw badRequest('Account and a positive payment amount are required');
+    }
     const created = await withTransaction(async (client) => {
+      const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId, b.account_id,
+      ]);
+      if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
+
       const code = await nextCode(req.ctx.tenantId, 'payment', client);
-      const amount = Number(b.amount);
-      const allocations: { invoiceId: string; amount: number }[] = b.allocations ?? [];
+      const allocations: { invoiceId: string; amount: number }[] = Array.isArray(b.allocations) ? b.allocations : [];
+      for (const alloc of allocations) {
+        const aAmt = Number(alloc?.amount);
+        if (!alloc?.invoiceId || !Number.isFinite(aAmt) || aAmt <= 0) {
+          throw badRequest('Each allocation must have a valid invoiceId and positive amount');
+        }
+      }
       const allocated = allocations.reduce((s, a) => s + Number(a.amount), 0);
       if (allocated > amount + 0.01) throw badRequest('Allocations cannot exceed the payment amount');
       const pay = await client.query(
         `INSERT INTO payments (tenant_id, code, account_id, amount, unallocated, mode, reference, received_on, status, notes, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,CURRENT_DATE),$9,$10,$11) RETURNING *`,
-        [req.ctx.tenantId, code, b.account_id, amount, amount - allocated, b.mode ?? 'neft',
+        [req.ctx.tenantId, code, b.account_id, amount, Math.max(0, amount - allocated), b.mode ?? 'neft',
          b.reference ?? null, b.received_on ?? null, b.status ?? 'received', b.notes ?? null, req.ctx.userId],
       );
       for (const alloc of allocations) {
+        const allocAmt = Number(alloc.amount);
         const inv = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
           req.ctx.tenantId, alloc.invoiceId,
         ]);
         const invoice = inv.rows[0];
         if (!invoice) throw badRequest('Invoice not found for allocation');
-        if (Number(alloc.amount) > Number(invoice.balance) + 0.01) {
+        if (invoice.account_id !== b.account_id) {
+          throw badRequest(`Invoice ${invoice.code} belongs to a different account`);
+        }
+        if (['draft', 'void', 'cancelled', 'paid'].includes(invoice.status)) {
+          throw conflict(`Invoice ${invoice.code} cannot accept payments in ${invoice.status} status`);
+        }
+        if (allocAmt > Number(invoice.balance) + 0.01) {
           throw badRequest(`Allocation exceeds the outstanding balance of ${invoice.code}`);
         }
         await client.query(
           `INSERT INTO payment_allocations (tenant_id, payment_id, invoice_id, amount) VALUES ($1,$2,$3,$4)`,
-          [req.ctx.tenantId, pay.rows[0].id, alloc.invoiceId, alloc.amount],
+          [req.ctx.tenantId, pay.rows[0].id, alloc.invoiceId, allocAmt],
         );
-        const newPaid = Number(invoice.amount_paid) + Number(alloc.amount);
-        const newBalance = Number(invoice.total) - newPaid;
+        const newPaid = Number(invoice.amount_paid) + allocAmt;
+        const newBalance = Math.max(0, Number(invoice.total) - newPaid);
         await client.query(
           `UPDATE invoices SET amount_paid = $3, balance = $4,
                   status = CASE WHEN $4 <= 0.01 THEN 'paid' ELSE 'partially_paid' END,
@@ -562,26 +734,41 @@ router.post(
   requirePermission('payments:write'),
   asyncHandler(async (req, res) => {
     const { invoiceId, amount } = req.body ?? {};
-    if (!invoiceId || !amount) throw badRequest('invoiceId and amount are required');
+    const amt = Number(amount);
+    if (!invoiceId || !Number.isFinite(amt) || amt <= 0) {
+      throw badRequest('invoiceId and a positive allocation amount are required');
+    }
     await withTransaction(async (client) => {
       const payRes = await client.query('SELECT * FROM payments WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
         req.ctx.tenantId, req.params.id,
       ]);
       const payment = payRes.rows[0];
       if (!payment) throw notFound();
-      if (Number(amount) > Number(payment.unallocated) + 0.01) throw badRequest('Amount exceeds unallocated balance');
+      if (amt > Number(payment.unallocated) + 0.01) throw badRequest('Amount exceeds unallocated balance');
       const invRes = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
         req.ctx.tenantId, invoiceId,
       ]);
       const invoice = invRes.rows[0];
       if (!invoice) throw notFound('Invoice not found');
+      if (invoice.account_id !== payment.account_id) {
+        throw badRequest(`Invoice ${invoice.code} belongs to a different account`);
+      }
+      if (['draft', 'void', 'cancelled', 'paid'].includes(invoice.status)) {
+        throw conflict(`Invoice ${invoice.code} cannot accept payments in ${invoice.status} status`);
+      }
+      if (amt > Number(invoice.balance) + 0.01) {
+        throw badRequest(`Allocation exceeds the outstanding balance of ${invoice.code}`);
+      }
       await client.query(
         'INSERT INTO payment_allocations (tenant_id, payment_id, invoice_id, amount) VALUES ($1,$2,$3,$4)',
-        [req.ctx.tenantId, payment.id, invoiceId, amount],
+        [req.ctx.tenantId, payment.id, invoiceId, amt],
       );
-      await client.query('UPDATE payments SET unallocated = unallocated - $2 WHERE id = $1', [payment.id, amount]);
-      const newPaid = Number(invoice.amount_paid) + Number(amount);
-      const newBalance = Number(invoice.total) - newPaid;
+      await client.query(
+        'UPDATE payments SET unallocated = GREATEST(0, unallocated - $3) WHERE tenant_id = $1 AND id = $2',
+        [req.ctx.tenantId, payment.id, amt],
+      );
+      const newPaid = Number(invoice.amount_paid) + amt;
+      const newBalance = Math.max(0, Number(invoice.total) - newPaid);
       await client.query(
         `UPDATE invoices SET amount_paid = $3, balance = $4,
                 status = CASE WHEN $4 <= 0.01 THEN 'paid' ELSE 'partially_paid' END, updated_at = now()
@@ -591,7 +778,7 @@ router.post(
       await recordAudit(
         { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
           entity: 'payments', entityId: payment.id, action: 'allocate',
-          summary: `Allocated ${Number(amount).toLocaleString('en-IN')} to ${invoice.code}` },
+          summary: `Allocated ${amt.toLocaleString('en-IN')} to ${invoice.code}` },
         client,
       );
     });

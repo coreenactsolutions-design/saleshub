@@ -16,6 +16,8 @@ export default function AdminTenants() {
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [confirmCode, setConfirmCode] = useState('');
   const [loggingInId, setLoggingInId] = useState<string | null>(null);
+  const [declineTarget, setDeclineTarget] = useState<any | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
 
   const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[] }>('/admin/tenants') });
   const planRequests = useQuery({
@@ -37,13 +39,13 @@ export default function AdminTenants() {
   });
 
   const rejectPlanReq = useMutation({
-    mutationFn: (id: string) => {
-      const reason = window.prompt('Optional reason for declining this plan change:') ?? '';
-      return api(`/admin/plan-requests/${id}/reject`, { method: 'POST', body: { reason } });
-    },
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api(`/admin/plan-requests/${id}/reject`, { method: 'POST', body: { reason } }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['admin-plan-requests'] });
       await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      setDeclineTarget(null);
+      setDeclineReason('');
       push('Plan change request declined');
     },
     onError: (e: any) => push(e.message ?? 'Could not decline plan request', 'error'),
@@ -158,7 +160,7 @@ export default function AdminTenants() {
                     className="btn btn-sm"
                     style={{ color: 'var(--danger)' }}
                     disabled={rejectPlanReq.isPending}
-                    onClick={() => rejectPlanReq.mutate(r.id)}
+                    onClick={() => { setDeclineTarget(r); setDeclineReason(''); }}
                   >
                     <X size={13} /> Decline
                   </button>
@@ -378,6 +380,52 @@ export default function AdminTenants() {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(declineTarget)}
+        title="Decline plan change request"
+        width={420}
+        onClose={() => !rejectPlanReq.isPending && setDeclineTarget(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={rejectPlanReq.isPending}
+              onClick={() => setDeclineTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={rejectPlanReq.isPending}
+              onClick={() => declineTarget && rejectPlanReq.mutate({ id: declineTarget.id, reason: declineReason.trim() })}
+            >
+              {rejectPlanReq.isPending ? 'Declining…' : 'Decline request'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {declineTarget ? (
+            <div className="text-[12.5px] muted">
+              {declineTarget.tenant_name}: {titleCase(declineTarget.current_plan)} → {titleCase(declineTarget.requested_plan)}
+            </div>
+          ) : null}
+          <div>
+            <label className="label">Optional reason</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={declineReason}
+              onChange={(e) => setDeclineReason(e.target.value)}
+              placeholder="Reason shared with workspace administrator…"
+              autoFocus
+            />
+          </div>
+        </div>
       </Modal>
     </div>
   );

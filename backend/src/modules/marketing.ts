@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { asyncHandler, notFound } from '../core/http';
-import { one, query } from '../db';
+import { asyncHandler, badRequest, notFound } from '../core/http';
+import { one, query, withTransaction } from '../db';
 import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
+import { recordAudit } from '../core/audit';
 
 const router = Router();
 router.use(authenticate);
@@ -60,20 +61,110 @@ router.post(
   requirePermission('campaigns:write'),
   asyncHandler(async (req, res) => {
     const { contactIds } = req.body ?? {};
-    if (!Array.isArray(contactIds) || !contactIds.length) return res.json({ data: { added: 0 } });
-    let added = 0;
-    for (const contactId of contactIds) {
-      await query(
-        `INSERT INTO campaign_members (tenant_id, campaign_id, contact_id, status)
-         VALUES ($1,$2,$3,'queued')`,
-        [req.ctx.tenantId, req.params.id, contactId],
-      );
-      added++;
+    if (!Array.isArray(contactIds) || !contactIds.length) {
+      return res.json({ data: { added: 0, skipped_no_consent: 0, skipped_duplicate: 0 } });
     }
-    await query('UPDATE campaigns SET sent = sent + $3 WHERE tenant_id = $1 AND id = $2', [
-      req.ctx.tenantId, req.params.id, added,
-    ]);
-    res.status(201).json({ data: { added } });
+    const result = await withTransaction(async (client) => {
+      const campRes = await client.query<{ id: string; type: string; status: string }>(
+        'SELECT id, type, status FROM campaigns WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const campaign = campRes.rows[0];
+      if (!campaign) throw notFound('Campaign not found');
+
+      const uniqueIds = Array.from(new Set(contactIds.map((v: unknown) => String(v))));
+      const contactsRes = await client.query<{
+        id: string; consent_email: boolean; consent_whatsapp: boolean;
+      }>(
+        'SELECT id, consent_email, consent_whatsapp FROM contacts WHERE tenant_id = $1 AND id = ANY($2::uuid[])',
+        [req.ctx.tenantId, uniqueIds],
+      );
+      const contactMap = new Map(contactsRes.rows.map((c) => [c.id, c]));
+      if (contactMap.size !== uniqueIds.length) {
+        throw badRequest('One or more selected contacts were not found in this workspace');
+      }
+
+      const existingRes = await client.query<{ contact_id: string }>(
+        'SELECT contact_id FROM campaign_members WHERE tenant_id = $1 AND campaign_id = $2',
+        [req.ctx.tenantId, campaign.id],
+      );
+      const existingSet = new Set(existingRes.rows.map((r) => r.contact_id));
+
+      let added = 0;
+      let skipped_no_consent = 0;
+      let skipped_duplicate = 0;
+
+      for (const contactId of uniqueIds) {
+        if (existingSet.has(contactId)) {
+          skipped_duplicate++;
+          continue;
+        }
+        const contact = contactMap.get(contactId)!;
+        if (campaign.type === 'email' && !contact.consent_email) {
+          skipped_no_consent++;
+          continue;
+        }
+        if (campaign.type === 'whatsapp' && !contact.consent_whatsapp) {
+          skipped_no_consent++;
+          continue;
+        }
+        await client.query(
+          `INSERT INTO campaign_members (tenant_id, campaign_id, contact_id, status)
+           VALUES ($1,$2,$3,'queued')`,
+          [req.ctx.tenantId, campaign.id, contactId],
+        );
+        added++;
+      }
+
+      return { added, skipped_no_consent, skipped_duplicate };
+    });
+    res.status(201).json({ data: result });
+  }),
+);
+
+router.post(
+  '/campaigns/:id/dispatch',
+  requirePermission('campaigns:write'),
+  asyncHandler(async (req, res) => {
+    const result = await withTransaction(async (client) => {
+      const campRes = await client.query<{ id: string; name: string; status: string }>(
+        'SELECT id, name, status FROM campaigns WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const campaign = campRes.rows[0];
+      if (!campaign) throw notFound('Campaign not found');
+
+      const sentRes = await client.query(
+        `UPDATE campaign_members SET status = 'sent'
+          WHERE tenant_id = $1 AND campaign_id = $2 AND status = 'queued'
+          RETURNING id`,
+        [req.ctx.tenantId, campaign.id],
+      );
+      const dispatched = sentRes.rows.length;
+      if (dispatched > 0) {
+        await client.query(
+          `UPDATE campaigns
+              SET sent = sent + $3,
+                  status = CASE WHEN status IN ('draft','scheduled') THEN 'running' ELSE status END
+            WHERE tenant_id = $1 AND id = $2`,
+          [req.ctx.tenantId, campaign.id, dispatched],
+        );
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'campaigns',
+            entityId: campaign.id,
+            action: 'dispatch',
+            summary: `Dispatched ${dispatched} queued members for ${campaign.name}`,
+          },
+          client,
+        );
+      }
+      return { dispatched };
+    });
+    res.json({ data: result });
   }),
 );
 

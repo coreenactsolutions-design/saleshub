@@ -109,9 +109,13 @@ router.post(
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
     if (!b.name) throw badRequest('Milestone name is required');
+    const proj = await one('SELECT id FROM projects WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!proj) throw notFound('Project not found');
     const row = await one(
       `INSERT INTO project_milestones (tenant_id, project_id, name, phase, due_on, amount, invoice_pct, status, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE((SELECT MAX(sort_order)+1 FROM project_milestones WHERE project_id = $2),1))
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE((SELECT MAX(sort_order)+1 FROM project_milestones WHERE tenant_id = $1 AND project_id = $2),1))
        RETURNING *`,
       [req.ctx.tenantId, req.params.id, b.name, b.phase ?? 'development', b.due_on ?? null,
        b.amount ?? 0, b.invoice_pct ?? 0, b.status ?? 'pending'],
@@ -125,11 +129,15 @@ router.patch(
   requirePermission('projects:write'),
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
-    const done = b.status === 'done';
+    const statusProvided = b.status !== undefined;
     const row = await one(
       `UPDATE project_milestones SET
           status = COALESCE($4, status),
-          completed_on = CASE WHEN $4 = 'done' THEN COALESCE($5::date, CURRENT_DATE) ELSE completed_on END,
+          completed_on = CASE
+            WHEN $4 = 'done' THEN COALESCE($5::date, CURRENT_DATE)
+            WHEN $4 IS NOT NULL AND $4 <> 'done' THEN NULL
+            ELSE completed_on
+          END,
           amount = COALESCE($6, amount),
           due_on = COALESCE($7, due_on)
         WHERE tenant_id = $1 AND project_id = $2 AND id = $3 RETURNING *`,
@@ -137,7 +145,7 @@ router.patch(
        b.amount ?? null, b.due_on ?? null],
     );
     if (!row) throw notFound();
-    if (done) {
+    if (statusProvided) {
       await query(
         `UPDATE projects SET progress = LEAST(100, ROUND(
             100.0 * (SELECT COUNT(*) FROM project_milestones WHERE tenant_id = $1 AND project_id = $2 AND status = 'done')
@@ -157,6 +165,10 @@ router.post(
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
     if (!b.title) throw badRequest('Task title is required');
+    const proj = await one('SELECT id FROM projects WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!proj) throw notFound('Project not found');
     const row = await one(
       `INSERT INTO project_tasks (tenant_id, project_id, title, assignee_id, status, priority, due_on, estimate_hrs)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,

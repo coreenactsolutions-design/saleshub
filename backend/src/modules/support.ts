@@ -118,6 +118,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const { resolution, csat } = req.body ?? {};
     if (!resolution) throw badRequest('A resolution summary is required');
+    let validCsat: number | null = null;
+    if (csat !== undefined && csat !== null && csat !== '') {
+      const n = Number(csat);
+      if (!Number.isInteger(n) || n < 1 || n > 5) {
+        throw badRequest('CSAT rating must be an integer between 1 and 5');
+      }
+      validCsat = n;
+    }
     const row = await withTransaction(async (client) => {
       const t = await client.query('SELECT * FROM tickets WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [
         req.ctx.tenantId, req.params.id,
@@ -126,12 +134,17 @@ router.post(
       if (!ticket) throw notFound();
       if (ticket.status === 'closed') throw conflict('This ticket is already closed');
       const resolveMins = (Date.now() - new Date(ticket.created_at).getTime()) / 60000;
-      const breached = resolveMins > ticket.sla_resolve_mins;
+      const resolveBreached = resolveMins > ticket.sla_resolve_mins;
+      const effectiveBreached = Boolean(ticket.sla_breached) || resolveBreached;
       await client.query(
-        `UPDATE tickets SET status = 'resolved', resolved_at = now(), sla_breached = $3,
-                csat = COALESCE($4, csat), updated_at = now()
+        `UPDATE tickets
+            SET status = 'resolved',
+                resolved_at = now(),
+                sla_breached = (COALESCE(sla_breached, false) OR $3),
+                csat = COALESCE($4, csat),
+                updated_at = now()
           WHERE tenant_id = $1 AND id = $2`,
-        [req.ctx.tenantId, req.params.id, breached, csat ?? null],
+        [req.ctx.tenantId, req.params.id, resolveBreached, validCsat],
       );
       await client.query(
         `INSERT INTO ticket_comments (tenant_id, ticket_id, author_id, author_name, body, is_internal)
@@ -141,12 +154,84 @@ router.post(
       await recordAudit(
         { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
           entity: 'tickets', entityId: ticket.id, action: 'resolve',
-          summary: `Resolved ${ticket.code}${breached ? ' (SLA breached)' : ' within SLA'}` },
+          summary: `Resolved ${ticket.code}${effectiveBreached ? ' (SLA breached)' : ' within SLA'}` },
         client,
       );
-      return { ok: true, sla_breached: breached, resolution_minutes: Math.round(resolveMins) };
+      return { ok: true, sla_breached: effectiveBreached, resolution_minutes: Math.round(resolveMins) };
     });
     res.json({ data: row });
+  }),
+);
+
+router.post(
+  '/tickets/:id/close',
+  requirePermission('tickets:write'),
+  asyncHandler(async (req, res) => {
+    const ticket = await one<any>('SELECT * FROM tickets WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!ticket) throw notFound();
+    if (ticket.status === 'closed') throw conflict('Ticket is already closed');
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE tickets
+            SET status = 'closed',
+                resolved_at = COALESCE(resolved_at, now()),
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [req.ctx.tenantId, ticket.id],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'tickets',
+          entityId: ticket.id,
+          action: 'close',
+          summary: `Closed ticket ${ticket.code}`,
+        },
+        client,
+      );
+    });
+    res.json({ data: { ok: true } });
+  }),
+);
+
+router.post(
+  '/tickets/:id/reopen',
+  requirePermission('tickets:write'),
+  asyncHandler(async (req, res) => {
+    const reason = String(req.body?.reason ?? 'Reopened for follow-up').trim();
+    const ticket = await one<any>('SELECT * FROM tickets WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!ticket) throw notFound();
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE tickets SET status = 'in_progress', resolved_at = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [req.ctx.tenantId, ticket.id],
+      );
+      await client.query(
+        `INSERT INTO ticket_comments (tenant_id, ticket_id, author_id, author_name, body, is_internal)
+         VALUES ($1,$2,$3,$4,$5,true)`,
+        [req.ctx.tenantId, ticket.id, req.ctx.userId, req.ctx.userName, `Reopened: ${reason}`],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'tickets',
+          entityId: ticket.id,
+          action: 'reopen',
+          summary: `Reopened ticket ${ticket.code}: ${reason}`,
+        },
+        client,
+      );
+    });
+    res.json({ data: { ok: true } });
   }),
 );
 

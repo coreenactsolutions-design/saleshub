@@ -229,13 +229,21 @@ export default function Dashboard() {
     queryFn: () => api<{ data: any[] }>('/team'),
   });
 
+  const [lostTarget, setLostTarget] = useState<{ id: string; name?: string } | null>(null);
+  const [lostReason, setLostReason] = useState('');
+
   const move = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
-      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage } }),
-    onSuccess: () => {
+    mutationFn: ({ id, stage, lostReason: reason }: { id: string; stage: string; lostReason?: string }) =>
+      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage, ...(reason ? { lostReason: reason } : {}) } }),
+    onSuccess: (res: any, vars) => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['ai'] });
+      if (selected?.id === vars.id) {
+        setSelected((prev: any) => (prev ? { ...prev, ...(res?.data ?? {}), stage: vars.stage } : prev));
+      }
+      setLostTarget(null);
+      setLostReason('');
       push('Deal stage updated');
     },
     onError: (e: any) => push(e.message, 'error'),
@@ -1303,9 +1311,8 @@ export default function Dashboard() {
                     disabled={selected.stage === s || !can('opportunities:write')}
                     onClick={() => {
                       if (s === 'lost') {
-                        const reason = prompt('Lost reason (mandatory)') ?? '';
-                        if (!reason.trim()) return;
-                        move.mutate({ id: selected.id, stage: s });
+                        setLostTarget({ id: selected.id, name: selected.name });
+                        setLostReason('');
                       } else {
                         move.mutate({ id: selected.id, stage: s });
                       }
@@ -1322,6 +1329,40 @@ export default function Dashboard() {
           ) : null
         }
       />
+
+      <Modal
+        open={Boolean(lostTarget)}
+        title={lostTarget?.name ? `Mark "${lostTarget.name}" as lost` : 'Mark deal as lost'}
+        onClose={() => !move.isPending && setLostTarget(null)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={move.isPending} onClick={() => setLostTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={!lostReason.trim() || move.isPending}
+              onClick={() => lostTarget && move.mutate({ id: lostTarget.id, stage: 'lost', lostReason: lostReason.trim() })}
+            >
+              {move.isPending ? 'Saving…' : 'Mark as lost'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">Lost reason (mandatory)</label>
+          <textarea
+            className="textarea"
+            rows={3}
+            value={lostReason}
+            onChange={(e) => setLostReason(e.target.value)}
+            placeholder="e.g. Budget frozen, went with incumbent vendor…"
+            autoFocus
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

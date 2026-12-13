@@ -14,16 +14,19 @@ export default function Portal() {
   const [description, setDescription] = useState('');
 
   const accounts = useQuery({ queryKey: ['portal-accounts'], queryFn: () => api<{ data: any[] }>('/portal/accounts') });
+  const rows = accounts.data?.data ?? [];
+  const effectiveAccountId = accountId ?? rows[0]?.id ?? null;
+
   const detail = useQuery({
-    queryKey: ['portal', accountId],
-    enabled: Boolean(accountId),
-    queryFn: () => api<{ data: any }>(`/portal/${accountId}`),
+    queryKey: ['portal', effectiveAccountId],
+    enabled: Boolean(effectiveAccountId),
+    queryFn: () => api<{ data: any }>(`/portal/${effectiveAccountId}`),
   });
 
   const raise = useMutation({
-    mutationFn: () => api(`/portal/${accountId}/tickets`, { method: 'POST', body: { subject, description } }),
+    mutationFn: () => api(`/portal/${effectiveAccountId}/tickets`, { method: 'POST', body: { subject, description } }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['portal', accountId] });
+      qc.invalidateQueries({ queryKey: ['portal', effectiveAccountId] });
       setTicketOpen(false);
       setSubject('');
       setDescription('');
@@ -33,9 +36,6 @@ export default function Portal() {
   });
 
   if (accounts.isLoading) return <Spinner />;
-  const rows = accounts.data?.data ?? [];
-  const selected = accountId ?? rows[0]?.id ?? null;
-  if (!accountId && selected) setAccountId(selected);
   const d = detail.data?.data;
 
   return (
@@ -47,7 +47,7 @@ export default function Portal() {
         </div>
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <Globe size={15} className="shrink-0" style={{ color: 'var(--ink-muted)' }} />
-          <select className="select w-full sm:w-auto max-w-full" value={selected ?? ''} onChange={(e) => setAccountId(e.target.value)}>
+          <select className="select w-full sm:w-auto max-w-full" value={effectiveAccountId ?? ''} onChange={(e) => setAccountId(e.target.value)}>
             {rows.map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
           </select>
         </div>

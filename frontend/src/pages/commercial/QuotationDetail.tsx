@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, FileDown, Plus, Send, ShoppingCart, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, FileDown, Plus, Send, ShoppingCart, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, inr } from '@/lib/format';
 
 interface Item {
@@ -25,6 +25,8 @@ export default function QuotationDetail() {
   const { push } = useToast();
   const [items, setItems] = useState<Item[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['quotation', id],
@@ -69,6 +71,23 @@ export default function QuotationDetail() {
         if (redirect) navigate(redirect);
       })
       .catch((e) => push(e.message, 'error'));
+
+  const reject = useMutation({
+    mutationFn: () =>
+      api(`/quotations/${id}/reject`, {
+        method: 'POST',
+        body: { comments: rejectReason.trim() || undefined },
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quotation', id] });
+      qc.invalidateQueries({ queryKey: ['quotations'] });
+      qc.invalidateQueries({ queryKey: ['approvals'] });
+      setRejectOpen(false);
+      setRejectReason('');
+      push('Quotation declined');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not decline quotation', 'error'),
+  });
 
   const totals = useMemo(() => {
     const interstate = data?.data?.place_of_supply
@@ -137,9 +156,14 @@ export default function QuotationDetail() {
             </button>
           ) : null}
           {['draft', 'sent'].includes(q.status) && can('quotations:approve') ? (
-            <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/approve`, 'Quotation approved')}>
-              <Check size={14} /> Approve
-            </button>
+            <>
+              <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/approve`, 'Quotation approved')}>
+                <Check size={14} /> Approve
+              </button>
+              <button className="btn btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setRejectOpen(true)}>
+                <X size={14} /> Decline
+              </button>
+            </>
           ) : null}
           {q.status === 'approved' && can('orders:write') ? (
             <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/convert-to-order`, 'Sales order created', '/sales-orders')}>
@@ -285,6 +309,37 @@ export default function QuotationDetail() {
           </div>
         </div>
       </div>
+
+      <Modal
+        open={rejectOpen}
+        title={`Decline quotation ${q.code}`}
+        onClose={() => !reject.isPending && setRejectOpen(false)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={reject.isPending} onClick={() => setRejectOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={reject.isPending}
+              onClick={() => reject.mutate()}
+            >
+              {reject.isPending ? 'Declining…' : 'Decline quotation'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">Reason / feedback (optional)</label>
+          <textarea
+            className="textarea"
+            rows={3}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Margin too low, revise payment terms…"
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

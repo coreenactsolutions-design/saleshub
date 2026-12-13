@@ -308,3 +308,38 @@ export async function sendPlanChangeDecisionEmail(params: {
       `,
   });
 }
+
+export async function sendPasswordResetEmail(params: {
+  to: string;
+  fullName: string;
+  code: string;
+}): Promise<boolean> {
+  return sendMail({
+    to: params.to,
+    subject: 'Flo360 password reset verification code',
+    text: [
+      `Hi ${params.fullName},`,
+      '',
+      `Use the following verification code to reset your Flo360 password (valid for 15 minutes):`,
+      '',
+      `  ${params.code}`,
+      '',
+      'If you did not request a password reset, you can safely ignore this email.',
+    ].join('\n'),
+    html: `
+      <div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">Reset Your Flo360 Password</h2>
+        <p style="margin:0 0 16px;color:#475569;font-size:14px;">
+          Hi ${escapeHtml(params.fullName)}, use this 6-digit verification code within 15 minutes to reset your password:
+        </p>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 18px;text-align:center;font-size:24px;font-weight:700;letter-spacing:6px;color:#0f172a;margin-bottom:16px;">
+          ${escapeHtml(params.code)}
+        </div>
+        <p style="margin:0;color:#64748b;font-size:12px;">
+          If you did not request this reset, no further action is required.
+        </p>
+      </div>
+    `,
+  });
+}
+

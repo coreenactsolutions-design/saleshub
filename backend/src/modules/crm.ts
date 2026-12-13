@@ -395,7 +395,15 @@ router.post(
 
       // 1. Account: reuse or create
       let accId = accountId ?? null;
-      if (!accId) {
+      if (accId) {
+        const existingAcc = await client.query<{ id: string }>(
+          'SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2',
+          [req.ctx.tenantId, accId],
+        );
+        if (!existingAcc.rows[0]) {
+          throw badRequest('Selected account not found in this workspace');
+        }
+      } else {
         const code = await nextCode(req.ctx.tenantId, 'account', client);
         const acc = await client.query(
           `INSERT INTO accounts (tenant_id, code, legal_name, trading_name, industry, website, phone, email,
@@ -412,7 +420,6 @@ router.post(
 
       // 2. Contact
       const nameParts = String(lead.contact_name).trim().split(' ');
-      const code2 = await nextCode(req.ctx.tenantId, 'contact', client);
       const contact = await client.query(
         `INSERT INTO contacts (tenant_id, account_id, first_name, last_name, designation, email, phone,
                                mobile, decision_maker, owner_id)
@@ -537,7 +544,6 @@ router.use(
     name: 'contacts',
     table: 'contacts',
     permission: 'contacts',
-    codeSeq: 'contact',
     fields: {
       account_id: 'uuid', first_name: 'text', middle_name: 'text', last_name: 'text',
       designation: 'text', department: 'text', email: 'text', phone: 'text', mobile: 'text',

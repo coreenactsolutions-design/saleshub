@@ -105,3 +105,64 @@ export const badgeClass = (status?: string | null) => {
   const t = tone(status);
   return t === 'neutral' ? 'badge' : `badge badge-${t}`;
 };
+
+const GST_STATES: Record<string, string> = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh',
+  '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan',
+  '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh',
+  '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura',
+  '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand',
+  '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat',
+  '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka',
+  '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu',
+  '34': 'Puducherry', '35': 'Andaman & Nicobar Islands', '36': 'Telangana',
+  '37': 'Andhra Pradesh', '38': 'Ladakh',
+};
+
+export const gstStateLabel = (code?: string | null, fallbackState?: string | null) => {
+  if (!code && !fallbackState) return '—';
+  const norm = code ? code.padStart(2, '0') : '';
+  const mapped = norm ? GST_STATES[norm] : undefined;
+  const name = mapped ?? fallbackState ?? '';
+  if (norm && name) return `${norm} — ${name}`;
+  return norm || name || '—';
+};
+
+const ONES = [
+  '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+  'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+  'Seventeen', 'Eighteen', 'Nineteen',
+];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function wordsBelowThousand(n: number): string {
+  if (n === 0) return '';
+  if (n < 20) return ONES[n];
+  if (n < 100) return `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`;
+  return `${ONES[Math.floor(n / 100)]} Hundred${n % 100 ? ` ${wordsBelowThousand(n % 100)}` : ''}`;
+}
+
+function intToIndianWords(n: number): string {
+  if (n === 0) return 'Zero';
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rest = n % 1000;
+  if (crore) parts.push(`${intToIndianWords(crore)} Crore`);
+  if (lakh) parts.push(`${wordsBelowThousand(lakh)} Lakh`);
+  if (thousand) parts.push(`${wordsBelowThousand(thousand)} Thousand`);
+  if (rest) parts.push(wordsBelowThousand(rest));
+  return parts.join(' ');
+}
+
+export const inrWords = (value: number | string | null | undefined) => {
+  const raw = Number(value ?? 0);
+  if (!Number.isFinite(raw) || raw < 0) return 'INR Zero Only';
+  const whole = Math.floor(raw + 1e-6);
+  const paise = Math.round((raw - whole) * 100);
+  const rupeePart = `INR ${intToIndianWords(whole)}`;
+  if (paise > 0) return `${rupeePart} and ${wordsBelowThousand(paise)} Paise Only`;
+  return `${rupeePart} Only`;
+};
+

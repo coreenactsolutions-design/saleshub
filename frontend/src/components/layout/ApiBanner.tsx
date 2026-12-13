@@ -61,7 +61,7 @@ export function ApiBanner({ compact }: { compact?: boolean }) {
 
   return (
     <div
-      className="card mb-4"
+      className="card mb-4 no-print"
       style={{
         borderColor: 'color-mix(in srgb, var(--danger) 45%, var(--line))',
         background: 'var(--danger-soft)',

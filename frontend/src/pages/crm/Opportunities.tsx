@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Columns3, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
 import { api, qs } from '@/lib/api';
@@ -9,7 +9,7 @@ import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
-import { Avatar, Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { Avatar, Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
 
 const STAGE_LABEL: Record<string, string> = {
@@ -31,7 +31,9 @@ export default function Opportunities() {
   const { push } = useToast();
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
+  const { id: routeOppId } = useParams();
   const isMine = searchParams.get('mine') === '1';
+  const openedDeepLink = useRef<string | null>(null);
 
   const [view, setView] = useState<'kanban' | 'list'>('kanban');
   const [mobileStage, setMobileStage] = useState<string>('all');
@@ -40,6 +42,22 @@ export default function Opportunities() {
   const [selected, setSelected] = useState<any | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [lostTarget, setLostTarget] = useState<{ id: string; name?: string } | null>(null);
+  const [lostReason, setLostReason] = useState('');
+
+  const deepLinkOpp = useQuery({
+    queryKey: ['opportunities', 'detail', routeOppId],
+    enabled: Boolean(routeOppId),
+    queryFn: () => api<{ data: any }>(`/opportunities/${routeOppId}`),
+  });
+
+  useEffect(() => {
+    if (routeOppId && deepLinkOpp.data?.data && openedDeepLink.current !== routeOppId) {
+      openedDeepLink.current = routeOppId;
+      setSelected(deepLinkOpp.data.data);
+      setDrawerOpen(true);
+    }
+  }, [routeOppId, deepLinkOpp.data]);
 
   const board = useQuery({
     queryKey: ['opportunities', 'board'],
@@ -57,12 +75,17 @@ export default function Opportunities() {
   });
 
   const move = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
-      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage } }),
-    onSuccess: () => {
+    mutationFn: ({ id, stage, lostReason: reason }: { id: string; stage: string; lostReason?: string }) =>
+      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage, ...(reason ? { lostReason: reason } : {}) } }),
+    onSuccess: (res: any, vars) => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['ai'] });
+      if (selected?.id === vars.id) {
+        setSelected((prev: any) => (prev ? { ...prev, ...(res?.data ?? {}), stage: vars.stage } : prev));
+      }
+      setLostTarget(null);
+      setLostReason('');
       push('Stage updated');
     },
     onError: (e: any) => push(e.message, 'error'),
@@ -330,6 +353,7 @@ export default function Opportunities() {
         config={RESOURCES.opportunities}
         record={selected}
         open={drawerOpen}
+        onSaved={(row) => setSelected(row)}
         onClose={() => { setDrawerOpen(false); setDrawerTab('stage'); }}
         extra={
           selected?.id ? (
@@ -359,9 +383,8 @@ export default function Opportunities() {
                         disabled={selected.stage === s || !can('opportunities:write')}
                         onClick={() => {
                           if (s === 'lost') {
-                            const reason = prompt('Lost reason (mandatory)') ?? '';
-                            if (!reason.trim()) return;
-                            move.mutate({ id: selected.id, stage: s });
+                            setLostTarget({ id: selected.id, name: selected.name });
+                            setLostReason('');
                           } else {
                             move.mutate({ id: selected.id, stage: s });
                           }
@@ -388,6 +411,40 @@ export default function Opportunities() {
           ) : null
         }
       />
+
+      <Modal
+        open={Boolean(lostTarget)}
+        title={lostTarget?.name ? `Mark "${lostTarget.name}" as lost` : 'Mark opportunity as lost'}
+        onClose={() => !move.isPending && setLostTarget(null)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={move.isPending} onClick={() => setLostTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={!lostReason.trim() || move.isPending}
+              onClick={() => lostTarget && move.mutate({ id: lostTarget.id, stage: 'lost', lostReason: lostReason.trim() })}
+            >
+              {move.isPending ? 'Saving…' : 'Mark as lost'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">Lost reason (mandatory)</label>
+          <textarea
+            className="textarea"
+            rows={3}
+            value={lostReason}
+            onChange={(e) => setLostReason(e.target.value)}
+            placeholder="e.g. Budget frozen, went with incumbent vendor, pricing mismatch…"
+            autoFocus
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

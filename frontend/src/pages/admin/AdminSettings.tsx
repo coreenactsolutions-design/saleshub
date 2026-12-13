@@ -15,7 +15,10 @@ export default function AdminSettings() {
 
   const save = useMutation({
     mutationFn: () => api('/admin/settings', { method: 'PATCH', body: form }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      await qc.invalidateQueries({ queryKey: ['invoice'] });
+      setForm(null);
       push('Workspace settings saved');
       void refresh();
     },
@@ -44,7 +47,11 @@ export default function AdminSettings() {
   const plans: any[] = settings.data?.data?.plans ?? [];
   const isSuperAdmin = Boolean(me?.user?.is_platform_admin);
   const values = form ?? tenant;
+  const invSettings: Record<string, any> = (values.settings && typeof values.settings === 'object') ? values.settings : {};
   const set = (k: string, v: any) => setForm({ ...values, [k]: v });
+  const setSetting = (k: string, v: any) => setForm({ ...values, settings: { ...invSettings, [k]: v } });
+  const previewColor = /^#[0-9a-f]{6}$/i.test(String(values.brand_color ?? '').trim()) ? String(values.brand_color).trim() : '#4f46e5';
+  const previewMonogram = (values.logo_initials || values.name?.slice(0, 2) || 'FL').toUpperCase().slice(0, 3);
 
   return (
     <div>
@@ -105,15 +112,139 @@ export default function AdminSettings() {
 
         <div className="space-y-4">
           <div className="card card-pad">
-            <div className="text-[14px] font-semibold mb-3">Branding</div>
+            <div className="text-[14px] font-semibold mb-3">Branding & invoice identity</div>
+            <div className="rounded-xl border p-3.5 mb-3" style={{ borderColor: 'var(--line)', background: '#ffffff', color: '#111827' }}>
+              <div style={{ height: 4, background: previewColor, borderRadius: 4, marginBottom: 10 }} />
+              <div className="flex items-center gap-3">
+                <div
+                  className="grid place-items-center rounded-[9px] font-bold text-[13px] shrink-0"
+                  style={{ width: 36, height: 36, background: previewColor, color: '#ffffff' }}
+                >
+                  {previewMonogram}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-bold truncate">{values.legal_name || values.name || 'Workspace Legal Name'}</div>
+                  <div className="text-[11px] text-[#525866] truncate">
+                    {invSettings.invoice_tagline || `GSTIN ${values.gstin || '—'} · Tax Invoice header preview`}
+                  </div>
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Brand colour</label>
-                <input className="input" type="color" value={values.brand_color ?? '#4f46e5'} onChange={(e) => set('brand_color', e.target.value)} style={{ padding: 4 }} />
+                <input className="input" type="color" value={previewColor} onChange={(e) => set('brand_color', e.target.value)} style={{ padding: 4 }} />
               </div>
               <div>
                 <label className="label">Logo initials</label>
                 <input className="input" value={values.logo_initials ?? ''} onChange={(e) => set('logo_initials', e.target.value.toUpperCase())} maxLength={3} />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="label">Invoice header tagline</label>
+                <input
+                  className="input"
+                  value={invSettings.invoice_tagline ?? ''}
+                  onChange={(e) => setSetting('invoice_tagline', e.target.value)}
+                  placeholder="Enterprise Retail & GST Systems"
+                />
+              </div>
+              <div>
+                <label className="label">Signatory name</label>
+                <input
+                  className="input"
+                  value={invSettings.signatory_name ?? ''}
+                  onChange={(e) => setSetting('signatory_name', e.target.value)}
+                  placeholder="Authorised person"
+                />
+              </div>
+              <div>
+                <label className="label">Signatory title</label>
+                <input
+                  className="input"
+                  value={invSettings.signatory_title ?? ''}
+                  onChange={(e) => setSetting('signatory_title', e.target.value)}
+                  placeholder="Director / Finance Head"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="card card-pad">
+            <div className="text-[14px] font-semibold mb-3">Bank & invoice remittance</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="label">Beneficiary account name</label>
+                <input
+                  className="input"
+                  value={invSettings.bank_account_name ?? ''}
+                  onChange={(e) => setSetting('bank_account_name', e.target.value)}
+                  placeholder={values.legal_name || 'Same as legal name'}
+                />
+              </div>
+              <div>
+                <label className="label">Bank name</label>
+                <input
+                  className="input"
+                  value={invSettings.bank_name ?? ''}
+                  onChange={(e) => setSetting('bank_name', e.target.value)}
+                  placeholder="HDFC Bank"
+                />
+              </div>
+              <div>
+                <label className="label">Branch</label>
+                <input
+                  className="input"
+                  value={invSettings.bank_branch ?? ''}
+                  onChange={(e) => setSetting('bank_branch', e.target.value)}
+                  placeholder="MG Road, Bengaluru"
+                />
+              </div>
+              <div>
+                <label className="label">Account number</label>
+                <input
+                  className="input mono"
+                  value={invSettings.bank_account_no ?? ''}
+                  onChange={(e) => setSetting('bank_account_no', e.target.value)}
+                  placeholder="50200012345678"
+                />
+              </div>
+              <div>
+                <label className="label">IFSC code</label>
+                <input
+                  className="input mono"
+                  value={invSettings.bank_ifsc ?? ''}
+                  onChange={(e) => setSetting('bank_ifsc', e.target.value.toUpperCase())}
+                  placeholder="HDFC0000123"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="label">UPI ID (optional)</label>
+                <input
+                  className="input mono"
+                  value={invSettings.upi_id ?? ''}
+                  onChange={(e) => setSetting('upi_id', e.target.value)}
+                  placeholder="billing@company"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="label">Default invoice terms</label>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  value={invSettings.invoice_terms ?? ''}
+                  onChange={(e) => setSetting('invoice_terms', e.target.value)}
+                  placeholder="Payment due within 30 days. Interest at 18% p.a. may apply after due date."
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="inline-flex items-center gap-2 text-[12.5px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={invSettings.show_flo_badge !== false}
+                    onChange={(e) => setSetting('show_flo_badge', e.target.checked)}
+                  />
+                  Show Flo360 branding colophon in printed invoice footer
+                </label>
               </div>
             </div>
           </div>

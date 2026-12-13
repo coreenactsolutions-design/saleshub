@@ -1,4 +1,5 @@
 import { Request, Router } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { one, query, withTransaction } from '../db';
@@ -6,7 +7,7 @@ import { authenticate, loadContext, signToken } from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
 import { getPlanSpec } from '../core/plans';
-import { sendAdminApprovalRequestEmail } from '../core/mailer';
+import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendPasswordResetEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 
 const router = Router();
@@ -313,12 +314,13 @@ router.post(
     if (!config.demoMode) throw unauthorized('Demo sign-in is disabled');
     const { email } = req.body ?? {};
     const user = await one<{
-      id: string; full_name: string; email: string; is_platform_admin: boolean; token_version: number;
+      id: string; full_name: string; email: string; status: string; is_platform_admin: boolean; token_version: number;
     }>(
-      'SELECT id, full_name, email, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
+      'SELECT id, full_name, email, status, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
       [email],
     );
     if (!user) throw unauthorized('Unknown demo account');
+    if (user.status !== 'active') throw unauthorized('This account has been disabled.');
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (!tenants.length) throw unauthorized('No workspace for this demo account');
     const chosen = tenants[0];
@@ -546,6 +548,136 @@ router.post(
     });
 
     res.json({ data: { ok: true, token: freshToken } });
+  }),
+);
+
+router.post(
+  '/forgot-password',
+  asyncHandler(async (req, res) => {
+    const cleanEmail = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw badRequest('Please enter a valid work email address');
+    }
+
+    const user = await one<{
+      id: string; full_name: string; email: string; recovery_email: string | null; status: string;
+    }>(
+      'SELECT id, full_name, email, recovery_email, status FROM users WHERE lower(email) = lower($1)',
+      [cleanEmail],
+    );
+
+    const genericMessage = 'If an active account matches that email, a 6-digit verification code has been sent.';
+    if (!user || user.status !== 'active') {
+      return res.json({ data: { ok: true, message: genericMessage } });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const tokenHash = crypto.createHash('sha256').update(code).digest('hex');
+
+    await withTransaction(async (client) => {
+      await client.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id],
+      );
+      await client.query(
+        `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, now() + interval '15 minutes')`,
+        [user.id, tokenHash],
+      );
+    });
+
+    const destination = (user.recovery_email && user.recovery_email.trim()) || user.email;
+    const emailSent = await sendPasswordResetEmail({
+      to: destination,
+      fullName: user.full_name,
+      code,
+    });
+
+    res.json({
+      data: {
+        ok: true,
+        message: genericMessage,
+        ...(config.demoMode && !isSmtpConfigured() ? { demo_reset_code: code, emailSent } : {}),
+      },
+    });
+  }),
+);
+
+router.post(
+  '/reset-password',
+  asyncHandler(async (req, res) => {
+    const cleanEmail = String(req.body?.email ?? '').trim().toLowerCase();
+    const code = String(req.body?.code ?? '').trim();
+    const newPassword = String(req.body?.newPassword ?? '');
+
+    if (!cleanEmail || !code || !newPassword) {
+      throw badRequest('Email, verification code, and new password are required');
+    }
+    if (newPassword.length < 8) {
+      throw badRequest('New password must be at least 8 characters');
+    }
+
+    const user = await one<{ id: string; full_name: string; status: string }>(
+      'SELECT id, full_name, status FROM users WHERE lower(email) = lower($1)',
+      [cleanEmail],
+    );
+    if (!user || user.status !== 'active') {
+      throw badRequest('Invalid or expired reset code');
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(code).digest('hex');
+    const hash = await bcrypt.hash(newPassword, 10);
+
+    await withTransaction(async (client) => {
+      const tokRes = await client.query<{ id: string }>(
+        `SELECT id FROM password_reset_tokens
+          WHERE user_id = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > now()
+          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+        [user.id, tokenHash],
+      );
+      if (!tokRes.rows[0]) {
+        throw badRequest('Invalid or expired reset code');
+      }
+
+      await client.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id],
+      );
+      await client.query(
+        `UPDATE users
+            SET password_hash = $2,
+                password_changed_at = now(),
+                token_version = COALESCE(token_version, 1) + 1
+          WHERE id = $1`,
+        [user.id, hash],
+      );
+      await client.query(
+        'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND is_revoked = false',
+        [user.id],
+      );
+
+      const firstMembership = await client.query<{ tenant_id: string }>(
+        'SELECT tenant_id FROM tenant_users WHERE user_id = $1 LIMIT 1',
+        [user.id],
+      );
+      if (firstMembership.rows[0]) {
+        await recordAudit(
+          {
+            tenantId: firstMembership.rows[0].tenant_id,
+            userId: user.id,
+            userName: user.full_name,
+            entity: 'auth',
+            entityId: user.id,
+            action: 'password_reset',
+            summary: 'Completed password reset and revoked active sessions',
+            ip: clientIp(req),
+          },
+          client,
+        );
+      }
+    });
+
+    res.json({ data: { ok: true, message: 'Password updated. Please sign in with your new password.' } });
   }),
 );
 

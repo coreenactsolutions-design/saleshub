@@ -167,10 +167,37 @@ router.patch(
         'SELECT * FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE',
         [req.ctx.tenantId, req.params.userId],
       );
-      if (!m.rows[0]) throw notFound('Membership not found');
+      const current = m.rows[0];
+      if (!current) throw notFound('Membership not found');
       if (req.params.userId === req.ctx.userId && status === 'disabled') {
         throw conflict('You cannot disable your own access');
       }
+      if (status !== undefined && !['active', 'invited', 'disabled'].includes(String(status))) {
+        throw badRequest('Invalid member status');
+      }
+
+      const prevOccupied = current.status !== 'disabled';
+      const nextStatus = status ?? current.status;
+      const nextOccupied = nextStatus !== 'disabled';
+
+      if (!prevOccupied && nextOccupied) {
+        const sub = await client.query<{ seats: number; seats_used: number }>(
+          'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+          [req.ctx.tenantId],
+        );
+        if (sub.rows[0] && sub.rows[0].seats_used >= sub.rows[0].seats) {
+          throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${sub.rows[0].seats}). Upgrade your plan or remove inactive members.`);
+        }
+        await client.query('UPDATE subscriptions SET seats_used = seats_used + 1 WHERE tenant_id = $1', [
+          req.ctx.tenantId,
+        ]);
+      } else if (prevOccupied && !nextOccupied) {
+        await client.query(
+          'UPDATE subscriptions SET seats_used = GREATEST(0, seats_used - 1) WHERE tenant_id = $1',
+          [req.ctx.tenantId],
+        );
+      }
+
       const updated = await client.query(
         `UPDATE tenant_users
             SET role_id = COALESCE($3, role_id),
@@ -225,14 +252,31 @@ router.delete(
   requirePermission('users:write'),
   asyncHandler(async (req, res) => {
     if (req.params.userId === req.ctx.userId) throw conflict('You cannot remove your own access');
-    const deleted = await query(
-      'DELETE FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 RETURNING id',
-      [req.ctx.tenantId, req.params.userId],
-    );
-    if (!deleted.length) throw notFound();
-    await query('UPDATE subscriptions SET seats_used = GREATEST(0, seats_used - 1) WHERE tenant_id = $1', [
-      req.ctx.tenantId,
-    ]);
+    await withTransaction(async (client) => {
+      const deleted = await client.query<{ id: string; status: string }>(
+        'DELETE FROM tenant_users WHERE tenant_id = $1 AND user_id = $2 RETURNING id, status',
+        [req.ctx.tenantId, req.params.userId],
+      );
+      if (!deleted.rows.length) throw notFound();
+      if (deleted.rows[0].status !== 'disabled') {
+        await client.query(
+          'UPDATE subscriptions SET seats_used = GREATEST(0, seats_used - 1) WHERE tenant_id = $1',
+          [req.ctx.tenantId],
+        );
+      }
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'users',
+          entityId: req.params.userId,
+          action: 'remove',
+          summary: 'Removed user from workspace',
+        },
+        client,
+      );
+    });
     res.status(204).send();
   }),
 );
@@ -320,10 +364,11 @@ router.post(
     }
     const chosenPassword = trimmedPassword || 'Welcome@123';
     const created = await withTransaction(async (client) => {
+      const planSpec = getPlanSpec(typeof plan === 'string' ? plan : 'growth');
       const tenant = await client.query(
         `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active') RETURNING *`,
-        [code, name, legalName ?? name, mode ?? 'saas', plan ?? 'growth', gstin ?? null,
+        [code, name, legalName ?? name, mode ?? 'saas', planSpec.code, gstin ?? null,
          stateCode ?? '29', name.slice(0, 2).toUpperCase()],
       );
       const tenantId = tenant.rows[0].id;
@@ -335,9 +380,9 @@ router.post(
         );
       }
       await client.query(
-        `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, renews_on)
-         VALUES ($1,$2,$3,$4,0,'active', CURRENT_DATE + INTERVAL '1 year')`,
-        [tenantId, plan ?? 'growth', modules ?? MODULE_ENTITLEMENTS, 10],
+        `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, mrr, status, renews_on)
+         VALUES ($1,$2,$3,$4,0,$5,'active', CURRENT_DATE + INTERVAL '1 year')`,
+        [tenantId, planSpec.code, modules ?? planSpec.modules, planSpec.seats, planSpec.mrr],
       );
       let createdNewUser = false;
       if (adminEmail) {
@@ -872,7 +917,8 @@ router.patch(
           state_code = COALESCE($6, state_code), address_line1 = COALESCE($7, address_line1),
           city = COALESCE($8, city), state = COALESCE($9, state), pincode = COALESCE($10, pincode),
           brand_color = COALESCE($11, brand_color), logo_initials = COALESCE($12, logo_initials),
-          settings = COALESCE($13, settings), updated_at = now()
+          settings = CASE WHEN $13::jsonb IS NULL THEN settings ELSE COALESCE(settings, '{}'::jsonb) || $13::jsonb END,
+          updated_at = now()
         WHERE id = $1 RETURNING *`,
       [req.ctx.tenantId, b.name ?? null, b.legal_name ?? null, b.gstin ?? null, b.pan ?? null,
        b.state_code ?? null, b.address_line1 ?? null, b.city ?? null, b.state ?? null,
@@ -989,7 +1035,15 @@ router.post(
         targetRoleId = adminRole.rows[0]?.id ?? null;
       }
 
-      if (!targetRoleId) {
+      if (targetRoleId) {
+        const validRole = await client.query<{ id: string }>(
+          'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
+          [targetRoleId, targetTenantId],
+        );
+        if (!validRole.rows[0]) {
+          throw badRequest('Selected role does not belong to the target workspace');
+        }
+      } else {
         const defaultRole = await client.query<{ id: string }>(
           `SELECT id FROM roles
             WHERE tenant_id = $1 AND code IN ('sales_director', 'sales_manager', 'tenant_admin', 'account_executive')
@@ -1030,6 +1084,13 @@ router.post(
         [targetTenantId, user.id],
       );
       if (!existingMember.rows[0]) {
+        const sub = await client.query<{ seats: number; seats_used: number }>(
+          'SELECT seats, seats_used FROM subscriptions WHERE tenant_id = $1 FOR UPDATE',
+          [targetTenantId],
+        );
+        if (sub.rows[0] && sub.rows[0].seats_used >= sub.rows[0].seats) {
+          throw conflict(`Seat limit reached (${sub.rows[0].seats_used}/${sub.rows[0].seats}) for the selected workspace.`);
+        }
         await client.query(
           `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
            VALUES ($1,$2,$3,$4,'active')`,

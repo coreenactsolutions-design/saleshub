@@ -14,6 +14,11 @@ export default function ProjectDetail() {
   const { push } = useToast();
   const qc = useQueryClient();
   const [taskTitle, setTaskTitle] = useState('');
+  const [milestoneOpen, setMilestoneOpen] = useState(false);
+  const [milestoneName, setMilestoneName] = useState('');
+  const [milestonePhase, setMilestonePhase] = useState('development');
+  const [milestoneDue, setMilestoneDue] = useState('');
+  const [milestoneAmount, setMilestoneAmount] = useState('0');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project', id],
@@ -25,10 +30,35 @@ export default function ProjectDetail() {
     qc.invalidateQueries({ queryKey: ['projects'] });
   };
 
-  const completeMilestone = useMutation({
-    mutationFn: (milestoneId: string) =>
-      api(`/projects/${id}/milestones/${milestoneId}`, { method: 'PATCH', body: { status: 'done' } }),
-    onSuccess: () => { refresh(); push('Milestone completed'); },
+  const toggleMilestone = useMutation({
+    mutationFn: ({ milestoneId, status }: { milestoneId: string; status: 'done' | 'pending' }) =>
+      api(`/projects/${id}/milestones/${milestoneId}`, { method: 'PATCH', body: { status } }),
+    onSuccess: (_res, vars) => {
+      refresh();
+      push(vars.status === 'done' ? 'Milestone completed' : 'Milestone reopened');
+    },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const addMilestone = useMutation({
+    mutationFn: () =>
+      api(`/projects/${id}/milestones`, {
+        method: 'POST',
+        body: {
+          name: milestoneName.trim(),
+          phase: milestonePhase,
+          due_on: milestoneDue || null,
+          amount: Number(milestoneAmount || 0),
+        },
+      }),
+    onSuccess: () => {
+      refresh();
+      setMilestoneOpen(false);
+      setMilestoneName('');
+      setMilestoneDue('');
+      setMilestoneAmount('0');
+      push('Milestone added');
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -48,6 +78,13 @@ export default function ProjectDetail() {
     mutationFn: ({ taskId, status }: { taskId: string; status: string }) =>
       api(`/projects/${id}/tasks/${taskId}`, { method: 'PATCH', body: { status } }),
     onSuccess: () => refresh(),
+  });
+
+  const logTaskHours = useMutation({
+    mutationFn: ({ taskId, logged_hrs }: { taskId: string; logged_hrs: number }) =>
+      api(`/projects/${id}/tasks/${taskId}`, { method: 'PATCH', body: { logged_hrs } }),
+    onSuccess: () => { refresh(); push('Hours logged'); },
+    onError: (e: any) => push(e.message ?? 'Could not log hours', 'error'),
   });
 
   if (isLoading) return <Spinner />;
@@ -96,19 +133,56 @@ export default function ProjectDetail() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div className="card card-pad">
-          <div className="flex items-center justify-between mb-3">
-            <div className="text-[14px] font-semibold">Milestones</div>
-            <span className="text-[12px] muted">{inr(p.milestones.reduce((s: number, m: any) => s + Number(m.amount), 0))} billable</span>
+          <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+            <div>
+              <div className="text-[14px] font-semibold">Milestones</div>
+              <span className="text-[12px] muted">{inr(p.milestones.reduce((s: number, m: any) => s + Number(m.amount), 0))} billable</span>
+            </div>
+            {can('projects:write') ? (
+              <button type="button" className="btn btn-sm" onClick={() => setMilestoneOpen((v) => !v)}>
+                <Plus size={13} /> Add milestone
+              </button>
+            ) : null}
           </div>
+          {milestoneOpen && can('projects:write') ? (
+            <div className="card card-pad mb-3 space-y-2.5" style={{ background: 'var(--surface-2)' }}>
+              <input
+                className="input"
+                placeholder="Milestone name (e.g. UAT Sign-off)"
+                value={milestoneName}
+                onChange={(e) => setMilestoneName(e.target.value)}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select className="select" value={milestonePhase} onChange={(e) => setMilestonePhase(e.target.value)}>
+                  {['advance', 'frd', 'development', 'uat', 'golive'].map((ph) => (
+                    <option key={ph} value={ph}>{titleCase(ph)}</option>
+                  ))}
+                </select>
+                <input className="input" type="date" value={milestoneDue} onChange={(e) => setMilestoneDue(e.target.value)} />
+                <input className="input" type="number" min="0" placeholder="Billable ₹" value={milestoneAmount} onChange={(e) => setMilestoneAmount(e.target.value)} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn btn-sm" onClick={() => setMilestoneOpen(false)}>Cancel</button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!milestoneName.trim() || addMilestone.isPending}
+                  onClick={() => addMilestone.mutate()}
+                >
+                  Save milestone
+                </button>
+              </div>
+            </div>
+          ) : null}
           {p.milestones.length ? (
             <div className="space-y-1">
               {p.milestones.map((m: any) => (
                 <div key={m.id} className="flex items-center gap-3 py-2.5" style={{ borderBottom: '1px solid var(--line)' }}>
                   <button
                     className="btn btn-ghost btn-icon btn-sm"
-                    disabled={m.status === 'done' || !can('projects:write')}
-                    onClick={() => completeMilestone.mutate(m.id)}
-                    title="Mark complete"
+                    disabled={!can('projects:write') || toggleMilestone.isPending}
+                    onClick={() => toggleMilestone.mutate({ milestoneId: m.id, status: m.status === 'done' ? 'pending' : 'done' })}
+                    title={m.status === 'done' ? 'Reopen milestone' : 'Mark complete'}
                   >
                     {m.status === 'done'
                       ? <CheckCircle2 size={17} color="var(--success)" />
@@ -162,8 +236,20 @@ export default function ProjectDetail() {
                   <div className="text-[12.8px]" style={{ textDecoration: t.status === 'done' ? 'line-through' : 'none', opacity: t.status === 'done' ? 0.6 : 1 }}>
                     {t.title}
                   </div>
-                  <div className="text-[11px] muted">{t.assignee_name ?? 'Unassigned'} · due {fmtDate(t.due_on)}</div>
+                  <div className="text-[11px] muted">
+                    {t.assignee_name ?? 'Unassigned'} · due {fmtDate(t.due_on)} · {Number(t.logged_hrs ?? 0)}h logged
+                  </div>
                 </div>
+                {can('projects:write') ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm mono"
+                    title="Log +1 hour"
+                    onClick={() => logTaskHours.mutate({ taskId: t.id, logged_hrs: Number(t.logged_hrs ?? 0) + 1 })}
+                  >
+                    +1h
+                  </button>
+                ) : null}
                 <Badge value={t.status} />
               </div>
             ))}

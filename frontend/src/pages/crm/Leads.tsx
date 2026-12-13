@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight, ArrowRightLeft, Ban, Calendar, Columns3, FileSpreadsheet, History,
@@ -84,7 +84,7 @@ function LeadActions({ record }: { record: any }) {
     onSuccess: (res: any) => {
       refresh();
       const status = res?.data?.status;
-      if (status === 'pending_approval') {
+      if (status === 'pending') {
         push('Transfer request submitted for manager approval', 'info');
       } else {
         const moved = res?.data?.tasksReassigned ?? 0;
@@ -272,6 +272,7 @@ export default function Leads() {
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [searchParams] = useSearchParams();
+  const { id: routeLeadId } = useParams();
   const isMine = searchParams.get('mine') === '1';
 
   const moveStatus = useMutation({
@@ -290,6 +291,7 @@ export default function Leads() {
     <>
       <ResourcePage
         config={RESOURCES.leads}
+        initialRecordId={routeLeadId}
         title={isMine ? 'My Leads' : undefined}
         subtitle={isMine ? 'Leads assigned to you, prioritised for qualification and follow-up.' : undefined}
         extraQuery={isMine ? { mine: '1' } : undefined}

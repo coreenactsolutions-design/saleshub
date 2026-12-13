@@ -47,10 +47,15 @@ router.use(
     defaultSort: 'created_at desc',
     select: `t.*, p.name AS partner_name`,
     joins: 'LEFT JOIN partners p ON p.id = t.partner_id',
-    beforeCreate: async (data) => {
-      if (!data.commission_pct && data.partner_id) {
-        const p = await one<{ commission_pct: string }>('SELECT commission_pct FROM partners WHERE id = $1', [data.partner_id]);
-        data.commission_pct = Number(p?.commission_pct ?? 10);
+    beforeCreate: async (data, ctx, client) => {
+      if (data.partner_id) {
+        const pRes = await client.query<{ commission_pct: string }>(
+          'SELECT commission_pct FROM partners WHERE id = $1 AND tenant_id = $2',
+          [data.partner_id, ctx.tenantId],
+        );
+        const p = pRes.rows[0];
+        if (!p) throw badRequest('Partner not found in this workspace');
+        if (!data.commission_pct) data.commission_pct = Number(p.commission_pct ?? 10);
       }
       data.commission_amount = (Number(data.deal_value ?? 0) * Number(data.commission_pct ?? 0)) / 100;
       return data;

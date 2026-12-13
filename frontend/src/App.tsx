@@ -35,6 +35,7 @@ import Contracts from '@/pages/commercial/Contracts';
 
 import Invoices from '@/pages/finance/Invoices';
 import InvoiceDetail from '@/pages/finance/InvoiceDetail';
+import InvoicePrint from '@/pages/finance/InvoicePrint';
 import Payments from '@/pages/finance/Payments';
 import Finance from '@/pages/finance/Finance';
 
@@ -124,6 +125,16 @@ export default function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/register" element={<Register />} />
       <Route
+        path="/invoices/:id/print"
+        element={
+          <Protected>
+            <Guarded permission="invoices:read" module="finance">
+              <InvoicePrint />
+            </Guarded>
+          </Protected>
+        }
+      />
+      <Route
         element={
           <Protected>
             <AppShell />
@@ -142,12 +153,12 @@ export default function App() {
         <Route path="/tasks/all" element={<Guarded permission="tasks:read"><TasksHub key="tasks-all" initialMode="all" /></Guarded>} />
         <Route path="/tasks/board" element={<Guarded permission="tasks:read"><TasksHub key="tasks-board" initialMode="board" /></Guarded>} />
         <Route path="/tasks/recurring" element={<Guarded permission="tasks:read"><TasksHub key="tasks-recurring" initialMode="recurring" /></Guarded>} />
-        <Route path="/tasks/templates" element={<Guarded permission="tenants:write"><TasksHub key="tasks-templates" initialMode="templates" /></Guarded>} />
+        <Route path="/tasks/templates" element={<Guarded permission="tasks:read" anyPermissions={['tasks:view_all', 'workflows:write', 'tenants:write']}><TasksHub key="tasks-templates" initialMode="templates" /></Guarded>} />
         <Route path="/tasks/calendar" element={<Guarded permission="tasks:read"><CalendarScheduling /></Guarded>} />
         <Route path="/tasks/reminders" element={<Guarded permission="tasks:read" anyPermissions={['workflows:read', 'tasks:view_team', 'tasks:view_all']}><ProductivityReportsAndSettings key="prod-reminders" section="automation" /></Guarded>} />
         <Route path="/tasks/automation" element={<Guarded permission="workflows:read"><ProductivityReportsAndSettings key="prod-auto" section="automation" /></Guarded>} />
         <Route path="/tasks/reports" element={<Guarded permission="reports:read"><ProductivityReportsAndSettings key="prod-reports" section="reports" /></Guarded>} />
-        <Route path="/tasks/settings" element={<Guarded permission="tenants:write"><ProductivityReportsAndSettings key="prod-settings" section="settings" /></Guarded>} />
+        <Route path="/tasks/settings" element={<Guarded permission="tasks:read" anyPermissions={['tasks:view_all', 'workflows:write', 'tenants:write']}><ProductivityReportsAndSettings key="prod-settings" section="settings" /></Guarded>} />
 
         <Route path="/activities" element={<Guarded permission="activities:read"><ActivityHub key="act-all" initialGroup="all" /></Guarded>} />
         <Route path="/activities/calls" element={<Guarded permission="activities:read"><ActivityHub key="act-calls" initialType="call" /></Guarded>} />
@@ -158,14 +169,16 @@ export default function App() {
         <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls-meetings" initialGroup="calls_meetings" /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
+        <Route path="/leads/:id" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
         <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']} module="sales"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
         <Route path="/leads/transfer" element={<Guarded permission="leads:read" anyPermissions={['leads:transfer', 'leads:bulk_transfer']} module="sales"><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
-        <Route path="/leads/allocation-rules" element={<Guarded permission="tenants:write" module="sales"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
+        <Route path="/leads/allocation-rules" element={<Guarded permission="leads:read" anyPermissions={['leads:rules', 'tenants:write']} module="sales"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
         <Route path="/leads/allocation-history" element={<Guarded permission="leads:read" anyPermissions={['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules']} module="sales"><LeadAllocationHub key="lead-history" initialTab="batches" /></Guarded>} />
         <Route path="/accounts" element={<Guarded permission="accounts:read" module="sales"><Accounts /></Guarded>} />
         <Route path="/accounts/:id" element={<Guarded permission="accounts:read" module="sales"><AccountDetail /></Guarded>} />
         <Route path="/contacts" element={<Guarded permission="contacts:read" module="sales"><Contacts /></Guarded>} />
         <Route path="/opportunities" element={<Guarded permission="opportunities:read" module="sales"><Opportunities /></Guarded>} />
+        <Route path="/opportunities/:id" element={<Guarded permission="opportunities:read" module="sales"><Opportunities /></Guarded>} />
 
         <Route path="/products" element={<Guarded permission="products:read" module="commercial"><Products /></Guarded>} />
         <Route path="/quotations" element={<Guarded permission="quotations:read" module="commercial"><Quotations /></Guarded>} />

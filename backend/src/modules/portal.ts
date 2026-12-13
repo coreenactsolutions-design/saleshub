@@ -72,12 +72,19 @@ router.get(
   }),
 );
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 router.post(
   '/:accountId/tickets',
   requirePermission('portal:write'),
   asyncHandler(async (req, res) => {
     const { subject, description, priority } = req.body ?? {};
     if (!subject) throw badRequest('A subject is required');
+    if (!UUID_RE.test(req.params.accountId)) throw badRequest('Invalid account ID');
+    const account = await one('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.accountId,
+    ]);
+    if (!account) throw notFound('Account not found');
     const code = await nextCode(req.ctx.tenantId, 'ticket');
     const row = await one(
       `INSERT INTO tickets (tenant_id, code, subject, description, account_id, priority, category, billing_type, status)
