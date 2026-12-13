@@ -244,7 +244,12 @@ router.get(
       'SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order',
       [req.ctx.tenantId, req.params.id],
     );
-    const tenant = await one('SELECT name, gstin, state_code, address_line1, city, state FROM tenants WHERE id = $1', [req.ctx.tenantId]);
+    const tenant = await one(
+      `SELECT name, legal_name, gstin, pan, state_code, address_line1, city, state, pincode,
+              brand_color, logo_initials, settings
+         FROM tenants WHERE id = $1`,
+      [req.ctx.tenantId],
+    );
     res.json({ data: { ...head, items, supplier: tenant } });
   }),
 );

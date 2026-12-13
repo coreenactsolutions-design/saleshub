@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Badge, KpiCard, Spinner } from '@/components/ui/Primitives';
+import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
 import { DonutChart, ForecastChart, HorizontalBars, PipelineChart, RevenueChart } from '@/components/ui/Charts';
 import { inr, inrShort, titleCase } from '@/lib/format';
 
@@ -21,18 +22,15 @@ export default function Reports() {
   const e = exec.data?.data ?? {};
 
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Reports & business intelligence</h1>
-          <p className="page-sub">Board-level view of revenue, pipeline, delivery and service.</p>
-        </div>
-        <div className="flex gap-2">
-          <span className="badge badge-brand">Live data</span>
-        </div>
-      </div>
+    <div className="printable-report">
+      <BrandedReportHeader
+        title="Reports & business intelligence"
+        subtitle="Board-level view of revenue, pipeline, delivery and service"
+        scopeLabel={`${tab} summary`}
+        onPrint={() => window.print()}
+      />
 
-      <div className="tabs">
+      <div className="tabs no-print">
         {TABS.map((t) => (
           <div key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{t}</div>
         ))}

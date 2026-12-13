@@ -1073,7 +1073,30 @@ table.data tbody tr:last-child td { border-bottom: none; }
     break-inside: avoid;
     page-break-inside: avoid;
   }
+  .printable-report .card,
+  .report-letterhead {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .printable-report .muted,
+  .report-letterhead .muted {
+    color: #4b5563 !important;
+  }
+  .printable-report .table-wrap {
+    overflow: visible !important;
+  }
+  .printable-report table.data thead th,
+  .printable-report table.table thead th {
+    background: #f8fafc !important;
+    color: #374151 !important;
+    position: static !important;
+  }
 }
+
 
 
 

@@ -1,4 +1,5 @@
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { CompanyLogoMark, contrastOnHex, resolveBrandColor } from '@/components/ui/CompanyBrand';
 import { fmtDate, gstStateLabel, inr, inrWords, titleCase } from '@/lib/format';
 
 export interface PrintableInvoiceItem {
@@ -33,22 +34,6 @@ export interface InvoicePrintSheetProps {
   showBankDetails?: boolean;
 }
 
-const SAFE_HEX_RE = /^#[0-9a-f]{6}$/i;
-
-function resolveBrandColor(raw?: string | null): string {
-  if (raw && SAFE_HEX_RE.test(raw.trim())) return raw.trim();
-  return '#1f2937';
-}
-
-function contrastOnHex(hex: string): string {
-  const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.64 ? '#111827' : '#ffffff';
-}
-
 export function InvoicePrintSheet({
   invoice: inv,
   itemsOverride,
@@ -61,12 +46,13 @@ export function InvoicePrintSheet({
   const supplier = inv.supplier ?? {};
   const settings = (supplier.settings && typeof supplier.settings === 'object' ? supplier.settings : {}) as Record<string, any>;
   const brandColor = resolveBrandColor(supplier.brand_color);
-  const brandInk = contrastOnHex(brandColor);
+  const _brandInk = contrastOnHex(brandColor);
+  void _brandInk;
   const brandTint = `color-mix(in srgb, ${brandColor} 9%, #ffffff)`;
 
   const legalName = supplier.legal_name || supplier.name || 'Workspace';
   const tradeName = supplier.name && supplier.name !== legalName ? supplier.name : null;
-  const monogram = (supplier.logo_initials || legalName.slice(0, 2)).toUpperCase().slice(0, 3);
+  const logoUrl = settings.logo_url || null;
   const supplierAddress = [
     supplier.address_line1,
     [supplier.city, supplier.state, supplier.pincode].filter(Boolean).join(', '),
@@ -160,23 +146,45 @@ export function InvoicePrintSheet({
         {/* Header: Workspace brand identity & document classification */}
         <header className="invoice-header">
           <div className="invoice-supplier">
-            <div className="invoice-brand-lockup">
-              <div
-                className="invoice-monogram"
-                style={{ background: brandColor, color: brandInk }}
-                aria-hidden="true"
-              >
-                {monogram}
+            {logoUrl ? (
+              <div className="space-y-2">
+                <CompanyLogoMark
+                  logoUrl={logoUrl}
+                  name={legalName}
+                  initials={supplier.logo_initials}
+                  brandColor={brandColor}
+                  height={40}
+                  onWhiteSurface
+                />
+                <div>
+                  <h2 className="invoice-supplier-name">{legalName}</h2>
+                  {(tradeName || settings.invoice_tagline) ? (
+                    <div className="invoice-supplier-sub">
+                      {[tradeName, settings.invoice_tagline].filter(Boolean).join(' · ')}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="invoice-supplier-name">{legalName}</h2>
-                {(tradeName || settings.invoice_tagline) ? (
-                  <div className="invoice-supplier-sub">
-                    {[tradeName, settings.invoice_tagline].filter(Boolean).join(' · ')}
-                  </div>
-                ) : null}
+            ) : (
+              <div className="invoice-brand-lockup">
+                <CompanyLogoMark
+                  logoUrl={null}
+                  name={legalName}
+                  initials={supplier.logo_initials}
+                  brandColor={brandColor}
+                  height={42}
+                  onWhiteSurface
+                />
+                <div className="min-w-0">
+                  <h2 className="invoice-supplier-name">{legalName}</h2>
+                  {(tradeName || settings.invoice_tagline) ? (
+                    <div className="invoice-supplier-sub">
+                      {[tradeName, settings.invoice_tagline].filter(Boolean).join(' · ')}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )}
 
             {supplierAddress ? (
               <div className="invoice-address whitespace-pre-line">{supplierAddress}</div>

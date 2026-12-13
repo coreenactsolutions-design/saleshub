@@ -2,10 +2,13 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Globe, Plus } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 
 export default function Portal() {
+  const { me } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [accountId, setAccountId] = useState<string | null>(null);
@@ -37,6 +40,10 @@ export default function Portal() {
 
   if (accounts.isLoading) return <Spinner />;
   const d = detail.data?.data;
+  const tenant = me?.tenant;
+  const tenantSettings = (tenant?.settings && typeof tenant.settings === 'object' ? tenant.settings : {}) as Record<string, any>;
+  const brandColor = resolveBrandColor(tenant?.brand_color);
+  const providerName = tenant?.legal_name || tenant?.name || 'Workspace';
 
   return (
     <div>
@@ -56,15 +63,34 @@ export default function Portal() {
       {!d ? <Spinner /> : (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-3.5 items-start">
           <div className="space-y-4 min-w-0">
-            <div className="card card-pad">
-              <div className="flex items-start justify-between gap-4 flex-wrap">
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider muted">Welcome back</div>
-                  <div className="text-[20px] font-semibold mt-1">{d.account.legal_name}</div>
-                  <div className="text-[12.5px] muted">{d.account.city ?? ''} · customer since {fmtDate(d.account.created_at)}</div>
+            <div className="card overflow-hidden">
+              <div style={{ height: 4, background: brandColor }} />
+              <div className="card-pad">
+                <div className="flex items-center justify-between gap-3 flex-wrap pb-4 mb-4" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CompanyLogoMark
+                      logoUrl={tenantSettings.logo_url}
+                      name={providerName}
+                      initials={tenant?.logo_initials}
+                      brandColor={brandColor}
+                      height={30}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold truncate">{providerName}</div>
+                      <div className="text-[11px] muted truncate">
+                        {tenantSettings.invoice_tagline || 'Client service & billing portal'}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge value={d.account.status} />
                 </div>
-                <Badge value={d.account.status} />
-              </div>
+                <div className="flex items-start justify-between gap-4 flex-wrap">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider muted">Welcome back</div>
+                    <div className="text-[20px] font-semibold mt-1">{d.account.legal_name}</div>
+                    <div className="text-[12.5px] muted">{d.account.city ?? ''} · customer since {fmtDate(d.account.created_at)}</div>
+                  </div>
+                </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
                 <div>
                   <div className="kpi-label">Outstanding</div>
@@ -84,6 +110,7 @@ export default function Portal() {
                     {d.projects.filter((p: any) => p.status !== 'completed').length}
                   </div>
                 </div>
+              </div>
               </div>
             </div>
 

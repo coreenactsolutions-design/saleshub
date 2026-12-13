@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Sparkles } from 'lucide-react';
+import { Check, ImagePlus, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 
 export default function AdminSettings() {
@@ -12,12 +13,14 @@ export default function AdminSettings() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['admin-settings'], queryFn: () => api<{ data: any }>('/admin/settings') });
   const [form, setForm] = useState<Record<string, any> | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const save = useMutation({
     mutationFn: () => api('/admin/settings', { method: 'PATCH', body: form }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['admin-settings'] });
       await qc.invalidateQueries({ queryKey: ['invoice'] });
+      await qc.invalidateQueries({ queryKey: ['quotation'] });
       setForm(null);
       push('Workspace settings saved');
       void refresh();
@@ -50,8 +53,30 @@ export default function AdminSettings() {
   const invSettings: Record<string, any> = (values.settings && typeof values.settings === 'object') ? values.settings : {};
   const set = (k: string, v: any) => setForm({ ...values, [k]: v });
   const setSetting = (k: string, v: any) => setForm({ ...values, settings: { ...invSettings, [k]: v } });
-  const previewColor = /^#[0-9a-f]{6}$/i.test(String(values.brand_color ?? '').trim()) ? String(values.brand_color).trim() : '#4f46e5';
-  const previewMonogram = (values.logo_initials || values.name?.slice(0, 2) || 'FL').toUpperCase().slice(0, 3);
+  const previewColor = resolveBrandColor(values.brand_color);
+  const previewLogoUrl = invSettings.logo_url || null;
+
+  const handleLogoUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      push('Please choose a PNG, JPG, SVG, or WebP image file.', 'error');
+      return;
+    }
+    if (file.size > 300 * 1024) {
+      push('Logo image must be under 300 KB. Resize or provide a hosted path instead.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setSetting('logo_url', reader.result);
+        push('Logo preview updated — click Save changes to publish across invoices & reports');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   return (
     <div>
@@ -115,28 +140,74 @@ export default function AdminSettings() {
             <div className="text-[14px] font-semibold mb-3">Branding & invoice identity</div>
             <div className="rounded-xl border p-3.5 mb-3" style={{ borderColor: 'var(--line)', background: '#ffffff', color: '#111827' }}>
               <div style={{ height: 4, background: previewColor, borderRadius: 4, marginBottom: 10 }} />
-              <div className="flex items-center gap-3">
-                <div
-                  className="grid place-items-center rounded-[9px] font-bold text-[13px] shrink-0"
-                  style={{ width: 36, height: 36, background: previewColor, color: '#ffffff' }}
-                >
-                  {previewMonogram}
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <CompanyLogoMark
+                  logoUrl={previewLogoUrl}
+                  name={values.legal_name || values.name}
+                  initials={values.logo_initials}
+                  brandColor={previewColor}
+                  height={34}
+                  onWhiteSurface
+                />
                 <div className="min-w-0 flex-1">
                   <div className="text-[14px] font-bold truncate">{values.legal_name || values.name || 'Workspace Legal Name'}</div>
                   <div className="text-[11px] text-[#525866] truncate">
-                    {invSettings.invoice_tagline || `GSTIN ${values.gstin || '—'} · Tax Invoice header preview`}
+                    {invSettings.invoice_tagline || `GSTIN ${values.gstin || '—'} · Report & Invoice header preview`}
                   </div>
                 </div>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="label">Company logo (invoices, quotations & reports)</label>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    className="input flex-1 min-w-[200px]"
+                    value={invSettings.logo_url ?? ''}
+                    onChange={(e) => setSetting('logo_url', e.target.value)}
+                    placeholder={COMPANY_DEFAULT_LOGO}
+                  />
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    className="hidden"
+                    onChange={handleLogoUpload}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => logoInputRef.current?.click()}
+                  >
+                    <Upload size={13} /> Upload
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setSetting('logo_url', COMPANY_DEFAULT_LOGO)}
+                    title="Apply Coreenact Solutions logo"
+                  >
+                    <ImagePlus size={13} /> Coreenact logo
+                  </button>
+                  {invSettings.logo_url ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSetting('logo_url', null)}
+                      title="Revert to monogram initials"
+                    >
+                      <RotateCcw size={13} /> Clear
+                    </button>
+                  ) : null}
+                </div>
+                <div className="hint">Used on Tax Invoices, Proformas, Quotations, BI/GST/Productivity Reports & Customer Portal.</div>
+              </div>
               <div>
                 <label className="label">Brand colour</label>
                 <input className="input" type="color" value={previewColor} onChange={(e) => set('brand_color', e.target.value)} style={{ padding: 4 }} />
               </div>
               <div>
-                <label className="label">Logo initials</label>
+                <label className="label">Logo initials (fallback)</label>
                 <input className="input" value={values.logo_initials ?? ''} onChange={(e) => set('logo_initials', e.target.value.toUpperCase())} maxLength={3} />
               </div>
               <div className="sm:col-span-2">
@@ -145,7 +216,7 @@ export default function AdminSettings() {
                   className="input"
                   value={invSettings.invoice_tagline ?? ''}
                   onChange={(e) => setSetting('invoice_tagline', e.target.value)}
-                  placeholder="Enterprise Retail & GST Systems"
+                  placeholder="Enterprise Commercial & Technology Solutions"
                 />
               </div>
               <div>

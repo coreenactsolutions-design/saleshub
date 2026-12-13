@@ -106,6 +106,7 @@ const TICKET_SUBJECTS = [
 async function seedTenant(opts: {
   code: string; name: string; legalName: string; mode: 'internal' | 'saas'; plan: string;
   gstin: string; stateCode: string; city: string; state: string; brand: string;
+  logoUrl?: string; invoiceTagline?: string;
   modules: string[]; mrr: number; users: { email: string; name: string; role: string; title: string }[];
   scale: number; productSet: 'erp' | 'retail' | 'logistics'; empty?: boolean;
 }) {
@@ -116,7 +117,13 @@ async function seedTenant(opts: {
     city: opts.city, state: opts.state, pincode: String(int(560001, 700099)),
     logo_initials: opts.name.slice(0, 2).toUpperCase(), brand_color: opts.brand,
     status: 'active', trial_ends_on: null,
-    settings: { fiscal_year_start: '04-01', invoice_prefix: 'INV', enable_whatsapp: true },
+    settings: {
+      fiscal_year_start: '04-01',
+      invoice_prefix: 'INV',
+      enable_whatsapp: true,
+      ...(opts.logoUrl ? { logo_url: opts.logoUrl } : {}),
+      ...(opts.invoiceTagline ? { invoice_tagline: opts.invoiceTagline } : {}),
+    },
   });
   const tenantId = tenant.id as string;
 
@@ -1142,7 +1149,10 @@ export async function seedAll(
   await seedTenant({
     code: 'COR', name: 'Coreenact Solutions', legalName: 'Coreenact Solutions Pvt Ltd',
     mode: 'internal', plan: 'enterprise', gstin: '29AABCC4821D1Z5', stateCode: '29',
-    city: 'Bengaluru', state: 'Karnataka', brand: '#4f46e5', modules: MODULE_ENTITLEMENTS,
+    city: 'Bengaluru', state: 'Karnataka', brand: '#2563eb',
+    logoUrl: '/assets/aistudio/coreenact-logo_bfc38e0e.png',
+    invoiceTagline: 'Enterprise Commercial & Technology Solutions',
+    modules: MODULE_ENTITLEMENTS,
     mrr: 0, scale: 14, empty: true,
     users: [
       { email: 'shalv@coreenact.in', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },

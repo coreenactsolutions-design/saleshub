@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, BadgeIndianRupee, Landmark, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, KpiCard, Spinner } from '@/components/ui/Primitives';
+import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, inrShort } from '@/lib/format';
 
 export default function Finance() {
@@ -27,14 +28,14 @@ export default function Finance() {
   );
 
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">GST & receivables</h1>
-          <p className="page-sub">Ageing, tax liability and collection risk across the ledger.</p>
-        </div>
-        <Link to="/invoices" className="btn btn-sm">Open invoices</Link>
-      </div>
+    <div className="printable-report">
+      <BrandedReportHeader
+        title="GST & receivables report"
+        subtitle="Ageing, tax liability and collection risk across the ledger"
+        onPrint={() => window.print()}
+        printLabel="Print GST & ageing"
+        actions={<Link to="/invoices" className="btn btn-sm">Open invoices</Link>}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-4">
         <KpiCard label="Total receivable" value={inrShort(totals.total)} sub={`${rows.length} accounts with balance`} icon={<Wallet size={16} />} tone="warning" />

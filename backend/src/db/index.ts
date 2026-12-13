@@ -890,6 +890,10 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         created_at  timestamptz NOT NULL DEFAULT now()
       );
       CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_tokens(user_id, expires_at DESC);
+
+      UPDATE tenants
+         SET settings = COALESCE(settings, '{}'::jsonb) || '{"logo_url":"/assets/aistudio/coreenact-logo_bfc38e0e.png"}'::jsonb
+       WHERE code = 'COR' AND (settings->>'logo_url') IS NULL;
     `);
 }
 

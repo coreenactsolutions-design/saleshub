@@ -65,7 +65,11 @@ export interface TenantSummary {
 
 export interface Me {
   user: SessionUser;
-  tenant: TenantSummary & { gstin?: string; state_code?: string; city?: string; state?: string; status?: string; trial_ends_on?: string };
+  tenant: TenantSummary & {
+    legal_name?: string; gstin?: string; pan?: string; state_code?: string;
+    address_line1?: string; city?: string; state?: string; pincode?: string;
+    status?: string; trial_ends_on?: string; settings?: Record<string, any>;
+  };
   subscription?: { plan: string; modules: string[]; seats: number; seats_used: number; status?: string; renews_on?: string; mrr?: string } | null;
   permissions: string[];
   entitlements: string[];

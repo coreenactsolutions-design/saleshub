@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateTime, titleCase } from '@/lib/format';
 import { Badge, EmptyState, KpiCard, Progress, Spinner, useToast } from '@/components/ui/Primitives';
+import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
 import { ProductivityNav } from '@/components/productivity/ProductivityNav';
 
 interface Props {
@@ -212,14 +213,15 @@ export default function ProductivityReportsAndSettings({ section }: Props) {
     const r = reportRes?.data;
     const b = briefingRes?.data;
     return (
-      <div className="space-y-4">
-        <ProductivityNav />
-        <div>
-          <h1 className="page-title">Productivity, Activity & Lead Allocation Analytics</h1>
-          <p className="muted text-[13px] mt-0.5">
-            Live SQL-reconciled task completion, customer interaction performance, lead allocation velocity, and flo AI workload briefing.
-          </p>
+      <div className="space-y-4 printable-report">
+        <div className="no-print">
+          <ProductivityNav />
         </div>
+        <BrandedReportHeader
+          title="Productivity, Activity & Lead Allocation Report"
+          subtitle="Live SQL-reconciled task completion, customer interaction performance, and workload briefing"
+          onPrint={() => window.print()}
+        />
 
         {reportLoading || !r ? <Spinner label="Calculating SQL analytics" /> : (
           <>

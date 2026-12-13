@@ -444,6 +444,19 @@ describe('FLO360 end-to-end audit workflows', () => {
     });
     const corToken = corLogin.body.data.token as string;
 
+    const corMe = await req('GET', '/auth/me', corToken);
+    expect(corMe.status).toBe(200);
+    expect(corMe.body.data.tenant?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
+
+    const corQuote = await req('POST', '/quotations', corToken, {
+      title: 'Coreenact Branded Proposal',
+      items: [{ description: 'Advisory Package', quantity: 1, unit_price: 25000, gst_rate: 18 }],
+    });
+    expect(corQuote.status).toBe(201);
+    const corQuoteDetail = await req('GET', `/quotations/${corQuote.body.data.id}`, corToken);
+    expect(corQuoteDetail.status).toBe(200);
+    expect(corQuoteDetail.body.data.supplier?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
+
     const corAccCreate = await req('POST', '/accounts', corToken, {
       legal_name: 'Coreenact Audit Customer Pvt Ltd',
       city: 'Bengaluru',

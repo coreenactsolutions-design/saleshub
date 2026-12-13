@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, FileDown, Plus, Send, ShoppingCart, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Eye, FileDown, FileText, Plus, Printer, Send, ShoppingCart, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { QuotationPrintSheet } from '@/components/commercial/QuotationPrintSheet';
 import { fmtDate, inr } from '@/lib/format';
 
 interface Item {
@@ -27,6 +29,7 @@ export default function QuotationDetail() {
   const [dirty, setDirty] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [previewMode, setPreviewMode] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['quotation', id],
@@ -118,6 +121,9 @@ export default function QuotationDetail() {
   }
   const q = data.data;
   const locked = q.status === 'approved' || q.status === 'accepted';
+  const supplier = q.supplier ?? {};
+  const supplierSettings = (supplier.settings && typeof supplier.settings === 'object' ? supplier.settings : {}) as Record<string, any>;
+  const brandColor = resolveBrandColor(supplier.brand_color);
 
   const update = (idx: number, patch: Partial<Item>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
@@ -140,6 +146,7 @@ export default function QuotationDetail() {
 
   return (
     <div>
+      <div className="no-print">
       <div className="page-head">
         <div>
           <Link to="/quotations" className="breadcrumb"><ArrowLeft size={12} /> Quotations</Link>
@@ -148,8 +155,29 @@ export default function QuotationDetail() {
             {q.code} · {q.account_name ?? 'No account'} · valid until {fmtDate(q.valid_until)}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge value={q.status} />
+          <div className="inline-flex items-center rounded-[10px] p-0.5" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
+            <button
+              type="button"
+              className="px-2.5 py-1 text-[12px] font-medium rounded-[8px] transition-colors whitespace-nowrap"
+              style={!previewMode ? { background: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--shadow-sm)' } : { color: 'var(--ink-muted)' }}
+              onClick={() => setPreviewMode(false)}
+            >
+              <span className="inline-flex items-center gap-1.5"><FileText size={12} /> {locked ? 'Details' : 'Edit & terms'}</span>
+            </button>
+            <button
+              type="button"
+              className="px-2.5 py-1 text-[12px] font-medium rounded-[8px] transition-colors whitespace-nowrap"
+              style={previewMode ? { background: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--shadow-sm)' } : { color: 'var(--ink-muted)' }}
+              onClick={() => setPreviewMode(true)}
+            >
+              <span className="inline-flex items-center gap-1.5"><Eye size={12} /> Print preview</span>
+            </button>
+          </div>
+          <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => window.print()}>
+            <Printer size={14} /> Print
+          </button>
           {q.status === 'draft' && can('quotations:write') ? (
             <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/send`, 'Quotation sent for approval')}>
               <Send size={14} /> Send
@@ -178,10 +206,34 @@ export default function QuotationDetail() {
         </div>
       </div>
 
+      {previewMode ? (
+        <div className="py-2">
+          <QuotationPrintSheet
+            quotation={q}
+            itemsOverride={items}
+            totalsOverride={totals}
+          />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-3.5 items-start">
-        <div className="card min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
-            <div className="text-[13.5px] font-semibold">Line items</div>
+        <div className="card min-w-0 overflow-hidden">
+          <div style={{ height: 4, background: brandColor }} />
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
+            <div className="flex items-center gap-3 min-w-0">
+              <CompanyLogoMark
+                logoUrl={supplierSettings.logo_url}
+                name={supplier.legal_name ?? supplier.name}
+                initials={supplier.logo_initials}
+                brandColor={brandColor}
+                height={30}
+              />
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-semibold truncate">{supplier.legal_name ?? supplier.name ?? 'Line items'}</div>
+                <div className="text-[11.5px] muted truncate">
+                  {[supplier.gstin ? `GSTIN ${supplier.gstin}` : null, `${items.length} line item(s)`].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            </div>
             {!locked && can('quotations:write') ? (
               <div className="flex gap-2">
                 <button className="btn btn-sm" onClick={addRow}><Plus size={13} /> Add line</button>
@@ -308,6 +360,16 @@ export default function QuotationDetail() {
             {q.terms ? <p className="text-[12px] muted mt-3">{q.terms}</p> : null}
           </div>
         </div>
+      </div>
+      )}
+      </div>
+
+      <div className="print-only">
+        <QuotationPrintSheet
+          quotation={q}
+          itemsOverride={items}
+          totalsOverride={totals}
+        />
       </div>
 
       <Modal

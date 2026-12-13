@@ -354,7 +354,7 @@ router.get(
     const ctx = req.ctx;
     const [tenant, subscription, unread, tenants, pendingReg, pendingAi, profileRow, workRow] = await Promise.all([
       one(
-        `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, city, state,
+        `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, address_line1, city, state, pincode,
                 logo_initials, brand_color, settings, status, currency, trial_ends_on
            FROM tenants WHERE id = $1`,
         [ctx.tenantId],

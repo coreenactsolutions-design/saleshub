@@ -5,6 +5,7 @@ import { ArrowLeft, BadgeCheck, Eye, FileText, IndianRupee, Plus, Printer, Recei
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
 import { InvoicePrintSheet } from '@/components/finance/InvoicePrintSheet';
 import { fmtDate, gstStateLabel, inr } from '@/lib/format';
 
@@ -173,8 +174,8 @@ export default function InvoiceDetail() {
   const shownRoundOff = isDraftEditable ? previewTotals.roundOff : inv.round_off;
   const shownTotal = isDraftEditable ? previewTotals.total : inv.total;
 
-  const monogram = (supplier.logo_initials || (supplier.legal_name ?? supplier.name ?? 'FL').slice(0, 2)).toUpperCase().slice(0, 3);
-  const brandColor = /^#[0-9a-f]{6}$/i.test(String(supplier.brand_color ?? '').trim()) ? String(supplier.brand_color).trim() : '#1f2937';
+  const supplierSettings = (supplier.settings && typeof supplier.settings === 'object' ? supplier.settings : {}) as Record<string, any>;
+  const brandColor = resolveBrandColor(supplier.brand_color);
 
   return (
     <div>
@@ -248,14 +249,14 @@ export default function InvoiceDetail() {
           <div className="p-4 sm:p-7">
           <div className="flex justify-between gap-4 sm:gap-6 flex-wrap">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-3">
-                <div
-                  className="grid place-items-center rounded-[10px] font-bold text-[13px] shrink-0"
-                  style={{ width: 38, height: 38, background: brandColor, color: '#ffffff' }}
-                  aria-hidden="true"
-                >
-                  {monogram}
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <CompanyLogoMark
+                  logoUrl={supplierSettings.logo_url}
+                  name={supplier.legal_name ?? supplier.name}
+                  initials={supplier.logo_initials}
+                  brandColor={brandColor}
+                  height={34}
+                />
                 <div className="min-w-0">
                   <div className="text-[11px] uppercase tracking-wider muted">Supplier</div>
                   <div className="text-[16px] font-semibold truncate">{supplier.legal_name ?? supplier.name}</div>
