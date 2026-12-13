@@ -14,9 +14,9 @@ export const MODULES = [
   { key: 'tasks', label: 'Tasks & Scheduling', actions: ['read', 'write', 'assign', 'delete', 'view_team', 'view_all'] },
   { key: 'activities', label: 'Activities', actions: ['read', 'write', 'delete'] },
   { key: 'products', label: 'Products & Pricing', actions: ['read', 'write', 'delete'] },
-  { key: 'quotations', label: 'Quotations', actions: ['read', 'write', 'approve', 'delete'] },
+  { key: 'quotations', label: 'Quotations', actions: ['read', 'write', 'approve', 'reverse', 'delete'] },
   { key: 'orders', label: 'Sales Orders', actions: ['read', 'write', 'delete'] },
-  { key: 'invoices', label: 'Invoices & GST', actions: ['read', 'write', 'issue', 'delete'] },
+  { key: 'invoices', label: 'Invoices & GST', actions: ['read', 'write', 'issue', 'approve', 'reverse', 'delete'] },
   { key: 'payments', label: 'Payments', actions: ['read', 'write', 'delete'] },
   { key: 'projects', label: 'Projects', actions: ['read', 'write', 'delete'] },
   { key: 'tickets', label: 'Support', actions: ['read', 'write', 'delete'] },
@@ -62,7 +62,8 @@ const salesRep = [
 ];
 
 const salesManager = [
-  ...salesRep, 'leads:*', 'tasks:*', 'quotations:approve', 'orders:write', 'reports:export', 'approvals:*',
+  ...salesRep, 'leads:*', 'tasks:*', 'quotations:approve', 'quotations:reverse', 'quotations:delete',
+  'orders:write', 'reports:export', 'approvals:*',
   'partners:read', 'contracts:read', 'workflows:read', 'workflows:write', 'ai:approve',
 ];
 

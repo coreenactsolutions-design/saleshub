@@ -420,7 +420,7 @@ CREATE TABLE IF NOT EXISTS quotations (
   opportunity_id   uuid REFERENCES opportunities(id) ON DELETE SET NULL,
   owner_id         uuid REFERENCES users(id),
   status           text NOT NULL DEFAULT 'draft'
-                   CHECK (status IN ('draft','sent','approved','rejected','expired','accepted')),
+                   CHECK (status IN ('draft','sent','approved','rejected','expired','accepted','reversed')),
   valid_until      date,
   place_of_supply  text DEFAULT '29',
   subtotal         numeric(14,2) NOT NULL DEFAULT 0,
@@ -763,8 +763,11 @@ CREATE TABLE IF NOT EXISTS approvals (
   entity        text NOT NULL,
   entity_id     uuid NOT NULL,
   entity_code   text,
+  action_type   text NOT NULL DEFAULT 'approve'
+                CHECK (action_type IN ('approve','edit','reverse','delete')),
   title         text NOT NULL,
   amount        numeric(14,2) NOT NULL DEFAULT 0,
+  payload       jsonb NOT NULL DEFAULT '{}'::jsonb,
   requested_by  uuid REFERENCES users(id),
   approver_id   uuid REFERENCES users(id),
   status        text NOT NULL DEFAULT 'pending'

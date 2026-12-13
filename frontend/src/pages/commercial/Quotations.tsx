@@ -75,7 +75,7 @@ export default function Quotations() {
           <input className="input search-input" placeholder="Search by number or title…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="select" style={{ width: 'auto' }} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
-            {['draft', 'sent', 'approved', 'rejected', 'accepted', 'expired'].map((s) => (
+            {['draft', 'sent', 'approved', 'rejected', 'accepted', 'expired', 'reversed'].map((s) => (
               <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>
             ))}
           </select>

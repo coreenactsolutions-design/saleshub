@@ -1,11 +1,21 @@
 import { Router } from 'express';
-import { asyncHandler, badRequest, conflict, notFound } from '../core/http';
+import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, requireModule, requirePermission } from '../middleware/auth';
 import { createResourceRouter } from '../core/resource';
 import { computeTotals, isInterstate, GST_STATES } from '../core/gst';
+import { can } from '../core/permissions';
 import { nextCode } from '../core/numbering';
 import { recordAudit, notify } from '../core/audit';
+import {
+  applyQuotationEdit,
+  assertQuotationDownstreamClear,
+  assertQuotationRelations,
+  deleteQuotation,
+  recalcQuotation,
+  reverseQuotation,
+  writeQuotationItems,
+} from '../core/commercialActions';
 
 const router = Router();
 router.use(authenticate);
@@ -127,70 +137,6 @@ router.delete(
 );
 
 /* ----------------------------- QUOTATIONS ---------------------------- */
-interface ItemInput {
-  product_id?: string | null;
-  description: string;
-  hsn_sac?: string | null;
-  quantity: number;
-  unit_price: number;
-  discount_pct?: number;
-  gst_rate?: number;
-}
-
-async function recalcQuotation(tenantId: string, quotationId: string, client: any) {
-  const items = await client.query(
-    `SELECT quantity, unit_price, discount_pct, gst_rate FROM quotation_items
-      WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order`,
-    [tenantId, quotationId],
-  );
-  const head = await client.query(
-    `SELECT q.place_of_supply, t.state_code FROM quotations q JOIN tenants t ON t.id = q.tenant_id
-      WHERE q.tenant_id = $1 AND q.id = $2`,
-    [tenantId, quotationId],
-  );
-  const interstate = isInterstate(head.rows[0]?.state_code, head.rows[0]?.place_of_supply);
-  const totals = computeTotals(
-    items.rows.map((i: any) => ({
-      quantity: Number(i.quantity), unit_price: Number(i.unit_price),
-      discount_pct: Number(i.discount_pct), gst_rate: Number(i.gst_rate),
-    })),
-    interstate,
-  );
-  await client.query(
-    `UPDATE quotations SET subtotal = $3, discount_total = $4, taxable_value = $5,
-            cgst = $6, sgst = $7, igst = $8, total = $9, updated_at = now()
-      WHERE tenant_id = $1 AND id = $2`,
-    [tenantId, quotationId, totals.subtotal, totals.discount_total, totals.taxable_value,
-     totals.cgst, totals.sgst, totals.igst, totals.total],
-  );
-  await client.query(
-    `UPDATE quotation_items SET line_total = sub.total
-       FROM (SELECT id, ROUND(quantity * unit_price * (1 - discount_pct/100) * (1 + gst_rate/100), 2) AS total
-               FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2) sub
-      WHERE quotation_items.id = sub.id`,
-    [tenantId, quotationId],
-  );
-  return totals;
-}
-
-async function writeItems(tenantId: string, quotationId: string, items: ItemInput[], client: any) {
-  await client.query('DELETE FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2', [
-    tenantId, quotationId,
-  ]);
-  let order = 0;
-  for (const item of items) {
-    if (!item.description) throw badRequest('Every line needs a description');
-    await client.query(
-      `INSERT INTO quotation_items (tenant_id, quotation_id, product_id, description, hsn_sac,
-             quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
-      [
-        tenantId, quotationId, item.product_id ?? null, item.description, item.hsn_sac ?? null,
-        item.quantity ?? 1, item.unit_price ?? 0, item.discount_pct ?? 0, item.gst_rate ?? 18, order++,
-      ],
-    );
-  }
-}
 
 router.get(
   '/quotations',
@@ -240,38 +186,47 @@ router.get(
       [req.ctx.tenantId, req.params.id],
     );
     if (!head) throw notFound();
-    const items = await query(
-      'SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order',
-      [req.ctx.tenantId, req.params.id],
-    );
-    const tenant = await one(
-      `SELECT name, legal_name, gstin, pan, state_code, address_line1, city, state, pincode,
-              brand_color, logo_initials, settings
-         FROM tenants WHERE id = $1`,
-      [req.ctx.tenantId],
-    );
-    res.json({ data: { ...head, items, supplier: tenant } });
+    const [items, tenant, pendingApprovals, linkedOrders, linkedInvoices] = await Promise.all([
+      query(
+        'SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order',
+        [req.ctx.tenantId, req.params.id],
+      ),
+      one(
+        `SELECT name, legal_name, gstin, pan, state_code, address_line1, city, state, pincode,
+                brand_color, logo_initials, settings
+           FROM tenants WHERE id = $1`,
+        [req.ctx.tenantId],
+      ),
+      query(
+        `SELECT ap.*, u.full_name AS requested_by_name, a.full_name AS approver_name
+           FROM approvals ap
+           LEFT JOIN users u ON u.id = ap.requested_by
+           LEFT JOIN users a ON a.id = ap.approver_id
+          WHERE ap.tenant_id = $1 AND ap.entity = 'quotations' AND ap.entity_id = $2 AND ap.status = 'pending'
+          ORDER BY ap.created_at DESC`,
+        [req.ctx.tenantId, req.params.id],
+      ),
+      query(
+        `SELECT id, code, status FROM sales_orders WHERE tenant_id = $1 AND quotation_id = $2`,
+        [req.ctx.tenantId, req.params.id],
+      ),
+      query(
+        `SELECT id, code, status FROM invoices WHERE tenant_id = $1 AND quotation_id = $2`,
+        [req.ctx.tenantId, req.params.id],
+      ),
+    ]);
+    res.json({
+      data: {
+        ...head,
+        items,
+        supplier: tenant,
+        pendingApprovals,
+        linkedOrders,
+        linkedInvoices,
+      },
+    });
   }),
 );
-
-async function assertQuotationRelations(
-  tenantId: string,
-  b: Record<string, any>,
-  client: any,
-) {
-  if (b.account_id) {
-    const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [tenantId, b.account_id]);
-    if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
-  }
-  if (b.contact_id) {
-    const c = await client.query('SELECT id FROM contacts WHERE tenant_id = $1 AND id = $2', [tenantId, b.contact_id]);
-    if (!c.rows[0]) throw badRequest('Contact not found in this workspace');
-  }
-  if (b.opportunity_id) {
-    const o = await client.query('SELECT id FROM opportunities WHERE tenant_id = $1 AND id = $2', [tenantId, b.opportunity_id]);
-    if (!o.rows[0]) throw badRequest('Opportunity not found in this workspace');
-  }
-}
 
 router.post(
   '/quotations',
@@ -287,12 +242,12 @@ router.post(
               owner_id, status, valid_until, place_of_supply, advance_pct, terms, notes)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12) RETURNING *`,
         [
-          req.ctx.tenantId, code, b.title, b.account_id ?? null, b.contact_id ?? null,
-          b.opportunity_id ?? null, b.owner_id ?? req.ctx.userId, b.valid_until ?? null,
+          req.ctx.tenantId, code, b.title, b.account_id || null, b.contact_id || null,
+          b.opportunity_id || null, b.owner_id ?? req.ctx.userId, b.valid_until || null,
           b.place_of_supply ?? req.ctx.tenantStateCode, b.advance_pct ?? 100, b.terms ?? null, b.notes ?? null,
         ],
       );
-      await writeItems(req.ctx.tenantId, res2.rows[0].id, b.items ?? [], client);
+      await writeQuotationItems(req.ctx.tenantId, res2.rows[0].id, b.items ?? [], client);
       const totals = await recalcQuotation(req.ctx.tenantId, res2.rows[0].id, client);
       await recordAudit(
         { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
@@ -311,49 +266,203 @@ router.patch(
   requirePermission('quotations:write'),
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
-    const updated = await withTransaction(async (client) => {
+    const canApprove = can(req.ctx.permissions, 'quotations:approve');
+    const updated = await withTransaction((client) =>
+      applyQuotationEdit(client, req.ctx, req.params.id, b, {
+        bypassLock: canApprove,
+        reason: typeof b.reason === 'string' ? b.reason.trim() : undefined,
+      }),
+    );
+    res.json({ data: updated });
+  }),
+);
+
+router.post(
+  '/quotations/:id/reverse',
+  requirePermission('quotations:reverse'),
+  asyncHandler(async (req, res) => {
+    const reason = String(req.body?.reason ?? '').trim();
+    if (!reason) throw badRequest('A reversal reason is required');
+    const updated = await withTransaction((client) =>
+      reverseQuotation(client, req.ctx, req.params.id, reason),
+    );
+    res.json({ data: updated });
+  }),
+);
+
+router.delete(
+  '/quotations/:id',
+  requirePermission('quotations:delete'),
+  asyncHandler(async (req, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
+    await withTransaction(async (client) => {
       const existing = await client.query(
+        'SELECT status FROM quotations WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      if (!existing.rows[0]) throw notFound('Quotation not found');
+      if (
+        ['approved', 'accepted'].includes(existing.rows[0].status) &&
+        !can(req.ctx.permissions, 'quotations:approve')
+      ) {
+        throw forbidden('Deleting an approved quotation requires approval rights or an approval request');
+      }
+      await deleteQuotation(client, req.ctx, req.params.id, reason);
+    });
+    res.status(204).send();
+  }),
+);
+
+router.post(
+  '/quotations/:id/request-action',
+  requirePermission('quotations:write'),
+  asyncHandler(async (req, res) => {
+    const { actionType, reason, payload } = req.body ?? {};
+    if (!['edit', 'reverse', 'delete'].includes(actionType)) {
+      throw badRequest('actionType must be edit, reverse, or delete');
+    }
+    const cleanReason = String(reason ?? '').trim();
+    if (!cleanReason) throw badRequest('Please provide a reason for this request');
+
+    const created = await withTransaction(async (client) => {
+      const qRes = await client.query(
         'SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
         [req.ctx.tenantId, req.params.id],
       );
-      if (!existing.rows[0]) throw notFound();
-      if (['approved', 'accepted'].includes(existing.rows[0].status)) {
-        throw conflict('Approved or accepted quotations are locked. Create a revision instead.');
-      }
-      await assertQuotationRelations(req.ctx.tenantId, b, client);
-      const fields = ['title', 'account_id', 'contact_id', 'opportunity_id', 'valid_until',
-        'place_of_supply', 'advance_pct', 'terms', 'notes'];
-      const sets: string[] = [];
-      const values: unknown[] = [req.ctx.tenantId, req.params.id];
-      for (const f of fields) {
-        if (b[f] !== undefined) {
-          values.push(b[f]);
-          sets.push(`${f} = $${values.length}`);
+      const q = qRes.rows[0];
+      if (!q) throw notFound('Quotation not found');
+
+      if (actionType === 'reverse') {
+        if (q.status === 'reversed') throw conflict('Quotation is already reversed');
+        await assertQuotationDownstreamClear(req.ctx.tenantId, q.id, 'reverse', client);
+      } else if (actionType === 'delete') {
+        await assertQuotationDownstreamClear(req.ctx.tenantId, q.id, 'delete', client);
+      } else if (actionType === 'edit') {
+        if (q.status === 'reversed') throw conflict('Reversed quotations cannot be edited');
+        if (['approved', 'accepted'].includes(q.status)) {
+          await assertQuotationDownstreamClear(req.ctx.tenantId, q.id, 'edit', client);
+        }
+        if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
+          throw badRequest('Proposed changes are required for an edit request');
+        }
+        if (payload.title !== undefined && !String(payload.title ?? '').trim()) {
+          throw badRequest('Quotation title cannot be empty');
+        }
+        await assertQuotationRelations(req.ctx.tenantId, payload, client);
+        if (Array.isArray(payload.items)) {
+          for (const item of payload.items) {
+            if (!String(item?.description ?? '').trim()) {
+              throw badRequest('Every line needs a description');
+            }
+          }
         }
       }
-      if (sets.length) {
-        await client.query(
-          `UPDATE quotations SET ${sets.join(', ')}, updated_at = now()
-            WHERE tenant_id = $1 AND id = $2`,
-          values,
+
+      const dup = await client.query(
+        `SELECT id FROM approvals
+          WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2
+            AND action_type = $3 AND status = 'pending' LIMIT 1`,
+        [req.ctx.tenantId, q.id, actionType],
+      );
+      if (dup.rows[0]) {
+        throw conflict(`A pending ${actionType} approval request already exists for ${q.code}`);
+      }
+
+      const requiredRight =
+        actionType === 'reverse'
+          ? 'quotations:reverse'
+          : actionType === 'delete'
+            ? 'quotations:delete'
+            : 'quotations:approve';
+
+      const approverRes = await client.query<{ user_id: string }>(
+        `SELECT tu.user_id
+           FROM tenant_users tu
+           JOIN roles r ON r.id = tu.role_id
+           JOIN users u ON u.id = tu.user_id
+          WHERE tu.tenant_id = $1
+            AND tu.status = 'active'
+            AND u.status = 'active'
+            AND ('*' = ANY(r.permissions) OR 'quotations:*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions) OR $2 = ANY(r.permissions))
+          ORDER BY CASE WHEN tu.user_id <> $3 THEN 0 ELSE 1 END
+          LIMIT 1`,
+        [req.ctx.tenantId, requiredRight, req.ctx.userId],
+      );
+      const approverId = approverRes.rows[0]?.user_id ?? null;
+
+      let displayAmount = Number(q.total ?? 0);
+      if (actionType === 'edit' && Array.isArray(payload?.items)) {
+        const tenantRow = await client.query('SELECT state_code FROM tenants WHERE id = $1', [req.ctx.tenantId]);
+        const place = payload.place_of_supply !== undefined ? payload.place_of_supply : q.place_of_supply;
+        const interstate = isInterstate(tenantRow.rows[0]?.state_code, place);
+        const calc = computeTotals(
+          payload.items.map((i: any) => ({
+            quantity: Number(i.quantity ?? 1),
+            unit_price: Number(i.unit_price ?? 0),
+            discount_pct: Number(i.discount_pct ?? 0),
+            gst_rate: Number(i.gst_rate ?? 18),
+          })),
+          interstate,
+        );
+        displayAmount = calc.total;
+      }
+
+      const labelMap: Record<string, string> = {
+        edit: 'Edit quotation',
+        reverse: 'Reverse quotation',
+        delete: 'Delete quotation',
+      };
+      const approvalTitle = `${labelMap[actionType]} ${q.code} - ${q.title}`;
+      const approvalPayload = {
+        reason: cleanReason,
+        ...(actionType === 'edit' ? { changes: payload } : {}),
+      };
+
+      const apRes = await client.query(
+        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload, requested_by, approver_id, stage)
+         VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'manager') RETURNING *`,
+        [
+          req.ctx.tenantId,
+          q.id,
+          q.code,
+          actionType,
+          approvalTitle,
+          displayAmount,
+          JSON.stringify(approvalPayload),
+          req.ctx.userId,
+          approverId,
+        ],
+      );
+
+      if (approverId) {
+        await notify(
+          req.ctx.tenantId,
+          approverId,
+          `${labelMap[actionType]} ${q.code} awaiting approval`,
+          cleanReason,
+          `/approvals`,
+          'warning',
+          client,
         );
       }
-      if (Array.isArray(b.items)) {
-        await writeItems(req.ctx.tenantId, req.params.id, b.items, client);
-      }
-      await recalcQuotation(req.ctx.tenantId, req.params.id, client);
-      const row = await client.query('SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2', [
-        req.ctx.tenantId, req.params.id,
-      ]);
+
       await recordAudit(
-        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-          entity: 'quotations', entityId: req.params.id, action: 'update',
-          summary: `Updated quotation ${row.rows[0].code}`, changes: { fields: Object.keys(b) } },
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotations',
+          entityId: q.id,
+          action: `request_${actionType}`,
+          summary: `Requested ${actionType} on quotation ${q.code}: ${cleanReason}`,
+        },
         client,
       );
-      return row.rows[0];
+
+      return apRes.rows[0];
     });
-    res.json({ data: updated });
+
+    res.status(201).json({ data: created });
   }),
 );
 

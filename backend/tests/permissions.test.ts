@@ -77,4 +77,33 @@ describe('permission engine', () => {
     expect(can(analyst.permissions, 'tasks:write')).toBe(false);
     expect(can(analyst.permissions, 'leads:transfer')).toBe(false);
   });
+
+  it('enforces quotation and invoice edit, reverse, approve, and delete rights', () => {
+    const salesRep = DEFAULT_ROLES.find((r) => r.code === 'sales_rep')!;
+    const salesManager = DEFAULT_ROLES.find((r) => r.code === 'sales_manager')!;
+    const finance = DEFAULT_ROLES.find((r) => r.code === 'finance_manager')!;
+
+    expect(ALL_PERMISSIONS).toContain('quotations:reverse');
+    expect(ALL_PERMISSIONS).toContain('invoices:approve');
+    expect(ALL_PERMISSIONS).toContain('invoices:reverse');
+
+    expect(can(salesRep.permissions, 'quotations:write')).toBe(true);
+    expect(can(salesRep.permissions, 'quotations:approve')).toBe(false);
+    expect(can(salesRep.permissions, 'quotations:reverse')).toBe(false);
+    expect(can(salesRep.permissions, 'quotations:delete')).toBe(false);
+    expect(can(salesRep.permissions, 'invoices:approve')).toBe(false);
+    expect(can(salesRep.permissions, 'invoices:reverse')).toBe(false);
+    expect(can(salesRep.permissions, 'invoices:delete')).toBe(false);
+
+    expect(can(salesManager.permissions, 'quotations:approve')).toBe(true);
+    expect(can(salesManager.permissions, 'quotations:reverse')).toBe(true);
+    expect(can(salesManager.permissions, 'quotations:delete')).toBe(true);
+    expect(can(salesManager.permissions, 'invoices:approve')).toBe(false);
+    expect(can(salesManager.permissions, 'invoices:reverse')).toBe(false);
+    expect(can(salesManager.permissions, 'invoices:delete')).toBe(false);
+
+    expect(can(finance.permissions, 'invoices:approve')).toBe(true);
+    expect(can(finance.permissions, 'invoices:reverse')).toBe(true);
+    expect(can(finance.permissions, 'invoices:delete')).toBe(true);
+  });
 });

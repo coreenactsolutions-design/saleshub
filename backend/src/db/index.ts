@@ -895,6 +895,29 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
          SET settings = COALESCE(settings, '{}'::jsonb) || '{"logo_url":"/assets/aistudio/coreenact-logo_bfc38e0e.png"}'::jsonb
        WHERE (settings->>'logo_url') IS NULL
          AND COALESCE(settings->>'hide_company_logo', 'false') <> 'true';
+
+      -- Quotation & Invoice Edit / Reverse / Delete approval workflow upgrades
+      ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_status_check;
+      ALTER TABLE quotations ADD CONSTRAINT quotations_status_check
+        CHECK (status IN ('draft','sent','approved','rejected','expired','accepted','reversed'));
+
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS action_type text NOT NULL DEFAULT 'approve';
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_action_type_check;
+      ALTER TABLE approvals ADD CONSTRAINT approvals_action_type_check
+        CHECK (action_type IN ('approve','edit','reverse','delete'));
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'quotations:reverse')
+       WHERE is_system = true
+         AND code IN ('sales_manager', 'sales_director')
+         AND NOT ('quotations:reverse' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'quotations:delete')
+       WHERE is_system = true
+         AND code IN ('sales_manager', 'sales_director')
+         AND NOT ('quotations:delete' = ANY(permissions));
     `);
 }
 

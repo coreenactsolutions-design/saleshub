@@ -79,10 +79,11 @@ export default function Invoices() {
             <option value="">All document types</option>
             <option value="tax_invoice">Tax invoice</option>
             <option value="proforma">Proforma</option>
+            <option value="credit_note">Credit note</option>
           </select>
           <select className="select" style={{ width: 'auto' }} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
-            {['draft', 'issued', 'partially_paid', 'paid', 'overdue', 'void'].map((s) => (
+            {['draft', 'issued', 'partially_paid', 'paid', 'overdue', 'cancelled', 'void'].map((s) => (
               <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
             ))}
           </select>

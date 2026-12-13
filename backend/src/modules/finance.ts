@@ -1,46 +1,21 @@
 import { Router } from 'express';
-import { asyncHandler, badRequest, conflict, notFound, paginate } from '../core/http';
+import { asyncHandler, badRequest, conflict, forbidden, notFound, paginate } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, requireModule, requirePermission } from '../middleware/auth';
+import { authenticate, requireAnyPermission, requireModule, requirePermission } from '../middleware/auth';
 import { computeTotals, isInterstate } from '../core/gst';
+import { can } from '../core/permissions';
 import { nextCode } from '../core/numbering';
 import { recordAudit, notify } from '../core/audit';
+import {
+  applyInvoiceEdit,
+  deleteInvoice,
+  recalcInvoice,
+  reverseInvoice,
+} from '../core/financeActions';
 
 const router = Router();
 router.use(authenticate);
 router.use(['/invoices', '/payments', '/finance'], requireModule('finance'));
-
-async function recalcInvoice(tenantId: string, invoiceId: string, client: any) {
-  const items = await client.query(
-    'SELECT quantity, unit_price, discount_pct, gst_rate FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2',
-    [tenantId, invoiceId],
-  );
-  const head = await client.query(
-    'SELECT is_interstate FROM invoices WHERE tenant_id = $1 AND id = $2', [tenantId, invoiceId],
-  );
-  const totals = computeTotals(
-    items.rows.map((i: any) => ({
-      quantity: Number(i.quantity), unit_price: Number(i.unit_price),
-      discount_pct: Number(i.discount_pct), gst_rate: Number(i.gst_rate),
-    })),
-    Boolean(head.rows[0]?.is_interstate),
-  );
-  await client.query(
-    `UPDATE invoices SET subtotal=$3, discount_total=$4, taxable_value=$5, cgst=$6, sgst=$7,
-            igst=$8, round_off=$9, total=$10, balance = $10 - amount_paid, updated_at = now()
-      WHERE tenant_id=$1 AND id=$2`,
-    [tenantId, invoiceId, totals.subtotal, totals.discount_total, totals.taxable_value,
-     totals.cgst, totals.sgst, totals.igst, totals.round_off, totals.total],
-  );
-  await client.query(
-    `UPDATE invoice_items SET line_total = sub.total
-       FROM (SELECT id, ROUND(quantity*unit_price*(1-discount_pct/100)*(1+gst_rate/100),2) AS total
-               FROM invoice_items WHERE tenant_id=$1 AND invoice_id=$2) sub
-      WHERE invoice_items.id = sub.id`,
-    [tenantId, invoiceId],
-  );
-  return totals;
-}
 
 router.get(
   '/invoices',
@@ -108,7 +83,7 @@ router.get(
       [req.ctx.tenantId, req.params.id],
     );
     if (!head) throw notFound();
-    const [items, payments, supplier] = await Promise.all([
+    const [items, payments, supplier, pendingApprovals, creditNotes] = await Promise.all([
       query('SELECT * FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2 ORDER BY sort_order', [req.ctx.tenantId, req.params.id]),
       query(
         `SELECT pa.amount, p.code, p.mode, p.reference, p.received_on
@@ -122,8 +97,24 @@ router.get(
            FROM tenants WHERE id = $1`,
         [req.ctx.tenantId],
       ),
+      query(
+        `SELECT ap.*, u.full_name AS requested_by_name, a.full_name AS approver_name
+           FROM approvals ap
+           LEFT JOIN users u ON u.id = ap.requested_by
+           LEFT JOIN users a ON a.id = ap.approver_id
+          WHERE ap.tenant_id = $1 AND ap.entity = 'invoices' AND ap.entity_id = $2 AND ap.status = 'pending'
+          ORDER BY ap.created_at DESC`,
+        [req.ctx.tenantId, req.params.id],
+      ),
+      query(
+        `SELECT id, code, total, status, created_at
+           FROM invoices
+          WHERE tenant_id = $1 AND doc_type = 'credit_note' AND notes ILIKE $2
+          ORDER BY created_at DESC`,
+        [req.ctx.tenantId, `%${head.code}%`],
+      ),
     ]);
-    res.json({ data: { ...head, items, payments, supplier } });
+    res.json({ data: { ...head, items, payments, supplier, pendingApprovals, creditNotes } });
   }),
 );
 
@@ -185,116 +176,202 @@ router.patch(
   requirePermission('invoices:write'),
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
-    const updated = await withTransaction(async (client) => {
-      const existingRes = await client.query(
-        'SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
-        [req.ctx.tenantId, req.params.id],
-      );
-      const inv = existingRes.rows[0];
-      if (!inv) throw notFound('Invoice not found');
-      if (inv.status !== 'draft') {
-        throw conflict('Only draft invoices can be edited');
-      }
-
-      if (b.account_id !== undefined && b.account_id !== null) {
-        const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
-          req.ctx.tenantId, b.account_id,
-        ]);
-        if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
-      }
-
-      const nextPlace = b.place_of_supply !== undefined ? b.place_of_supply : inv.place_of_supply;
-      const nextInterstate = isInterstate(req.ctx.tenantStateCode, nextPlace);
-
-      await client.query(
-        `UPDATE invoices SET
-            account_id = COALESCE($3, account_id),
-            invoice_date = COALESCE($4, invoice_date),
-            due_date = COALESCE($5, due_date),
-            place_of_supply = COALESCE($6, place_of_supply),
-            is_interstate = $7,
-            notes = CASE WHEN $8::boolean THEN $9 ELSE notes END,
-            updated_at = now()
-          WHERE tenant_id = $1 AND id = $2`,
-        [
-          req.ctx.tenantId,
-          inv.id,
-          b.account_id ?? null,
-          b.invoice_date ?? null,
-          b.due_date ?? null,
-          b.place_of_supply ?? null,
-          nextInterstate,
-          b.notes !== undefined,
-          b.notes ?? null,
-        ],
-      );
-
-      if (Array.isArray(b.items)) {
-        await client.query('DELETE FROM invoice_items WHERE tenant_id = $1 AND invoice_id = $2', [
-          req.ctx.tenantId, inv.id,
-        ]);
-        let order = 0;
-        for (const item of b.items) {
-          if (!item?.description) throw badRequest('Every invoice line item requires a description');
-          await client.query(
-            `INSERT INTO invoice_items (tenant_id, invoice_id, product_id, description, hsn_sac,
-                  quantity, unit_price, discount_pct, gst_rate, line_total, sort_order)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10)`,
-            [
-              req.ctx.tenantId,
-              inv.id,
-              item.product_id ?? null,
-              item.description,
-              item.hsn_sac ?? null,
-              item.quantity ?? 1,
-              item.unit_price ?? 0,
-              item.discount_pct ?? 0,
-              item.gst_rate ?? 18,
-              order++,
-            ],
-          );
-        }
-      }
-
-      await recalcInvoice(req.ctx.tenantId, inv.id, client);
-      await recordAudit(
-        {
-          tenantId: req.ctx.tenantId,
-          userId: req.ctx.userId,
-          userName: req.ctx.userName,
-          entity: 'invoices',
-          entityId: inv.id,
-          action: 'update',
-          summary: `Updated draft ${inv.doc_type} ${inv.code}`,
-        },
-        client,
-      );
-      const row = await client.query('SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2', [
-        req.ctx.tenantId, inv.id,
-      ]);
-      return row.rows[0];
-    });
+    const canApprove = can(req.ctx.permissions, 'invoices:approve');
+    const updated = await withTransaction((client) =>
+      applyInvoiceEdit(client, req.ctx, req.params.id, b, {
+        bypassLock: canApprove,
+        reason: typeof b.reason === 'string' ? b.reason.trim() : undefined,
+      }),
+    );
     res.json({ data: updated });
+  }),
+);
+
+router.post(
+  '/invoices/:id/reverse',
+  requirePermission('invoices:reverse'),
+  asyncHandler(async (req, res) => {
+    const reason = String(req.body?.reason ?? '').trim();
+    if (!reason) throw badRequest('A reversal reason is required');
+    const result = await withTransaction((client) =>
+      reverseInvoice(client, req.ctx, req.params.id, reason),
+    );
+    res.json({ data: result });
   }),
 );
 
 router.delete(
   '/invoices/:id',
-  requirePermission('invoices:write'),
+  requirePermission('invoices:delete'),
   asyncHandler(async (req, res) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : undefined;
     await withTransaction(async (client) => {
       const existingRes = await client.query(
+        'SELECT status FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      if (!existingRes.rows[0]) throw notFound('Invoice not found');
+      if (
+        existingRes.rows[0].status !== 'draft' &&
+        !can(req.ctx.permissions, 'invoices:approve')
+      ) {
+        throw forbidden('Deleting an issued invoice requires finance approval rights or a delete approval request');
+      }
+      await deleteInvoice(client, req.ctx, req.params.id, reason);
+    });
+    res.status(204).send();
+  }),
+);
+
+router.post(
+  '/invoices/:id/request-action',
+  requireAnyPermission('invoices:write', 'invoices:issue'),
+  asyncHandler(async (req, res) => {
+    const { actionType, reason, payload } = req.body ?? {};
+    if (!['edit', 'reverse', 'delete'].includes(actionType)) {
+      throw badRequest('actionType must be edit, reverse, or delete');
+    }
+    const cleanReason = String(reason ?? '').trim();
+    if (!cleanReason) throw badRequest('Please provide a reason for this request');
+
+    const created = await withTransaction(async (client) => {
+      const invRes = await client.query(
         'SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
         [req.ctx.tenantId, req.params.id],
       );
-      const inv = existingRes.rows[0];
+      const inv = invRes.rows[0];
       if (!inv) throw notFound('Invoice not found');
-      if (inv.status !== 'draft') {
-        throw conflict('Only draft invoices can be deleted');
+
+      if (actionType === 'reverse') {
+        if (['void', 'cancelled'].includes(inv.status)) {
+          throw conflict('This document is already voided or cancelled');
+        }
+      } else if (actionType === 'delete') {
+        const allocCheck = await client.query<{ count: string }>(
+          'SELECT COUNT(*)::text AS count FROM payment_allocations WHERE tenant_id = $1 AND invoice_id = $2',
+          [req.ctx.tenantId, inv.id],
+        );
+        if (Number(allocCheck.rows[0]?.count ?? 0) > 0) {
+          throw conflict('This invoice has allocated payments. Submit a reversal request instead of deletion.');
+        }
+      } else if (actionType === 'edit') {
+        if (['void', 'cancelled'].includes(inv.status)) {
+          throw conflict('Voided or cancelled documents cannot be edited');
+        }
+        if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
+          throw badRequest('Proposed changes are required for an edit request');
+        }
+        if (payload.account_id) {
+          const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
+            req.ctx.tenantId,
+            payload.account_id,
+          ]);
+          if (!acc.rows[0]) throw badRequest('Account not found in this workspace');
+        }
+        if (Array.isArray(payload.items)) {
+          if (inv.status !== 'draft' && payload.items.length === 0) {
+            throw badRequest('An issued document must retain at least one line item');
+          }
+          for (const item of payload.items) {
+            if (!String(item?.description ?? '').trim()) {
+              throw badRequest('Every invoice line item requires a description');
+            }
+          }
+        }
       }
-      await client.query('DELETE FROM invoices WHERE tenant_id = $1 AND id = $2', [
-        req.ctx.tenantId, inv.id,
-      ]);
+
+      const dup = await client.query(
+        `SELECT id FROM approvals
+          WHERE tenant_id = $1 AND entity = 'invoices' AND entity_id = $2
+            AND action_type = $3 AND status = 'pending' LIMIT 1`,
+        [req.ctx.tenantId, inv.id, actionType],
+      );
+      if (dup.rows[0]) {
+        throw conflict(`A pending ${actionType} approval request already exists for ${inv.code}`);
+      }
+
+      let displayAmount = Number(inv.total ?? 0);
+      if (actionType === 'edit' && Array.isArray(payload?.items)) {
+        const nextPlace = payload.place_of_supply !== undefined ? payload.place_of_supply : inv.place_of_supply;
+        const interstate = isInterstate(req.ctx.tenantStateCode, nextPlace);
+        const calc = computeTotals(
+          payload.items.map((i: any) => ({
+            quantity: Number(i.quantity ?? 1),
+            unit_price: Number(i.unit_price ?? 0),
+            discount_pct: Number(i.discount_pct ?? 0),
+            gst_rate: Number(i.gst_rate ?? 18),
+          })),
+          interstate,
+        );
+        if (Number(inv.amount_paid || 0) > calc.total + 0.01) {
+          throw conflict(
+            `Updated invoice total (${calc.total}) cannot be less than allocated payments (${inv.amount_paid}).`,
+          );
+        }
+        displayAmount = calc.total;
+      }
+
+      const requiredRight =
+        actionType === 'reverse'
+          ? 'invoices:reverse'
+          : actionType === 'delete'
+            ? 'invoices:delete'
+            : 'invoices:approve';
+
+      const approverRes = await client.query<{ user_id: string }>(
+        `SELECT tu.user_id
+           FROM tenant_users tu
+           JOIN roles r ON r.id = tu.role_id
+           JOIN users u ON u.id = tu.user_id
+          WHERE tu.tenant_id = $1
+            AND tu.status = 'active'
+            AND u.status = 'active'
+            AND ('*' = ANY(r.permissions) OR 'invoices:*' = ANY(r.permissions) OR 'invoices:approve' = ANY(r.permissions) OR $2 = ANY(r.permissions))
+          ORDER BY CASE WHEN tu.user_id <> $3 THEN 0 ELSE 1 END
+          LIMIT 1`,
+        [req.ctx.tenantId, requiredRight, req.ctx.userId],
+      );
+      const approverId = approverRes.rows[0]?.user_id ?? null;
+
+      const labelMap: Record<string, string> = {
+        edit: 'Edit invoice',
+        reverse: 'Reverse invoice',
+        delete: 'Delete invoice',
+      };
+      const approvalTitle = `${labelMap[actionType]} ${inv.code}`;
+      const approvalPayload = {
+        reason: cleanReason,
+        ...(actionType === 'edit' ? { changes: payload } : {}),
+      };
+
+      const apRes = await client.query(
+        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload, requested_by, approver_id, stage)
+         VALUES ($1,'invoices',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'finance') RETURNING *`,
+        [
+          req.ctx.tenantId,
+          inv.id,
+          inv.code,
+          actionType,
+          approvalTitle,
+          displayAmount,
+          JSON.stringify(approvalPayload),
+          req.ctx.userId,
+          approverId,
+        ],
+      );
+
+      if (approverId) {
+        await notify(
+          req.ctx.tenantId,
+          approverId,
+          `${labelMap[actionType]} ${inv.code} awaiting approval`,
+          cleanReason,
+          `/approvals`,
+          'warning',
+          client,
+        );
+      }
+
       await recordAudit(
         {
           tenantId: req.ctx.tenantId,
@@ -302,13 +379,16 @@ router.delete(
           userName: req.ctx.userName,
           entity: 'invoices',
           entityId: inv.id,
-          action: 'delete',
-          summary: `Deleted draft ${inv.doc_type} ${inv.code}`,
+          action: `request_${actionType}`,
+          summary: `Requested ${actionType} on ${inv.doc_type} ${inv.code}: ${cleanReason}`,
         },
         client,
       );
+
+      return apRes.rows[0];
     });
-    res.status(204).send();
+
+    res.status(201).json({ data: created });
   }),
 );
 

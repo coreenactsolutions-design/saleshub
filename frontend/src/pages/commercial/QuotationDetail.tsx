@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Eye, FileDown, FileText, Plus, Printer, Send, ShoppingCart, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  Eye,
+  FileDown,
+  FileText,
+  Pencil,
+  Plus,
+  Printer,
+  RotateCcw,
+  Send,
+  ShoppingCart,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { QuotationPrintSheet } from '@/components/commercial/QuotationPrintSheet';
-import { fmtDate, inr } from '@/lib/format';
+import { fmtDate, fmtDateTime, inr, titleCase } from '@/lib/format';
 
 interface Item {
   product_id: string | null;
@@ -17,6 +32,42 @@ interface Item {
   unit_price: number;
   discount_pct: number;
   gst_rate: number;
+}
+
+interface QuotationHeaderDraft {
+  title: string;
+  account_id: string;
+  valid_until: string;
+  place_of_supply: string;
+  advance_pct: number;
+  terms: string;
+  notes: string;
+}
+
+function toDateInput(val?: string | null) {
+  if (!val) return '';
+  return String(val).slice(0, 10);
+}
+
+function computePreviewTotals(items: Item[], placeOfSupply?: string | null, supplierState?: string | null) {
+  const interstate = Boolean(placeOfSupply && supplierState && placeOfSupply !== supplierState);
+  let subtotal = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, igst = 0;
+  items.forEach((i) => {
+    const gross = Number(i.quantity || 0) * Number(i.unit_price || 0);
+    const disc = (gross * Number(i.discount_pct || 0)) / 100;
+    const t = gross - disc;
+    const tax = (t * Number(i.gst_rate ?? 18)) / 100;
+    subtotal += gross;
+    discount += disc;
+    taxable += t;
+    if (interstate) igst += tax;
+    else {
+      cgst += tax / 2;
+      sgst += tax / 2;
+    }
+  });
+  const total = Math.round(taxable + cgst + sgst + igst);
+  return { subtotal, discount, taxable, cgst, sgst, igst, total, roundOff: total - (taxable + cgst + sgst + igst), interstate };
 }
 
 export default function QuotationDetail() {
@@ -31,6 +82,32 @@ export default function QuotationDetail() {
   const [rejectReason, setRejectReason] = useState('');
   const [previewMode, setPreviewMode] = useState(false);
 
+  // Edit / Request Edit modal state
+  const [editModalMode, setEditModalMode] = useState<'direct' | 'request' | null>(null);
+  const [editHeader, setEditHeader] = useState<QuotationHeaderDraft>({
+    title: '',
+    account_id: '',
+    valid_until: '',
+    place_of_supply: '29',
+    advance_pct: 100,
+    terms: '',
+    notes: '',
+  });
+  const [editItems, setEditItems] = useState<Item[]>([]);
+  const [editReason, setEditReason] = useState('');
+
+  // Reverse modal state
+  const [reverseMode, setReverseMode] = useState<'direct' | 'request' | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
+
+  // Delete modal state
+  const [deleteMode, setDeleteMode] = useState<'direct' | 'request' | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+
+  // Inline approval rejection modal
+  const [apRejectTarget, setApRejectTarget] = useState<any | null>(null);
+  const [apRejectReason, setApRejectReason] = useState('');
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['quotation', id],
     queryFn: () => api<{ data: any }>(`/quotations/${id}`),
@@ -41,35 +118,158 @@ export default function QuotationDetail() {
     queryFn: () => api<{ data: any[] }>('/products?pageSize=200'),
   });
 
+  const { data: accounts } = useQuery({
+    queryKey: ['ref', 'accounts'],
+    queryFn: () => api<{ data: any[] }>('/accounts?pageSize=200'),
+  });
+
   useEffect(() => {
     if (data?.data?.items && !dirty) {
       setItems(
         data.data.items.map((i: any) => ({
-          product_id: i.product_id, description: i.description, hsn_sac: i.hsn_sac ?? '',
-          quantity: Number(i.quantity), unit_price: Number(i.unit_price),
-          discount_pct: Number(i.discount_pct), gst_rate: Number(i.gst_rate),
+          product_id: i.product_id,
+          description: i.description,
+          hsn_sac: i.hsn_sac ?? '',
+          quantity: Number(i.quantity),
+          unit_price: Number(i.unit_price),
+          discount_pct: Number(i.discount_pct),
+          gst_rate: Number(i.gst_rate),
         })),
       );
     }
   }, [data, dirty]);
 
+  const invalidateAll = () => {
+    qc.invalidateQueries({ queryKey: ['quotation', id] });
+    qc.invalidateQueries({ queryKey: ['quotations'] });
+    qc.invalidateQueries({ queryKey: ['approvals'] });
+    qc.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
   const save = useMutation({
     mutationFn: () => api(`/quotations/${id}`, { method: 'PATCH', body: { items } }),
     onSuccess: () => {
       setDirty(false);
-      qc.invalidateQueries({ queryKey: ['quotation', id] });
-      qc.invalidateQueries({ queryKey: ['quotations'] });
-      push('Quotation saved');
+      invalidateAll();
+      push('Quotation lines saved');
     },
     onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const saveEditModal = useMutation({
+    mutationFn: () => {
+      const payload = {
+        title: editHeader.title,
+        account_id: editHeader.account_id || null,
+        valid_until: editHeader.valid_until || null,
+        place_of_supply: editHeader.place_of_supply || '29',
+        advance_pct: Number(editHeader.advance_pct ?? 100),
+        terms: editHeader.terms,
+        notes: editHeader.notes,
+        items: editItems,
+      };
+      if (editModalMode === 'request') {
+        return api(`/quotations/${id}/request-action`, {
+          method: 'POST',
+          body: { actionType: 'edit', reason: editReason.trim(), payload },
+        });
+      }
+      return api(`/quotations/${id}`, {
+        method: 'PATCH',
+        body: { ...payload, ...(editReason.trim() ? { reason: editReason.trim() } : {}) },
+      });
+    },
+    onSuccess: () => {
+      setDirty(false);
+      invalidateAll();
+      push(
+        editModalMode === 'request'
+          ? 'Edit approval request submitted'
+          : 'Quotation updated',
+      );
+      setEditModalMode(null);
+      setEditReason('');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not save quotation changes', 'error'),
+  });
+
+  const submitReverse = useMutation({
+    mutationFn: () => {
+      if (reverseMode === 'request') {
+        return api(`/quotations/${id}/request-action`, {
+          method: 'POST',
+          body: { actionType: 'reverse', reason: reverseReason.trim() },
+        });
+      }
+      return api(`/quotations/${id}/reverse`, {
+        method: 'POST',
+        body: { reason: reverseReason.trim() },
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      push(
+        reverseMode === 'request'
+          ? 'Reversal approval request submitted'
+          : 'Quotation reversed',
+      );
+      setReverseMode(null);
+      setReverseReason('');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not reverse quotation', 'error'),
+  });
+
+  const submitDelete = useMutation({
+    mutationFn: () => {
+      if (deleteMode === 'request') {
+        return api(`/quotations/${id}/request-action`, {
+          method: 'POST',
+          body: { actionType: 'delete', reason: deleteReason.trim() },
+        });
+      }
+      return api(`/quotations/${id}`, {
+        method: 'DELETE',
+        body: deleteReason.trim() ? { reason: deleteReason.trim() } : {},
+      });
+    },
+    onSuccess: () => {
+      invalidateAll();
+      if (deleteMode === 'request') {
+        push('Deletion approval request submitted');
+        setDeleteMode(null);
+        setDeleteReason('');
+      } else {
+        push('Quotation deleted');
+        navigate('/quotations');
+      }
+    },
+    onError: (e: any) => push(e.message ?? 'Could not delete quotation', 'error'),
+  });
+
+  const decideApproval = useMutation({
+    mutationFn: ({ approvalId, decision, comments }: { approvalId: string; decision: 'approved' | 'rejected'; comments?: string }) =>
+      api<{ data: any; execution?: any }>(`/approvals/${approvalId}/decide`, {
+        method: 'POST',
+        body: { decision, comments },
+      }),
+    onSuccess: (_res, vars) => {
+      invalidateAll();
+      setApRejectTarget(null);
+      setApRejectReason('');
+      if (vars.decision === 'approved' && apRejectTarget?.action_type === 'delete') {
+        push('Deletion approved and executed');
+        navigate('/quotations');
+        return;
+      }
+      push(vars.decision === 'approved' ? 'Request approved and applied' : 'Request rejected');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not record approval decision', 'error'),
   });
 
   const action = (path: string, message: string, redirect?: string) =>
     api(path, { method: 'POST', body: {} })
       .then(() => {
-        qc.invalidateQueries({ queryKey: ['quotation', id] });
-        qc.invalidateQueries({ queryKey: ['quotations'] });
-        qc.invalidateQueries({ queryKey: ['approvals'] });
+        invalidateAll();
         push(message);
         if (redirect) navigate(redirect);
       })
@@ -82,9 +282,7 @@ export default function QuotationDetail() {
         body: { comments: rejectReason.trim() || undefined },
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['quotation', id] });
-      qc.invalidateQueries({ queryKey: ['quotations'] });
-      qc.invalidateQueries({ queryKey: ['approvals'] });
+      invalidateAll();
       setRejectOpen(false);
       setRejectReason('');
       push('Quotation declined');
@@ -92,22 +290,15 @@ export default function QuotationDetail() {
     onError: (e: any) => push(e.message ?? 'Could not decline quotation', 'error'),
   });
 
-  const totals = useMemo(() => {
-    const interstate = data?.data?.place_of_supply
-      ? data.data.place_of_supply !== data.data.supplier?.state_code
-      : false;
-    let subtotal = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, igst = 0;
-    items.forEach((i) => {
-      const gross = i.quantity * i.unit_price;
-      const disc = (gross * i.discount_pct) / 100;
-      const t = gross - disc;
-      const tax = (t * i.gst_rate) / 100;
-      subtotal += gross; discount += disc; taxable += t;
-      if (interstate) igst += tax; else { cgst += tax / 2; sgst += tax / 2; }
-    });
-    const total = Math.round(taxable + cgst + sgst + igst);
-    return { subtotal, discount, taxable, cgst, sgst, igst, total, roundOff: total - (taxable + cgst + sgst + igst), interstate };
-  }, [items, data]);
+  const totals = useMemo(
+    () => computePreviewTotals(items, data?.data?.place_of_supply, data?.data?.supplier?.state_code),
+    [items, data],
+  );
+
+  const editModalTotals = useMemo(
+    () => computePreviewTotals(editItems, editHeader.place_of_supply, data?.data?.supplier?.state_code),
+    [editItems, editHeader.place_of_supply, data],
+  );
 
   if (isLoading) return <Spinner />;
   if (error || !data?.data) {
@@ -120,10 +311,49 @@ export default function QuotationDetail() {
     );
   }
   const q = data.data;
-  const locked = q.status === 'approved' || q.status === 'accepted';
+  const isLocked = q.status === 'approved' || q.status === 'accepted';
+  const isReversed = q.status === 'reversed';
+  const linkedOrders: any[] = q.linkedOrders ?? [];
+  const linkedInvoices: any[] = q.linkedInvoices ?? [];
+  const pendingApprovals: any[] = q.pendingApprovals ?? [];
+  const hasActiveDownstream =
+    linkedOrders.some((o) => o.status !== 'cancelled') ||
+    linkedInvoices.some((i) => !['void', 'cancelled'].includes(i.status));
+  const hasAnyDownstream = linkedOrders.length > 0 || linkedInvoices.length > 0;
+
+  const canDirectEdit = !isReversed && can('quotations:write') && (!isLocked || (can('quotations:approve') && !hasActiveDownstream));
+  const canRequestEdit = !isReversed && can('quotations:write') && isLocked && !can('quotations:approve') && !hasActiveDownstream;
+  const canDirectReverse = !isReversed && can('quotations:reverse') && !hasActiveDownstream;
+  const canRequestReverse = !isReversed && can('quotations:write') && !can('quotations:reverse') && !hasActiveDownstream;
+  const canDirectDelete = can('quotations:delete') && (!isLocked || can('quotations:approve')) && !hasAnyDownstream;
+  const canRequestDelete = can('quotations:write') && !(can('quotations:delete') && (!isLocked || can('quotations:approve'))) && !hasAnyDownstream;
+
+  const canDecideApproval = (ap: any) => {
+    if (!can('approvals:approve')) return false;
+    const act = ap.action_type || 'approve';
+    if (act === 'reverse') return can('quotations:reverse') || can('quotations:approve');
+    if (act === 'delete') return can('quotations:delete') || can('quotations:approve');
+    return can('quotations:approve');
+  };
+
   const supplier = q.supplier ?? {};
   const supplierSettings = (supplier.settings && typeof supplier.settings === 'object' ? supplier.settings : {}) as Record<string, any>;
   const brandColor = resolveBrandColor(supplier.brand_color);
+
+  const openEditModal = (mode: 'direct' | 'request') => {
+    setEditHeader({
+      title: q.title ?? '',
+      account_id: q.account_id ?? '',
+      valid_until: toDateInput(q.valid_until),
+      place_of_supply: q.place_of_supply ?? supplier.state_code ?? '29',
+      advance_pct: Number(q.advance_pct ?? 100),
+      terms: q.terms ?? '',
+      notes: q.notes ?? '',
+    });
+    setEditItems(items.map((it) => ({ ...it })));
+    setEditReason('');
+    setEditModalMode(mode);
+  };
 
   const update = (idx: number, patch: Partial<Item>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
@@ -141,6 +371,22 @@ export default function QuotationDetail() {
     update(idx, {
       product_id: p.id, description: p.name, hsn_sac: p.hsn_sac ?? '',
       unit_price: Number(p.list_price), gst_rate: Number(p.gst_rate),
+    });
+  };
+
+  const updateEditItem = (idx: number, patch: Partial<Item>) => {
+    setEditItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  };
+
+  const pickEditProduct = (idx: number, productId: string) => {
+    const p = (products?.data ?? []).find((x) => x.id === productId);
+    if (!p) return;
+    updateEditItem(idx, {
+      product_id: p.id,
+      description: p.name,
+      hsn_sac: p.hsn_sac ?? '',
+      unit_price: Number(p.list_price),
+      gst_rate: Number(p.gst_rate ?? 18),
     });
   };
 
@@ -164,7 +410,7 @@ export default function QuotationDetail() {
               style={!previewMode ? { background: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--shadow-sm)' } : { color: 'var(--ink-muted)' }}
               onClick={() => setPreviewMode(false)}
             >
-              <span className="inline-flex items-center gap-1.5"><FileText size={12} /> {locked ? 'Details' : 'Edit & terms'}</span>
+              <span className="inline-flex items-center gap-1.5"><FileText size={12} /> {canDirectEdit ? 'Edit & terms' : 'Details'}</span>
             </button>
             <button
               type="button"
@@ -178,6 +424,33 @@ export default function QuotationDetail() {
           <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => window.print()}>
             <Printer size={14} /> Print
           </button>
+          {canDirectEdit ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => openEditModal('direct')}>
+              <Pencil size={13} /> {isLocked ? 'Edit (Authorised)' : 'Edit details'}
+            </button>
+          ) : canRequestEdit ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => openEditModal('request')}>
+              <Pencil size={13} /> Request edit
+            </button>
+          ) : null}
+          {canDirectReverse ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" style={{ color: 'var(--warning)' }} onClick={() => { setReverseReason(''); setReverseMode('direct'); }}>
+              <RotateCcw size={13} /> Reverse
+            </button>
+          ) : canRequestReverse ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => { setReverseReason(''); setReverseMode('request'); }}>
+              <RotateCcw size={13} /> Request reverse
+            </button>
+          ) : null}
+          {canDirectDelete ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" style={{ color: 'var(--danger)' }} onClick={() => { setDeleteReason(''); setDeleteMode('direct'); }}>
+              <Trash2 size={13} /> Delete
+            </button>
+          ) : canRequestDelete ? (
+            <button type="button" className="btn btn-sm whitespace-nowrap" style={{ color: 'var(--danger)' }} onClick={() => { setDeleteReason(''); setDeleteMode('request'); }}>
+              <Trash2 size={13} /> Request delete
+            </button>
+          ) : null}
           {q.status === 'draft' && can('quotations:write') ? (
             <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/send`, 'Quotation sent for approval')}>
               <Send size={14} /> Send
@@ -205,6 +478,59 @@ export default function QuotationDetail() {
           ) : null}
         </div>
       </div>
+
+      {pendingApprovals.length > 0 ? (
+        <div className="mb-4 space-y-2">
+          {pendingApprovals.map((ap) => {
+            const payload = ap.payload && typeof ap.payload === 'object' ? ap.payload : {};
+            return (
+              <div
+                key={ap.id}
+                className="card px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: 'var(--warning)', background: 'var(--warning-soft)' }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Clock size={14} color="var(--warning)" />
+                    <span className="text-[13px] font-semibold">{ap.title}</span>
+                    <span className="badge badge-warning">{titleCase(ap.action_type || 'approve')}</span>
+                  </div>
+                  <div className="text-[12px] muted mt-0.5">
+                    Requested by {ap.requested_by_name ?? 'Team member'} · {fmtDateTime(ap.created_at)}
+                    {payload.reason ? ` · Reason: “${payload.reason}”` : ''}
+                    {ap.action_type === 'edit' && ap.amount ? ` · Proposed total ${inr(ap.amount)}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {canDecideApproval(ap) ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={decideApproval.isPending}
+                        onClick={() => decideApproval.mutate({ approvalId: ap.id, decision: 'approved' })}
+                      >
+                        <Check size={13} /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                        disabled={decideApproval.isPending}
+                        onClick={() => { setApRejectTarget(ap); setApRejectReason(''); }}
+                      >
+                        <X size={13} /> Reject
+                      </button>
+                    </>
+                  ) : (
+                    <Link to="/approvals" className="btn btn-sm">View in Approvals</Link>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       {previewMode ? (
         <div className="py-2">
@@ -234,7 +560,7 @@ export default function QuotationDetail() {
                 </div>
               </div>
             </div>
-            {!locked && can('quotations:write') ? (
+            {canDirectEdit ? (
               <div className="flex gap-2">
                 <button className="btn btn-sm" onClick={addRow}><Plus size={13} /> Add line</button>
                 <button className="btn btn-primary btn-sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
@@ -254,7 +580,7 @@ export default function QuotationDetail() {
                   <th style={{ width: 68, textAlign: 'right' }}>Disc %</th>
                   <th style={{ width: 68, textAlign: 'right' }}>GST %</th>
                   <th style={{ width: 96, textAlign: 'right' }}>Amount</th>
-                  {!locked ? <th style={{ width: 40 }} /> : null}
+                  {canDirectEdit ? <th style={{ width: 40 }} /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -269,7 +595,7 @@ export default function QuotationDetail() {
                           className="select"
                           style={{ height: 30, fontSize: 12 }}
                           value={item.product_id ?? ''}
-                          disabled={locked}
+                          disabled={!canDirectEdit}
                           onChange={(e) => pickProduct(idx, e.target.value)}
                         >
                           <option value="">Custom line…</option>
@@ -280,33 +606,33 @@ export default function QuotationDetail() {
                           style={{ height: 30, fontSize: 12 }}
                           value={item.description}
                           placeholder="Description"
-                          disabled={locked}
+                          disabled={!canDirectEdit}
                           onChange={(e) => update(idx, { description: e.target.value })}
                         />
                         </div>
                       </td>
                       <td>
                         <input className="input" style={{ height: 30, width: 90, fontSize: 12 }} value={item.hsn_sac}
-                               disabled={locked} onChange={(e) => update(idx, { hsn_sac: e.target.value })} />
+                               disabled={!canDirectEdit} onChange={(e) => update(idx, { hsn_sac: e.target.value })} />
                       </td>
                       <td>
                         <input className="input" type="number" style={{ height: 30, fontSize: 12, textAlign: 'right' }} value={item.quantity}
-                               disabled={locked} onChange={(e) => update(idx, { quantity: Number(e.target.value) })} />
+                               disabled={!canDirectEdit} onChange={(e) => update(idx, { quantity: Number(e.target.value) })} />
                       </td>
                       <td>
                         <input className="input" type="number" style={{ height: 30, fontSize: 12, textAlign: 'right' }} value={item.unit_price}
-                               disabled={locked} onChange={(e) => update(idx, { unit_price: Number(e.target.value) })} />
+                               disabled={!canDirectEdit} onChange={(e) => update(idx, { unit_price: Number(e.target.value) })} />
                       </td>
                       <td>
                         <input className="input" type="number" style={{ height: 30, fontSize: 12, textAlign: 'right' }} value={item.discount_pct}
-                               disabled={locked} onChange={(e) => update(idx, { discount_pct: Number(e.target.value) })} />
+                               disabled={!canDirectEdit} onChange={(e) => update(idx, { discount_pct: Number(e.target.value) })} />
                       </td>
                       <td>
                         <input className="input" type="number" style={{ height: 30, fontSize: 12, textAlign: 'right' }} value={item.gst_rate}
-                               disabled={locked} onChange={(e) => update(idx, { gst_rate: Number(e.target.value) })} />
+                               disabled={!canDirectEdit} onChange={(e) => update(idx, { gst_rate: Number(e.target.value) })} />
                       </td>
                       <td className="num mono">{inr(net)}</td>
-                      {!locked ? (
+                      {canDirectEdit ? (
                         <td>
                           <button className="btn btn-ghost btn-sm btn-icon" onClick={() => { setItems((p) => p.filter((_, i) => i !== idx)); setDirty(true); }}>
                             <Trash2 size={13} />
@@ -357,7 +683,19 @@ export default function QuotationDetail() {
               <dt>Owner</dt><dd>{q.owner_name ?? '—'}</dd>
               <dt>Approved</dt><dd>{q.approved_at ? fmtDate(q.approved_at) : 'Pending'}</dd>
             </dl>
-            {q.terms ? <p className="text-[12px] muted mt-3">{q.terms}</p> : null}
+            {q.terms ? <p className="text-[12px] muted mt-3 whitespace-pre-line">{q.terms}</p> : null}
+            {q.notes ? <p className="text-[12px] muted mt-2 whitespace-pre-line">{q.notes}</p> : null}
+            {hasAnyDownstream ? (
+              <div className="mt-3 pt-3 text-[11.5px] muted space-y-1" style={{ borderTop: '1px solid var(--line)' }}>
+                <div className="font-medium text-[12px]" style={{ color: 'var(--ink)' }}>Downstream links</div>
+                {linkedOrders.map((o) => (
+                  <div key={o.id}>Sales order <Link to="/sales-orders" className="mono underline">{o.code}</Link> ({o.status})</div>
+                ))}
+                {linkedInvoices.map((i) => (
+                  <div key={i.id}>Invoice <Link to={`/invoices/${i.id}`} className="mono underline">{i.code}</Link> ({i.status})</div>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -371,6 +709,255 @@ export default function QuotationDetail() {
           totalsOverride={totals}
         />
       </div>
+
+      {/* Edit / Request Edit modal */}
+      <Modal
+        open={Boolean(editModalMode)}
+        title={editModalMode === 'request' ? `Request edit approval for ${q.code}` : `Edit quotation ${q.code}`}
+        onClose={() => !saveEditModal.isPending && setEditModalMode(null)}
+        width={760}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={saveEditModal.isPending} onClick={() => setEditModalMode(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={
+                saveEditModal.isPending ||
+                !editHeader.title.trim() ||
+                (editModalMode === 'request' && !editReason.trim())
+              }
+              onClick={() => saveEditModal.mutate()}
+            >
+              {saveEditModal.isPending
+                ? 'Submitting…'
+                : editModalMode === 'request'
+                  ? 'Submit edit request'
+                  : 'Save changes'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {editModalMode === 'request' ? (
+            <div className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: 'var(--warning-soft)', color: 'var(--ink)' }}>
+              This quotation is locked ({q.status}). Your proposed changes will be sent to an approver and applied once approved.
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="label">Quotation title</label>
+              <input className="input" value={editHeader.title} onChange={(e) => setEditHeader({ ...editHeader, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Account</label>
+              <select className="select" value={editHeader.account_id} onChange={(e) => setEditHeader({ ...editHeader, account_id: e.target.value })}>
+                <option value="">No account</option>
+                {(accounts?.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Valid until</label>
+              <input className="input" type="date" value={editHeader.valid_until} onChange={(e) => setEditHeader({ ...editHeader, valid_until: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Place of supply (state code)</label>
+              <input className="input" value={editHeader.place_of_supply} onChange={(e) => setEditHeader({ ...editHeader, place_of_supply: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Advance %</label>
+              <input className="input" type="number" value={editHeader.advance_pct} onChange={(e) => setEditHeader({ ...editHeader, advance_pct: Number(e.target.value) })} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Commercial terms</label>
+              <textarea className="textarea" rows={2} value={editHeader.terms} onChange={(e) => setEditHeader({ ...editHeader, terms: e.target.value })} />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Notes</label>
+              <textarea className="textarea" rows={2} value={editHeader.notes} onChange={(e) => setEditHeader({ ...editHeader, notes: e.target.value })} />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="label mb-0">Line items · Proposed total <span className="mono">{inr(editModalTotals.total)}</span></label>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setEditItems((prev) => [...prev, { product_id: null, description: '', hsn_sac: '', quantity: 1, unit_price: 0, discount_pct: 0, gst_rate: 18 }])}
+              >
+                <Plus size={12} /> Add line
+              </button>
+            </div>
+            <div className="space-y-2">
+              {editItems.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1.5fr_80px_70px_90px_70px_70px_32px] gap-1.5 items-center">
+                  <div className="flex flex-col gap-1">
+                    <select
+                      className="select"
+                      style={{ height: 28, fontSize: 12 }}
+                      value={it.product_id ?? ''}
+                      onChange={(e) => pickEditProduct(idx, e.target.value)}
+                    >
+                      <option value="">Custom line…</option>
+                      {(products?.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <input
+                      className="input"
+                      style={{ height: 28, fontSize: 12 }}
+                      value={it.description}
+                      placeholder="Description"
+                      onChange={(e) => updateEditItem(idx, { description: e.target.value })}
+                    />
+                  </div>
+                  <input className="input" style={{ height: 28, fontSize: 12 }} placeholder="HSN" value={it.hsn_sac} onChange={(e) => updateEditItem(idx, { hsn_sac: e.target.value })} />
+                  <input className="input" type="number" style={{ height: 28, fontSize: 12 }} title="Quantity" value={it.quantity} onChange={(e) => updateEditItem(idx, { quantity: Number(e.target.value) })} />
+                  <input className="input" type="number" style={{ height: 28, fontSize: 12 }} title="Rate" value={it.unit_price} onChange={(e) => updateEditItem(idx, { unit_price: Number(e.target.value) })} />
+                  <input className="input" type="number" style={{ height: 28, fontSize: 12 }} title="Disc %" value={it.discount_pct} onChange={(e) => updateEditItem(idx, { discount_pct: Number(e.target.value) })} />
+                  <input className="input" type="number" style={{ height: 28, fontSize: 12 }} title="GST %" value={it.gst_rate} onChange={(e) => updateEditItem(idx, { gst_rate: Number(e.target.value) })} />
+                  <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => setEditItems((prev) => prev.filter((_, i) => i !== idx))}>
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="label">
+              {editModalMode === 'request' ? 'Reason for edit request (required)' : 'Audit reason (optional)'}
+            </label>
+            <textarea
+              className="textarea"
+              rows={2}
+              value={editReason}
+              onChange={(e) => setEditReason(e.target.value)}
+              placeholder="Explain the commercial adjustment…"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Reverse / Request Reverse modal */}
+      <Modal
+        open={Boolean(reverseMode)}
+        title={reverseMode === 'request' ? `Request reversal of ${q.code}` : `Reverse quotation ${q.code}`}
+        onClose={() => !submitReverse.isPending && setReverseMode(null)}
+        width={440}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={submitReverse.isPending} onClick={() => setReverseMode(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={submitReverse.isPending || !reverseReason.trim()}
+              onClick={() => submitReverse.mutate()}
+            >
+              {submitReverse.isPending
+                ? 'Processing…'
+                : reverseMode === 'request'
+                  ? 'Submit reversal request'
+                  : 'Reverse quotation'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[13px] muted">
+            {reverseMode === 'request'
+              ? `Submit an approval request to mark ${q.code} as Reversed. It will take effect once approved.`
+              : `This marks ${q.code} as Reversed for auditability and cancels any pending approvals on it.`}
+          </p>
+          <div>
+            <label className="label">Reason for reversal (required)</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              placeholder="Customer cancelled scope, revised commercial terms…"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete / Request Delete modal */}
+      <Modal
+        open={Boolean(deleteMode)}
+        title={deleteMode === 'request' ? `Request deletion of ${q.code}` : `Delete quotation ${q.code}?`}
+        onClose={() => !submitDelete.isPending && setDeleteMode(null)}
+        width={440}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={submitDelete.isPending} onClick={() => setDeleteMode(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={submitDelete.isPending || (deleteMode === 'request' && !deleteReason.trim())}
+              onClick={() => submitDelete.mutate()}
+            >
+              <Trash2 size={13} />{' '}
+              {submitDelete.isPending
+                ? 'Processing…'
+                : deleteMode === 'request'
+                  ? 'Submit delete request'
+                  : 'Delete quotation'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[13px] muted">
+            {deleteMode === 'request'
+              ? `You do not hold direct deletion rights for ${q.code}. Submit a deletion request for manager approval.`
+              : `This permanently removes ${q.code} and its line items from the workspace.`}
+          </p>
+          <div>
+            <label className="label">
+              {deleteMode === 'request' ? 'Reason for deletion (required)' : 'Audit reason (optional)'}
+            </label>
+            <textarea
+              className="textarea"
+              rows={2}
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Duplicate draft, created in error…"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Reject approval request inline modal */}
+      <Modal
+        open={Boolean(apRejectTarget)}
+        title={`Reject request: ${apRejectTarget?.title ?? ''}`}
+        onClose={() => !decideApproval.isPending && setApRejectTarget(null)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={decideApproval.isPending} onClick={() => setApRejectTarget(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={decideApproval.isPending || !apRejectReason.trim()}
+              onClick={() => decideApproval.mutate({ approvalId: apRejectTarget.id, decision: 'rejected', comments: apRejectReason.trim() })}
+            >
+              Reject request
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="label">Reason for rejection</label>
+          <textarea
+            className="textarea"
+            rows={3}
+            value={apRejectReason}
+            onChange={(e) => setApRejectReason(e.target.value)}
+            placeholder="Share reason with requester…"
+          />
+        </div>
+      </Modal>
 
       <Modal
         open={rejectOpen}

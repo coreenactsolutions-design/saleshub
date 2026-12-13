@@ -76,7 +76,7 @@ export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'bran
 const TONES: Record<string, Tone> = {
   // generic
   active: 'success', inactive: 'neutral', draft: 'neutral', pending: 'warning',
-  approved: 'success', rejected: 'danger', sent: 'info', accepted: 'success', expired: 'neutral',
+  approved: 'success', rejected: 'danger', sent: 'info', accepted: 'success', expired: 'neutral', reversed: 'danger',
   // leads & transfers
   new: 'brand', assigned: 'info', contacted: 'info', qualified: 'success', disqualified: 'danger', converted: 'success',
   partial: 'warning', rolled_back: 'warning', pending_approval: 'warning',

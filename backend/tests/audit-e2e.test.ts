@@ -577,4 +577,224 @@ describe('FLO360 end-to-end audit workflows', () => {
     const portalForeign = await req('POST', `/portal/${arcAcc[0].id}/tickets`, corToken, { subject: 'Help' });
     expect(portalForeign.status).toBe(404);
   }, 15000);
+
+  it('enforces edit, reverse, and delete for quotations and invoices on rights and approval basis', async () => {
+    // 1. Coreenact: Sales Rep vs Sales Director on Quotations + Cross-role approval boundary
+    const repLogin = await req('POST', '/auth/login', undefined, {
+      email: 'neha.kulkarni@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(repLogin.status).toBe(200);
+    const repToken = repLogin.body.data.token as string;
+
+    const dirLogin = await req('POST', '/auth/login', undefined, {
+      email: 'priya.menon@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(dirLogin.status).toBe(200);
+    const dirToken = dirLogin.body.data.token as string;
+
+    const finCorLogin = await req('POST', '/auth/login', undefined, {
+      email: 'kavita.iyer@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(finCorLogin.status).toBe(200);
+    const finCorToken = finCorLogin.body.data.token as string;
+
+    const corAcc = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+
+    const qCreate = await req('POST', '/quotations', repToken, {
+      title: 'Approval Flow Quote',
+      account_id: corAcc[0].id,
+      items: [{ description: 'Onboarding Suite', quantity: 1, unit_price: 40000, gst_rate: 18 }],
+    });
+    expect(qCreate.status).toBe(201);
+    const qId = qCreate.body.data.id as string;
+
+    // Approve quotation via director
+    const qApprove = await req('POST', `/quotations/${qId}/approve`, dirToken, {});
+    expect(qApprove.status).toBe(200);
+
+    // Rep cannot directly edit locked quote, reverse, or delete
+    const repDirectPatch = await req('PATCH', `/quotations/${qId}`, repToken, { title: 'Hacked Title' });
+    expect(repDirectPatch.status).toBe(409);
+    const repDirectReverse = await req('POST', `/quotations/${qId}/reverse`, repToken, { reason: 'Try direct' });
+    expect(repDirectReverse.status).toBe(403);
+    const repDirectDelete = await req('DELETE', `/quotations/${qId}`, repToken, {});
+    expect(repDirectDelete.status).toBe(403);
+
+    // Rep requests edit -> Director approves -> edit applied
+    const reqEditQ = await req('POST', `/quotations/${qId}/request-action`, repToken, {
+      actionType: 'edit',
+      reason: 'Client added 1 extra license',
+      payload: {
+        title: 'Approval Flow Quote v2',
+        items: [{ description: 'Onboarding Suite', quantity: 2, unit_price: 40000, gst_rate: 18 }],
+      },
+    });
+    expect(reqEditQ.status).toBe(201);
+    const editApId = reqEditQ.body.data.id as string;
+
+    const decideEditQ = await req('POST', `/approvals/${editApId}/decide`, dirToken, { decision: 'approved' });
+    expect(decideEditQ.status).toBe(200);
+
+    const qAfterEdit = await req('GET', `/quotations/${qId}`, repToken);
+    expect(qAfterEdit.body.data.title).toBe('Approval Flow Quote v2');
+    expect(Number(qAfterEdit.body.data.total)).toBe(94400);
+
+    // Rep requests reverse -> Director approves -> status becomes 'reversed'
+    const reqRevQ = await req('POST', `/quotations/${qId}/request-action`, repToken, {
+      actionType: 'reverse',
+      reason: 'Customer postponed project to next quarter',
+    });
+    expect(reqRevQ.status).toBe(201);
+    const decideRevQ = await req('POST', `/approvals/${reqRevQ.body.data.id}/decide`, dirToken, {
+      decision: 'approved',
+    });
+    expect(decideRevQ.status).toBe(200);
+
+    const qAfterRev = await req('GET', `/quotations/${qId}`, repToken);
+    expect(qAfterRev.body.data.status).toBe('reversed');
+
+    // Rep creates draft quote -> requests delete -> Director approves -> quote deleted
+    const qDraft = await req('POST', '/quotations', repToken, {
+      title: 'Duplicate Quote To Delete',
+      account_id: corAcc[0].id,
+      items: [{ description: 'Misc', quantity: 1, unit_price: 1000, gst_rate: 18 }],
+    });
+    expect(qDraft.status).toBe(201);
+    const qDraftId = qDraft.body.data.id as string;
+
+    const reqDelQ = await req('POST', `/quotations/${qDraftId}/request-action`, repToken, {
+      actionType: 'delete',
+      reason: 'Duplicate entry',
+    });
+    expect(reqDelQ.status).toBe(201);
+    const decideDelQ = await req('POST', `/approvals/${reqDelQ.body.data.id}/decide`, dirToken, {
+      decision: 'approved',
+    });
+    expect(decideDelQ.status).toBe(200);
+
+    const qDeletedGet = await req('GET', `/quotations/${qDraftId}`, dirToken);
+    expect(qDeletedGet.status).toBe(404);
+
+    // 2. Invoice rights & approval basis + Credit Note reversal + Payment unallocation
+    const ownerLogin = await req('POST', '/auth/login', undefined, {
+      email: 'shalv@coreenact.in',
+      password: 'Flo360@123',
+    });
+    const corAdminToken = ownerLogin.body.data.token as string;
+
+    const clerkRoleRes = await req('POST', '/admin/roles', corAdminToken, {
+      code: 'billing_clerk_audit',
+      name: 'Billing Clerk',
+      permissions: ['dashboard:read', 'accounts:read', 'invoices:read', 'invoices:write', 'invoices:issue'],
+    });
+    expect([200, 201]).toContain(clerkRoleRes.status);
+    const clerkUserRes = await req('POST', '/admin/users', corAdminToken, {
+      email: 'billing.clerk@coreenact.in',
+      fullName: 'Billing Clerk',
+      roleId: clerkRoleRes.body.data.id,
+      password: 'Clerk@2026',
+    });
+    expect(clerkUserRes.status).toBe(201);
+    const clerkLogin = await req('POST', '/auth/login', undefined, {
+      email: 'billing.clerk@coreenact.in',
+      password: 'Clerk@2026',
+    });
+    expect(clerkLogin.status).toBe(200);
+    const clerkToken = clerkLogin.body.data.token as string;
+
+    const invCreate = await req('POST', '/invoices', clerkToken, {
+      account_id: corAcc[0].id,
+      doc_type: 'tax_invoice',
+      items: [{ description: 'Enterprise Retainer', quantity: 1, unit_price: 50000, gst_rate: 18 }],
+    });
+    expect(invCreate.status).toBe(201);
+    const invId = invCreate.body.data.id as string;
+
+    const invIssue = await req('POST', `/invoices/${invId}/issue`, clerkToken, {});
+    expect(invIssue.status).toBe(200);
+
+    // Allocate partial payment (₹20,000 of ₹59,000)
+    const payCreate = await req('POST', '/payments', finCorToken, {
+      account_id: corAcc[0].id,
+      amount: 20000,
+      mode: 'neft',
+      reference: 'UTR-REV-TEST',
+      allocations: [{ invoiceId: invId, amount: 20000 }],
+    });
+    expect(payCreate.status).toBe(201);
+    const payId = payCreate.body.data.id as string;
+
+    // Clerk cannot directly edit issued invoice, reverse, or delete
+    const clerkPatch = await req('PATCH', `/invoices/${invId}`, clerkToken, { notes: 'Direct try' });
+    expect(clerkPatch.status).toBe(409);
+    const clerkRev = await req('POST', `/invoices/${invId}/reverse`, clerkToken, { reason: 'Try' });
+    expect(clerkRev.status).toBe(403);
+    const clerkDel = await req('DELETE', `/invoices/${invId}`, clerkToken, {});
+    expect(clerkDel.status).toBe(403);
+
+    // Clerk cannot request edit below paid amount
+    const badEditReq = await req('POST', `/invoices/${invId}/request-action`, clerkToken, {
+      actionType: 'edit',
+      reason: 'Drop amount below paid',
+      payload: { items: [{ description: 'Small', quantity: 1, unit_price: 1000, gst_rate: 18 }] },
+    });
+    expect(badEditReq.status).toBe(409);
+
+    // Clerk submits valid edit request -> Sales Director (no invoices:approve) is blocked (403) -> Finance Manager approves!
+    const goodEditReq = await req('POST', `/invoices/${invId}/request-action`, clerkToken, {
+      actionType: 'edit',
+      reason: 'Add implementation fee',
+      payload: {
+        notes: 'Revised per PO amendment',
+        items: [{ description: 'Enterprise Retainer + Setup', quantity: 1, unit_price: 60000, gst_rate: 18 }],
+      },
+    });
+    expect(goodEditReq.status).toBe(201);
+    const invEditApId = goodEditReq.body.data.id as string;
+
+    const dirBlocked = await req('POST', `/approvals/${invEditApId}/decide`, dirToken, { decision: 'approved' });
+    expect(dirBlocked.status).toBe(403);
+
+    const finApproveEdit = await req('POST', `/approvals/${invEditApId}/decide`, finCorToken, { decision: 'approved' });
+    expect(finApproveEdit.status).toBe(200);
+
+    const invAfterEdit = await req('GET', `/invoices/${invId}`, finCorToken);
+    expect(Number(invAfterEdit.body.data.total)).toBe(70800);
+    expect(Number(invAfterEdit.body.data.balance)).toBe(50800);
+    expect(invAfterEdit.body.data.status).toBe('partially_paid');
+
+    // Finance Manager cannot delete an invoice with allocated payments
+    const finDelWithPay = await req('DELETE', `/invoices/${invId}`, finCorToken, {});
+    expect(finDelWithPay.status).toBe(409);
+
+    // Clerk requests reversal -> Finance Manager approves -> Credit Note created, original cancelled, payment unallocated!
+    const reqRevInv = await req('POST', `/invoices/${invId}/request-action`, clerkToken, {
+      actionType: 'reverse',
+      reason: 'Contract rescinded by mutual consent',
+    });
+    expect(reqRevInv.status).toBe(201);
+    const decideRevInv = await req('POST', `/approvals/${reqRevInv.body.data.id}/decide`, finCorToken, {
+      decision: 'approved',
+    });
+    expect(decideRevInv.status).toBe(200);
+    expect(decideRevInv.body.execution?.creditNote?.doc_type).toBe('credit_note');
+    expect(decideRevInv.body.execution?.releasedPayments).toBe(1);
+
+    const invAfterRev = await req('GET', `/invoices/${invId}`, finCorToken);
+    expect(invAfterRev.body.data.status).toBe('cancelled');
+    expect(Number(invAfterRev.body.data.amount_paid)).toBe(0);
+    expect(Number(invAfterRev.body.data.balance)).toBe(0);
+    expect(invAfterRev.body.data.creditNotes.length).toBe(1);
+
+    const payCheck = await query<{ unallocated: string }>(
+      'SELECT unallocated FROM payments WHERE id = $1',
+      [payId],
+    );
+    expect(Number(payCheck[0].unallocated)).toBe(20000);
+  }, 20000);
 });
