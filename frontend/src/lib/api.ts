@@ -80,6 +80,7 @@ type Options = {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   tenantId?: string | null;
+  headers?: Record<string, string>;
   raw?: boolean;
 };
 
@@ -107,7 +108,7 @@ function unreachable(path: string, body: string, status: number, contentType: st
 }
 
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(opts.headers ?? {}) };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.tenantId) headers['X-Tenant-Id'] = opts.tenantId;

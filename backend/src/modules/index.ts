@@ -19,6 +19,7 @@ import activitiesRoutes from './activities';
 import leadAllocationRoutes from './leadAllocation';
 import productivityRoutes from './productivity';
 import profileRoutes from './profile';
+import googleSheetsRoutes from './googleSheets';
 
 export const apiRouter = Router();
 
@@ -30,6 +31,7 @@ apiRouter.use('/ai', aiRoutes);
 apiRouter.use('/admin', adminRoutes);
 apiRouter.use('/reports', reportRoutes);
 apiRouter.use('/portal', portalRoutes);
+apiRouter.use('/integrations/google', googleSheetsRoutes);
 apiRouter.use('/', tasksRoutes);
 apiRouter.use('/', activitiesRoutes);
 apiRouter.use('/', leadAllocationRoutes);

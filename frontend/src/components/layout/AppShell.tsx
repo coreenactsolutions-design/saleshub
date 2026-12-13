@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, ArrowLeftRight, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
+  Activity, AlertOctagon, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
   Building2, Calendar, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
-  ClipboardList, CreditCard, FileStack, FileText, FolderKanban, Globe, Handshake,
+  ClipboardList, Clock, CreditCard, FileSpreadsheet, FileStack, FileText, FolderKanban, GitCompare, Globe, Handshake,
   Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
   Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
-  PhoneCall, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
+  PhoneCall, Plug, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
   Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
 import { api, tokenStore } from '@/lib/api';
@@ -234,6 +234,33 @@ const NAV: NavGroup[] = [
     ],
   },
   {
+    key: 'integration_hub',
+    label: 'Integration Hub',
+    icon: <Plug size={16} />,
+    subgroups: [
+      {
+        key: 'ig_google_sheets',
+        label: 'GOOGLE SHEETS',
+        icon: <FileSpreadsheet size={13} />,
+        items: [
+          { to: '/integrations/google-sheets', label: 'Overview', icon: <LayoutGrid size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/connections', label: 'Google Account Connections', icon: <Link2 size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/spreadsheets', label: 'Connected Spreadsheets', icon: <FileSpreadsheet size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/import', label: 'Import Data', icon: <ArrowDownToLine size={15} />, permission: 'integrations:sync' },
+          { to: '/integrations/google-sheets/export', label: 'Export Data', icon: <ArrowUpFromLine size={15} />, permission: 'integrations:sync' },
+          { to: '/integrations/google-sheets/two-way-sync', label: 'Two-Way Sync', icon: <ArrowLeftRight size={15} />, permission: 'integrations:sync' },
+          { to: '/integrations/google-sheets/field-mapping', label: 'Field Mapping', icon: <SlidersHorizontal size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/schedules', label: 'Sync Schedules', icon: <Clock size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/approvals', label: 'Approval Queue', icon: <ShieldCheck size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/conflicts', label: 'Conflict Resolution', icon: <GitCompare size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/history', label: 'Sync History', icon: <History size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/errors', label: 'Error Logs', icon: <AlertOctagon size={15} />, permission: 'integrations:read' },
+          { to: '/integrations/google-sheets/settings', label: 'Integration Settings', icon: <Settings size={15} />, permission: 'integrations:read' },
+        ],
+      },
+    ],
+  },
+  {
     key: 'insights_admin',
     label: 'Insights & Admin',
     icon: <ShieldCheck size={16} />,
@@ -262,7 +289,7 @@ function isNavItemActive(itemTo: string, pathname: string, search: string): bool
   if (itemTo === '/leads' || itemTo === '/opportunities') {
     return pathname === itemTo && !search.includes('mine=1');
   }
-  if (itemTo === '/tasks' || itemTo === '/activities') {
+  if (itemTo === '/tasks' || itemTo === '/activities' || itemTo === '/integrations/google-sheets') {
     return pathname === itemTo;
   }
   return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
@@ -672,6 +699,7 @@ export function AppShell() {
     ta_activity_management: true,
     ta_lead_operations: true,
     ta_analytics_config: true,
+    ig_google_sheets: true,
   });
 
   // Automatically expand the active group/subgroup when navigating directly to a page

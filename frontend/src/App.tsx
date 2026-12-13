@@ -62,6 +62,7 @@ import AdminTenants from '@/pages/admin/AdminTenants';
 import AdminAudit from '@/pages/admin/AdminAudit';
 import AdminSettings from '@/pages/admin/AdminSettings';
 import UserProfile from '@/pages/profile/UserProfile';
+import GoogleSheetsHub from '@/pages/integrations/GoogleSheetsHub';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
@@ -213,6 +214,20 @@ export default function App() {
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />
         <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />
         <Route path="/admin/settings" element={<Guarded permission="tenants:write"><AdminSettings /></Guarded>} />
+
+        <Route path="/integrations/google-sheets" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-overview" section="overview" /></Guarded>} />
+        <Route path="/integrations/google-sheets/connections" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-connections" section="connections" /></Guarded>} />
+        <Route path="/integrations/google-sheets/spreadsheets" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-spreadsheets" section="spreadsheets" /></Guarded>} />
+        <Route path="/integrations/google-sheets/import" element={<Guarded permission="integrations:sync"><GoogleSheetsHub key="gs-import" section="import" /></Guarded>} />
+        <Route path="/integrations/google-sheets/export" element={<Guarded permission="integrations:sync"><GoogleSheetsHub key="gs-export" section="export" /></Guarded>} />
+        <Route path="/integrations/google-sheets/two-way-sync" element={<Guarded permission="integrations:sync"><GoogleSheetsHub key="gs-two-way" section="two_way" /></Guarded>} />
+        <Route path="/integrations/google-sheets/field-mapping" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-mapping" section="field_mapping" /></Guarded>} />
+        <Route path="/integrations/google-sheets/schedules" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-schedules" section="schedules" /></Guarded>} />
+        <Route path="/integrations/google-sheets/approvals" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-approvals" section="approvals" /></Guarded>} />
+        <Route path="/integrations/google-sheets/conflicts" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-conflicts" section="conflicts" /></Guarded>} />
+        <Route path="/integrations/google-sheets/history" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-history" section="history" /></Guarded>} />
+        <Route path="/integrations/google-sheets/errors" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-errors" section="errors" /></Guarded>} />
+        <Route path="/integrations/google-sheets/settings" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-settings" section="settings" /></Guarded>} />
 
         <Route path="/profile" element={<UserProfile />} />
         <Route path="/profile/:section" element={<UserProfile />} />

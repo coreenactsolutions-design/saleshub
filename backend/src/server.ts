@@ -2,6 +2,7 @@ import app, { ensureFrontendBuilt, stopFrontendBuild } from './app';
 import { config } from './config';
 import { ensureDbReady } from './db';
 import { reconcileTenantIntelligence } from './ai/recommendationEngine';
+import { startGoogleSyncScheduler, stopGoogleSyncScheduler } from './integrations/googleSyncEngine';
 
 if (!process.env.VERCEL) {
   let reconcileTimer: NodeJS.Timeout | null = null;
@@ -13,6 +14,7 @@ if (!process.env.VERCEL) {
         reconcileTenantIntelligence().catch(() => undefined);
       }, 15 * 60 * 1000);
       reconcileTimer.unref?.();
+      startGoogleSyncScheduler();
     })
     .catch((err) => {
       console.error('[flo360] database initialization failed:', err);
@@ -26,6 +28,7 @@ if (!process.env.VERCEL) {
   const shutdown = (signal: string) => {
     console.log(`[flo360] ${signal} received, shutting down`);
     if (reconcileTimer) clearInterval(reconcileTimer);
+    stopGoogleSyncScheduler();
     stopFrontendBuild();
     server.close(() => process.exit(0));
   };

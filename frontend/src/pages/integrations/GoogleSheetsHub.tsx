@@ -1,0 +1,323 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertOctagon, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine,
+  Clock, FileSpreadsheet, GitCompare, History, LayoutGrid, Link2, Mail, Settings,
+  ShieldCheck, SlidersHorizontal,
+} from 'lucide-react';
+import { googleSheetsApi } from '@/lib/googleSheetsApi';
+import {
+  clearGoogleMemoryToken,
+  getGoogleAccessToken,
+  getGoogleAuthUser,
+  googleSignIn,
+  initGoogleAuth,
+  SCOPES,
+} from '@/lib/googleAuth';
+import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { ChangeSyncEmailModal, GoogleSignInButton } from './GoogleSignInButton';
+import {
+  GoogleConnectionsSection,
+  GoogleOverviewSection,
+  GoogleSpreadsheetsSection,
+} from './OverviewAndConnections';
+import {
+  GoogleExportSection,
+  GoogleImportSection,
+  GoogleTwoWaySyncSection,
+} from './ImportExportSyncPanel';
+import {
+  GoogleFieldMappingSection,
+  GoogleSchedulesSection,
+} from './FieldMappingAndSchedules';
+import {
+  GoogleApprovalsSection,
+  GoogleConflictsSection,
+  GoogleErrorsSection,
+  GoogleHistorySection,
+  GoogleSettingsSection,
+} from './ApprovalsConflictsHistory';
+
+export type GoogleSheetsSection =
+  | 'overview'
+  | 'connections'
+  | 'spreadsheets'
+  | 'import'
+  | 'export'
+  | 'two_way'
+  | 'field_mapping'
+  | 'schedules'
+  | 'approvals'
+  | 'conflicts'
+  | 'history'
+  | 'errors'
+  | 'settings';
+
+export interface ConnectGoogleOptions {
+  loginHint?: string;
+  switchAccount?: boolean;
+  reassignConfigurations?: boolean;
+  replacePrevious?: boolean;
+}
+
+const SUB_TABS: Array<{
+  key: GoogleSheetsSection;
+  label: string;
+  to: string;
+  icon: React.ReactNode;
+  badgeKey?: 'pending_approvals' | 'open_conflicts' | 'open_errors';
+}> = [
+  { key: 'overview', label: 'Overview', to: '/integrations/google-sheets', icon: <LayoutGrid size={14} /> },
+  { key: 'connections', label: 'Google Accounts', to: '/integrations/google-sheets/connections', icon: <Link2 size={14} /> },
+  { key: 'spreadsheets', label: 'Spreadsheets', to: '/integrations/google-sheets/spreadsheets', icon: <FileSpreadsheet size={14} /> },
+  { key: 'import', label: 'Import Data', to: '/integrations/google-sheets/import', icon: <ArrowDownToLine size={14} /> },
+  { key: 'export', label: 'Export Data', to: '/integrations/google-sheets/export', icon: <ArrowUpFromLine size={14} /> },
+  { key: 'two_way', label: 'Two-Way Sync', to: '/integrations/google-sheets/two-way-sync', icon: <ArrowLeftRight size={14} /> },
+  { key: 'field_mapping', label: 'Field Mapping', to: '/integrations/google-sheets/field-mapping', icon: <SlidersHorizontal size={14} /> },
+  { key: 'schedules', label: 'Sync Schedules', to: '/integrations/google-sheets/schedules', icon: <Clock size={14} /> },
+  { key: 'approvals', label: 'Approval Queue', to: '/integrations/google-sheets/approvals', icon: <ShieldCheck size={14} />, badgeKey: 'pending_approvals' },
+  { key: 'conflicts', label: 'Conflicts', to: '/integrations/google-sheets/conflicts', icon: <GitCompare size={14} />, badgeKey: 'open_conflicts' },
+  { key: 'history', label: 'Sync History', to: '/integrations/google-sheets/history', icon: <History size={14} /> },
+  { key: 'errors', label: 'Error Logs', to: '/integrations/google-sheets/errors', icon: <AlertOctagon size={14} />, badgeKey: 'open_errors' },
+  { key: 'settings', label: 'Settings', to: '/integrations/google-sheets/settings', icon: <Settings size={14} /> },
+];
+
+export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSection }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const [connecting, setConnecting] = useState(false);
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false);
+  const [hasMemoryToken, setHasMemoryToken] = useState(() => Boolean(getGoogleAccessToken()));
+
+  useEffect(() => {
+    const unsub = initGoogleAuth(
+      (_user, token) => setHasMemoryToken(Boolean(token)),
+      () => setHasMemoryToken(false),
+    );
+    return () => unsub();
+  }, []);
+
+  const { data: statusRes, isLoading } = useQuery({
+    queryKey: ['google-sheets', 'status'],
+    queryFn: () => googleSheetsApi.status(),
+  });
+  const status = statusRes?.data;
+  const metrics = status?.metrics ?? {};
+  const activeEmail: string | null = status?.active_connection?.google_email ?? null;
+  const otherConnectedAccounts = (status?.connections ?? []).filter(
+    (c: any) => c.status === 'connected' && !c.is_primary,
+  );
+
+  const handleConnectGoogle = async (options?: ConnectGoogleOptions) => {
+    setConnecting(true);
+    try {
+      const auth = await googleSignIn({
+        loginHint: options?.loginHint,
+        switchAccount: options?.switchAccount,
+      });
+      setHasMemoryToken(Boolean(auth.accessToken));
+      const res = await googleSheetsApi.connect({
+        accessToken: auth.accessToken,
+        google_email: auth.user.email ?? undefined,
+        google_name: auth.user.displayName ?? undefined,
+        avatar_url: auth.user.photoURL ?? undefined,
+        scopes: SCOPES,
+        reassign_configurations: options?.reassignConfigurations ?? true,
+        replace_previous: options?.replacePrevious ?? false,
+      });
+      qc.invalidateQueries({ queryKey: ['google-sheets'] });
+      setChangeEmailOpen(false);
+      const savedEmail = res.data?.google_email ?? auth.user.email ?? '';
+      const reassigned = Number(res.data?.reassigned_configurations ?? 0);
+      push(
+        reassigned > 0
+          ? `Google Sheets sync email set to ${savedEmail} (${reassigned} sync configuration${reassigned === 1 ? '' : 's'} updated)`
+          : `Connected Google Sheets sync email: ${savedEmail}`,
+      );
+    } catch (e: any) {
+      push(e?.message ?? 'Could not connect Google account', 'error');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const switchExistingMut = useMutation({
+    mutationFn: ({ id, reassign }: { id: string; reassign: boolean }) =>
+      googleSheetsApi.setPrimaryConnection(id, reassign),
+    onSuccess: (res) => {
+      const nextEmail = res.data?.google_email;
+      const currentMemEmail = getGoogleAuthUser()?.email;
+      if (nextEmail && currentMemEmail && nextEmail.toLowerCase() !== currentMemEmail.toLowerCase()) {
+        clearGoogleMemoryToken();
+        setHasMemoryToken(false);
+      }
+      qc.invalidateQueries({ queryKey: ['google-sheets'] });
+      setChangeEmailOpen(false);
+      push(`Active Google Sheets sync email changed to ${nextEmail}`);
+    },
+    onError: (e: any) => push(e?.message ?? 'Could not switch Google sync email', 'error'),
+  });
+
+  return (
+    <div className="space-y-5">
+      {/* Header Banner */}
+      <div className="card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div
+            className="grid place-items-center rounded-xl shrink-0"
+            style={{ width: 44, height: 44, background: 'var(--success-soft)', color: 'var(--success)' }}
+          >
+            <FileSpreadsheet size={22} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-[20px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
+                Google Sheets Integration
+              </h1>
+              <Badge value="active" label="Integration Hub" />
+              {status?.connected ? (
+                <Badge value="completed" label={`Sync Email · ${activeEmail ?? ''}`} />
+              ) : (
+                <Badge value="pending" label="Not Connected" />
+              )}
+            </div>
+            <p className="text-[12.5px] muted mt-1">
+              Two-way synchronization between FLO360 and Google Sheets with approval controls, field-level authority, conflict detection, and audit history.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!status?.connected ? (
+            <GoogleSignInButton onClick={() => void handleConnectGoogle()} loading={connecting} />
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setChangeEmailOpen(true)}
+                disabled={connecting}
+              >
+                <Mail size={14} /> Change Sync Email
+              </button>
+              {!hasMemoryToken ? (
+                <GoogleSignInButton
+                  onClick={() => void handleConnectGoogle({ loginHint: activeEmail ?? undefined })}
+                  loading={connecting}
+                  label="Reconnect Session"
+                />
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Horizontal Sub-Navigation Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {SUB_TABS.map((t) => {
+          const active = section === t.key;
+          const badgeVal = t.badgeKey ? Number(metrics[t.badgeKey] ?? 0) : 0;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => navigate(t.to)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-medium whitespace-nowrap transition-colors shrink-0 ${
+                active ? 'btn-primary' : ''
+              }`}
+              style={
+                active
+                  ? undefined
+                  : {
+                      background: 'var(--surface-2)',
+                      color: 'var(--ink-soft)',
+                      border: '1px solid var(--line)',
+                    }
+              }
+            >
+              {t.icon}
+              <span>{t.label}</span>
+              {badgeVal > 0 ? (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-bold"
+                  style={{
+                    background: active ? 'rgba(255,255,255,0.22)' : 'var(--danger-soft)',
+                    color: active ? '#fff' : 'var(--danger)',
+                  }}
+                >
+                  {badgeVal}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Section View */}
+      {isLoading && (section === 'overview' || section === 'connections') ? (
+        <div className="card p-10"><Spinner label="Loading Google Sheets integration" /></div>
+      ) : (
+        <>
+          {section === 'overview' ? (
+            <GoogleOverviewSection
+              status={status}
+              onConnectGoogle={() => void handleConnectGoogle()}
+              onOpenChangeEmail={() => setChangeEmailOpen(true)}
+              connecting={connecting}
+            />
+          ) : null}
+          {section === 'connections' ? (
+            <GoogleConnectionsSection
+              status={status}
+              hasMemoryToken={hasMemoryToken}
+              onConnectGoogle={(opts) => void handleConnectGoogle(opts)}
+              onOpenChangeEmail={() => setChangeEmailOpen(true)}
+              connecting={connecting}
+            />
+          ) : null}
+          {section === 'spreadsheets' ? (
+            <GoogleSpreadsheetsSection
+              onConnectGoogle={() => void handleConnectGoogle()}
+              connecting={connecting}
+            />
+          ) : null}
+          {section === 'import' ? <GoogleImportSection /> : null}
+          {section === 'export' ? <GoogleExportSection /> : null}
+          {section === 'two_way' ? <GoogleTwoWaySyncSection /> : null}
+          {section === 'field_mapping' ? <GoogleFieldMappingSection /> : null}
+          {section === 'schedules' ? <GoogleSchedulesSection /> : null}
+          {section === 'approvals' ? <GoogleApprovalsSection /> : null}
+          {section === 'conflicts' ? <GoogleConflictsSection /> : null}
+          {section === 'history' ? <GoogleHistorySection /> : null}
+          {section === 'errors' ? <GoogleErrorsSection /> : null}
+          {section === 'settings' ? (
+            <GoogleSettingsSection
+              status={status}
+              onOpenChangeEmail={() => setChangeEmailOpen(true)}
+            />
+          ) : null}
+        </>
+      )}
+
+      <ChangeSyncEmailModal
+        open={changeEmailOpen}
+        currentEmail={activeEmail}
+        otherConnectedAccounts={otherConnectedAccounts}
+        connecting={connecting}
+        switchingId={switchExistingMut.isPending ? switchExistingMut.variables?.id ?? null : null}
+        onClose={() => setChangeEmailOpen(false)}
+        onSwitchWithNewEmail={(opts) =>
+          void handleConnectGoogle({
+            loginHint: opts.loginHint,
+            switchAccount: true,
+            reassignConfigurations: opts.reassignConfigurations,
+            replacePrevious: opts.replacePrevious,
+          })
+        }
+        onSelectExistingConnection={(id, reassign) => switchExistingMut.mutate({ id, reassign })}
+      />
+    </div>
+  );
+}

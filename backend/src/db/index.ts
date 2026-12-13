@@ -918,6 +918,341 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
        WHERE is_system = true
          AND code IN ('sales_manager', 'sales_director')
          AND NOT ('quotations:delete' = ANY(permissions));
+
+      -- Integration Hub: Google Sheets Two-Way Synchronization tables
+      CREATE TABLE IF NOT EXISTS google_connections (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+        google_email text NOT NULL,
+        google_name text,
+        google_sub text,
+        avatar_url text,
+        scopes text[] NOT NULL DEFAULT '{}',
+        encrypted_access_token text,
+        encrypted_refresh_token text,
+        token_iv text,
+        token_tag text,
+        token_expires_at timestamptz,
+        status text NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','expired','revoked','disconnected')),
+        is_primary boolean NOT NULL DEFAULT true,
+        last_synced_at timestamptz,
+        last_verified_at timestamptz,
+        metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, google_email)
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_connections_tenant ON google_connections(tenant_id, status, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_spreadsheets (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        connection_id uuid REFERENCES google_connections(id) ON DELETE SET NULL,
+        spreadsheet_id text NOT NULL,
+        title text NOT NULL,
+        url text,
+        owner_email text,
+        drive_modified_at timestamptz,
+        is_pinned boolean NOT NULL DEFAULT false,
+        status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived','disconnected')),
+        last_synced_at timestamptz,
+        created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, spreadsheet_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_spreadsheets_tenant ON google_spreadsheets(tenant_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_worksheets (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        spreadsheet_ref_id uuid REFERENCES google_spreadsheets(id) ON DELETE CASCADE,
+        spreadsheet_id text NOT NULL,
+        sheet_id int NOT NULL DEFAULT 0,
+        title text NOT NULL,
+        row_count int NOT NULL DEFAULT 0,
+        column_count int NOT NULL DEFAULT 0,
+        headers jsonb NOT NULL DEFAULT '[]'::jsonb,
+        last_fetched_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, spreadsheet_id, title)
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_worksheets_sheet ON google_worksheets(tenant_id, spreadsheet_id);
+
+      CREATE TABLE IF NOT EXISTS google_sync_configurations (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        connection_id uuid REFERENCES google_connections(id) ON DELETE SET NULL,
+        spreadsheet_id text NOT NULL,
+        spreadsheet_title text NOT NULL,
+        worksheet_title text NOT NULL,
+        entity_type text NOT NULL,
+        direction text NOT NULL DEFAULT 'two_way' CHECK (direction IN ('import','export','two_way')),
+        execution_mode text NOT NULL DEFAULT 'manual' CHECK (execution_mode IN ('manual','scheduled')),
+        approval_policy text NOT NULL DEFAULT 'updates_and_sensitive'
+          CHECK (approval_policy IN ('always_require','updates_and_sensitive','sensitive_only','auto_low_risk')),
+        conflict_policy text NOT NULL DEFAULT 'field_level'
+          CHECK (conflict_policy IN ('flo360_wins','sheets_wins','field_level','manual')),
+        match_keys text[] NOT NULL DEFAULT ARRAY['code','email'],
+        allow_deletions boolean NOT NULL DEFAULT false,
+        include_restricted_fields boolean NOT NULL DEFAULT false,
+        filter_config jsonb NOT NULL DEFAULT '{}'::jsonb,
+        checkpoint_token text,
+        last_sync_cursor jsonb NOT NULL DEFAULT '{}'::jsonb,
+        last_synced_at timestamptz,
+        status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','disabled')),
+        created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_configs_tenant ON google_sync_configurations(tenant_id, entity_type, status);
+
+      CREATE TABLE IF NOT EXISTS google_field_mappings (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        configuration_id uuid NOT NULL REFERENCES google_sync_configurations(id) ON DELETE CASCADE,
+        entity_type text NOT NULL,
+        sheet_column text NOT NULL,
+        flo360_field text NOT NULL,
+        field_label text,
+        data_type text NOT NULL DEFAULT 'string',
+        is_required boolean NOT NULL DEFAULT false,
+        is_sensitive boolean NOT NULL DEFAULT false,
+        is_key_field boolean NOT NULL DEFAULT false,
+        sync_direction text NOT NULL DEFAULT 'two_way' CHECK (sync_direction IN ('import','export','two_way')),
+        source_of_truth text NOT NULL DEFAULT 'configurable' CHECK (source_of_truth IN ('flo360','sheets','configurable')),
+        default_value text,
+        transform_rule text,
+        column_order int NOT NULL DEFAULT 0,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (configuration_id, flo360_field)
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_field_mappings_cfg ON google_field_mappings(tenant_id, configuration_id, column_order);
+
+      CREATE TABLE IF NOT EXISTS google_sync_schedules (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        configuration_id uuid NOT NULL REFERENCES google_sync_configurations(id) ON DELETE CASCADE,
+        direction text NOT NULL DEFAULT 'two_way' CHECK (direction IN ('import','export','two_way')),
+        frequency text NOT NULL DEFAULT 'daily' CHECK (frequency IN ('manual','hourly','daily','weekly','custom')),
+        cron_expression text,
+        interval_minutes int NOT NULL DEFAULT 1440,
+        timezone text NOT NULL DEFAULT 'Asia/Kolkata',
+        status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','disabled')),
+        notify_on_failure boolean NOT NULL DEFAULT true,
+        notify_emails text[] NOT NULL DEFAULT '{}',
+        last_run_at timestamptz,
+        last_run_status text,
+        next_run_at timestamptz,
+        consecutive_failures int NOT NULL DEFAULT 0,
+        created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_schedules_due ON google_sync_schedules(status, next_run_at);
+      CREATE INDEX IF NOT EXISTS idx_google_sync_schedules_tenant ON google_sync_schedules(tenant_id, configuration_id);
+
+      CREATE TABLE IF NOT EXISTS google_sync_jobs (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        code text NOT NULL,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        schedule_id uuid REFERENCES google_sync_schedules(id) ON DELETE SET NULL,
+        connection_id uuid REFERENCES google_connections(id) ON DELETE SET NULL,
+        job_type text NOT NULL CHECK (job_type IN ('import','export','two_way','retry','rollback')),
+        direction text NOT NULL CHECK (direction IN ('import','export','two_way')),
+        entity_type text NOT NULL,
+        spreadsheet_id text NOT NULL,
+        spreadsheet_title text,
+        worksheet_title text NOT NULL,
+        trigger_source text NOT NULL DEFAULT 'manual' CHECK (trigger_source IN ('manual','scheduled','approval','retry','rollback')),
+        idempotency_key text,
+        correlation_id text NOT NULL,
+        status text NOT NULL DEFAULT 'preview'
+          CHECK (status IN ('preview','pending_approval','queued','running','completed','partial','failed','cancelled','rolled_back')),
+        total_rows int NOT NULL DEFAULT 0,
+        created_count int NOT NULL DEFAULT 0,
+        updated_count int NOT NULL DEFAULT 0,
+        skipped_count int NOT NULL DEFAULT 0,
+        rejected_count int NOT NULL DEFAULT 0,
+        pending_approval_count int NOT NULL DEFAULT 0,
+        conflict_count int NOT NULL DEFAULT 0,
+        exported_count int NOT NULL DEFAULT 0,
+        summary jsonb NOT NULL DEFAULT '{}'::jsonb,
+        checkpoint_before jsonb NOT NULL DEFAULT '{}'::jsonb,
+        checkpoint_after jsonb NOT NULL DEFAULT '{}'::jsonb,
+        initiated_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        initiated_by_name text,
+        started_at timestamptz,
+        completed_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, code)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_google_sync_jobs_idem ON google_sync_jobs(tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_google_sync_jobs_tenant ON google_sync_jobs(tenant_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_sync_records (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        job_id uuid NOT NULL REFERENCES google_sync_jobs(id) ON DELETE CASCADE,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        entity_type text NOT NULL,
+        direction text NOT NULL CHECK (direction IN ('import','export','two_way')),
+        row_number int,
+        external_row_key text,
+        flo360_record_id uuid,
+        flo360_record_code text,
+        action text NOT NULL CHECK (action IN ('create','update','export','skip','reject','conflict','delete','pending_approval')),
+        status text NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending','applied','skipped','rejected','failed','pending_approval','conflict','rolled_back')),
+        before_snapshot jsonb,
+        after_snapshot jsonb,
+        sheet_row_data jsonb,
+        validation_errors jsonb NOT NULL DEFAULT '[]'::jsonb,
+        error_message text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_records_job ON google_sync_records(tenant_id, job_id, status);
+
+      CREATE TABLE IF NOT EXISTS google_external_record_mappings (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        entity_type text NOT NULL,
+        flo360_record_id uuid NOT NULL,
+        flo360_record_code text,
+        spreadsheet_id text NOT NULL,
+        worksheet_title text NOT NULL,
+        external_row_key text NOT NULL,
+        sheet_row_number int,
+        last_flo360_hash text,
+        last_sheet_hash text,
+        last_synced_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+        last_flo360_updated_at timestamptz,
+        last_sheet_updated_at timestamptz,
+        last_synced_at timestamptz NOT NULL DEFAULT now(),
+        is_deleted boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (tenant_id, entity_type, flo360_record_id, spreadsheet_id, worksheet_title)
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_ext_map_lookup ON google_external_record_mappings(tenant_id, spreadsheet_id, worksheet_title, entity_type);
+
+      CREATE TABLE IF NOT EXISTS google_sync_approvals (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        job_id uuid NOT NULL REFERENCES google_sync_jobs(id) ON DELETE CASCADE,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        entity_type text NOT NULL,
+        direction text NOT NULL CHECK (direction IN ('import','export','two_way')),
+        summary text NOT NULL,
+        reason text NOT NULL,
+        risk_level text NOT NULL DEFAULT 'medium' CHECK (risk_level IN ('low','medium','high','sensitive')),
+        changes_preview jsonb NOT NULL DEFAULT '[]'::jsonb,
+        counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+        status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','executed','failed')),
+        requested_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        requested_by_name text,
+        reviewed_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_by_name text,
+        reviewed_at timestamptz,
+        decision_notes text,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_approvals_tenant ON google_sync_approvals(tenant_id, status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_sync_conflicts (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        job_id uuid REFERENCES google_sync_jobs(id) ON DELETE SET NULL,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        entity_type text NOT NULL,
+        flo360_record_id uuid,
+        flo360_record_code text,
+        external_row_key text,
+        sheet_row_number int,
+        field_name text NOT NULL,
+        field_label text,
+        previous_synced_value text,
+        flo360_value text,
+        sheet_value text,
+        flo360_modified_at timestamptz,
+        sheet_modified_at timestamptz,
+        modification_source text NOT NULL DEFAULT 'both',
+        recommended_resolution text NOT NULL DEFAULT 'keep_flo360' CHECK (recommended_resolution IN ('keep_flo360','use_sheets','manual')),
+        policy_hint text,
+        status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','ignored')),
+        resolved_action text,
+        resolved_value text,
+        resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        resolved_by_name text,
+        resolved_at timestamptz,
+        resolution_notes text,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_conflicts_tenant ON google_sync_conflicts(tenant_id, status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_sync_logs (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        job_id uuid REFERENCES google_sync_jobs(id) ON DELETE CASCADE,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        correlation_id text NOT NULL,
+        level text NOT NULL DEFAULT 'info' CHECK (level IN ('info','warn','error')),
+        event_type text NOT NULL,
+        message text NOT NULL,
+        actor_id uuid REFERENCES users(id) ON DELETE SET NULL,
+        actor_name text,
+        details jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_logs_tenant ON google_sync_logs(tenant_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_sync_errors (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        job_id uuid REFERENCES google_sync_jobs(id) ON DELETE SET NULL,
+        configuration_id uuid REFERENCES google_sync_configurations(id) ON DELETE SET NULL,
+        record_id uuid REFERENCES google_sync_records(id) ON DELETE SET NULL,
+        correlation_id text NOT NULL,
+        error_code text NOT NULL,
+        error_category text NOT NULL DEFAULT 'unknown'
+          CHECK (error_category IN ('auth','quota','validation','conflict','permission','network','schema','unknown')),
+        message text NOT NULL,
+        row_number int,
+        field_name text,
+        payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+        retryable boolean NOT NULL DEFAULT true,
+        retry_count int NOT NULL DEFAULT 0,
+        resolved_at timestamptz,
+        resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_google_sync_errors_tenant ON google_sync_errors(tenant_id, resolved_at, created_at DESC);
+
+      -- Backfill Integration Hub permissions on pre-existing system roles
+      UPDATE roles
+         SET permissions = array_cat(permissions, ARRAY['integrations:read','integrations:sync'])
+       WHERE is_system = true
+         AND code IN ('sales_rep','support_agent','partner_manager')
+         AND NOT ('integrations:read' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_cat(permissions, ARRAY['integrations:read','integrations:write','integrations:sync','integrations:approve'])
+       WHERE is_system = true
+         AND code IN ('sales_manager','sales_director','finance_manager','project_manager','marketing_manager')
+         AND NOT ('integrations:read' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'integrations:read')
+       WHERE is_system = true
+         AND code = 'analyst'
+         AND NOT ('integrations:read' = ANY(permissions));
     `);
 }
 

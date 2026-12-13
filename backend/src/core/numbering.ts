@@ -46,6 +46,7 @@ function defaultPrefix(name: string): string {
     activity: 'ACT',
     allocation_batch: 'ALB',
     transfer: 'TRF',
+    google_sync_job: 'GSYNC',
   };
   return map[name] ?? name.slice(0, 3).toUpperCase();
 }
