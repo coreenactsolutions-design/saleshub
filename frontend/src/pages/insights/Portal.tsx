@@ -4,7 +4,7 @@ import { Globe, Plus } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 
 export default function Portal() {
@@ -69,7 +69,7 @@ export default function Portal() {
                 <div className="flex items-center justify-between gap-3 flex-wrap pb-4 mb-4" style={{ borderBottom: '1px solid var(--line)' }}>
                   <div className="flex items-center gap-3 min-w-0">
                     <CompanyLogoMark
-                      logoUrl={tenantSettings.logo_url}
+                      logoUrl={resolveCompanyLogoUrl(tenantSettings)}
                       name={providerName}
                       initials={tenant?.logo_initials}
                       brandColor={brandColor}

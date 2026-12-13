@@ -893,7 +893,8 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
 
       UPDATE tenants
          SET settings = COALESCE(settings, '{}'::jsonb) || '{"logo_url":"/assets/aistudio/coreenact-logo_bfc38e0e.png"}'::jsonb
-       WHERE code = 'COR' AND (settings->>'logo_url') IS NULL;
+       WHERE (settings->>'logo_url') IS NULL
+         AND COALESCE(settings->>'hide_company_logo', 'false') <> 'true';
     `);
 }
 

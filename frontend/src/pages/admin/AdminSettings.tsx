@@ -4,7 +4,7 @@ import { Check, ImagePlus, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
-import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 
 export default function AdminSettings() {
@@ -53,8 +53,9 @@ export default function AdminSettings() {
   const invSettings: Record<string, any> = (values.settings && typeof values.settings === 'object') ? values.settings : {};
   const set = (k: string, v: any) => setForm({ ...values, [k]: v });
   const setSetting = (k: string, v: any) => setForm({ ...values, settings: { ...invSettings, [k]: v } });
+  const setSettingsPatch = (patch: Record<string, any>) => setForm({ ...values, settings: { ...invSettings, ...patch } });
   const previewColor = resolveBrandColor(values.brand_color);
-  const previewLogoUrl = invSettings.logo_url || null;
+  const previewLogoUrl = resolveCompanyLogoUrl(invSettings);
 
   const handleLogoUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -71,7 +72,7 @@ export default function AdminSettings() {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setSetting('logo_url', reader.result);
+        setSettingsPatch({ logo_url: reader.result, hide_company_logo: false });
         push('Logo preview updated — click Save changes to publish across invoices & reports');
       }
     };
@@ -163,8 +164,8 @@ export default function AdminSettings() {
                 <div className="flex flex-wrap gap-2">
                   <input
                     className="input flex-1 min-w-[200px]"
-                    value={invSettings.logo_url ?? ''}
-                    onChange={(e) => setSetting('logo_url', e.target.value)}
+                    value={invSettings.hide_company_logo ? '' : (invSettings.logo_url ?? COMPANY_DEFAULT_LOGO)}
+                    onChange={(e) => setSettingsPatch({ logo_url: e.target.value, hide_company_logo: false })}
                     placeholder={COMPANY_DEFAULT_LOGO}
                   />
                   <input
@@ -184,19 +185,19 @@ export default function AdminSettings() {
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => setSetting('logo_url', COMPANY_DEFAULT_LOGO)}
+                    onClick={() => setSettingsPatch({ logo_url: COMPANY_DEFAULT_LOGO, hide_company_logo: false })}
                     title="Apply Coreenact Solutions logo"
                   >
                     <ImagePlus size={13} /> Coreenact logo
                   </button>
-                  {invSettings.logo_url ? (
+                  {previewLogoUrl ? (
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => setSetting('logo_url', null)}
-                      title="Revert to monogram initials"
+                      onClick={() => setSettingsPatch({ logo_url: null, hide_company_logo: true })}
+                      title="Use monogram initials instead of logo"
                     >
-                      <RotateCcw size={13} /> Clear
+                      <RotateCcw size={13} /> Use initials
                     </button>
                   ) : null}
                 </div>

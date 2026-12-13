@@ -365,11 +365,15 @@ router.post(
     const chosenPassword = trimmedPassword || 'Welcome@123';
     const created = await withTransaction(async (client) => {
       const planSpec = getPlanSpec(typeof plan === 'string' ? plan : 'growth');
+      const defaultLogoUrl = typeof req.body?.logoUrl === 'string' && req.body.logoUrl.trim()
+        ? req.body.logoUrl.trim()
+        : '/assets/aistudio/coreenact-logo_bfc38e0e.png';
       const tenant = await client.query(
-        `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active') RETURNING *`,
+        `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status, settings)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9::jsonb) RETURNING *`,
         [code, name, legalName ?? name, mode ?? 'saas', planSpec.code, gstin ?? null,
-         stateCode ?? '29', name.slice(0, 2).toUpperCase()],
+         stateCode ?? '29', name.slice(0, 2).toUpperCase(),
+         JSON.stringify({ fiscal_year_start: '04-01', invoice_prefix: 'INV', logo_url: defaultLogoUrl })],
       );
       const tenantId = tenant.rows[0].id;
       for (const role of DEFAULT_ROLES) {
@@ -1011,9 +1015,10 @@ router.post(
         const uniqueCode = `${baseCode}${Math.floor(100 + Math.random() * 899)}`;
         const planSpec = getPlanSpec(reg.requested_plan);
         const tRes = await client.query(
-          `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status, trial_ends_on)
-           VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + INTERVAL '14 days') RETURNING id`,
-          [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase()],
+          `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status, trial_ends_on, settings)
+           VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + INTERVAL '14 days', $6::jsonb) RETURNING id`,
+          [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase(),
+           JSON.stringify({ fiscal_year_start: '04-01', invoice_prefix: 'INV', logo_url: '/assets/aistudio/coreenact-logo_bfc38e0e.png' })],
         );
         targetTenantId = tRes.rows[0].id;
         for (const role of DEFAULT_ROLES) {

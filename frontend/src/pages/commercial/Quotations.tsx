@@ -5,13 +5,14 @@ import { FileText, Plus } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { CompanyLogoMark, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { DataTable } from '@/components/crud/DataTable';
 import { FieldInput } from '@/components/crud/FormFields';
 import { fmtDate, inr, inrShort } from '@/lib/format';
 
 export default function Quotations() {
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [status, setStatus] = useState('');
@@ -49,9 +50,18 @@ export default function Quotations() {
   return (
     <div>
       <div className="page-head">
-        <div>
-          <h1 className="page-title">Quotations</h1>
-          <p className="page-sub">{rows.length} documents · {inrShort(total)} quoted in this view</p>
+        <div className="flex items-center gap-3.5 min-w-0">
+          <CompanyLogoMark
+            logoUrl={resolveCompanyLogoUrl(me?.tenant?.settings)}
+            name={me?.tenant?.legal_name || me?.tenant?.name}
+            initials={me?.tenant?.logo_initials}
+            brandColor={me?.tenant?.brand_color}
+            height={30}
+          />
+          <div className="min-w-0">
+            <h1 className="page-title">Quotations</h1>
+            <p className="page-sub">{rows.length} documents · {inrShort(total)} quoted in this view</p>
+          </div>
         </div>
         {can('quotations:write') ? (
           <button className="btn btn-primary btn-sm" onClick={() => setModal(true)}>

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Eye, FileDown, FileText, Plus, Printer, Send, Shoppin
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { QuotationPrintSheet } from '@/components/commercial/QuotationPrintSheet';
 import { fmtDate, inr } from '@/lib/format';
 
@@ -221,7 +221,7 @@ export default function QuotationDetail() {
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
             <div className="flex items-center gap-3 min-w-0">
               <CompanyLogoMark
-                logoUrl={supplierSettings.logo_url}
+                logoUrl={resolveCompanyLogoUrl(supplierSettings)}
                 name={supplier.legal_name ?? supplier.name}
                 initials={supplier.logo_initials}
                 brandColor={brandColor}

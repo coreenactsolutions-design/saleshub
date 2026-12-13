@@ -5,6 +5,15 @@ import { fmtDate } from '@/lib/format';
 
 export const COMPANY_DEFAULT_LOGO = '/assets/aistudio/coreenact-logo_bfc38e0e.png';
 
+export function resolveCompanyLogoUrl(settings?: Record<string, any> | null): string | null {
+  if (settings && typeof settings === 'object') {
+    if (settings.hide_company_logo === true) return null;
+    const raw = typeof settings.logo_url === 'string' ? settings.logo_url.trim() : '';
+    if (raw) return raw;
+  }
+  return COMPANY_DEFAULT_LOGO;
+}
+
 const SAFE_HEX_RE = /^#[0-9a-f]{6}$/i;
 
 export function resolveBrandColor(raw?: string | null): string {
@@ -117,7 +126,7 @@ export function BrandedReportHeader({
   const settings = (tenant?.settings && typeof tenant.settings === 'object' ? tenant.settings : {}) as Record<string, any>;
   const brandColor = resolveBrandColor(tenant?.brand_color);
   const legalName = tenant?.legal_name || tenant?.name || 'Workspace';
-  const logoUrl = settings.logo_url || null;
+  const logoUrl = resolveCompanyLogoUrl(settings);
   const tagline = settings.invoice_tagline || null;
   const cityState = [tenant?.city, tenant?.state].filter(Boolean).join(', ');
   const metaParts = [

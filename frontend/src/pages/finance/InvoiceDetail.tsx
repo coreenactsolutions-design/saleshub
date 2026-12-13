@@ -5,7 +5,7 @@ import { ArrowLeft, BadgeCheck, Eye, FileText, IndianRupee, Plus, Printer, Recei
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { CompanyLogoMark, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { InvoicePrintSheet } from '@/components/finance/InvoicePrintSheet';
 import { fmtDate, gstStateLabel, inr } from '@/lib/format';
 
@@ -251,7 +251,7 @@ export default function InvoiceDetail() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-3">
                 <CompanyLogoMark
-                  logoUrl={supplierSettings.logo_url}
+                  logoUrl={resolveCompanyLogoUrl(supplierSettings)}
                   name={supplier.legal_name ?? supplier.name}
                   initials={supplier.logo_initials}
                   brandColor={brandColor}

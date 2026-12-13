@@ -5,12 +5,13 @@ import { Plus } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, useToast } from '@/components/ui/Primitives';
+import { CompanyLogoMark, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { DataTable } from '@/components/crud/DataTable';
 import { inr, inrShort } from '@/lib/format';
 
 export default function Invoices() {
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [status, setStatus] = useState('');
@@ -49,11 +50,20 @@ export default function Invoices() {
   return (
     <div>
       <div className="page-head">
-        <div>
-          <h1 className="page-title">Invoices & GST</h1>
-          <p className="page-sub">
-            {meta.total ?? 0} documents · {inrShort(meta.sum_total ?? 0)} billed · {inrShort(meta.sum_balance ?? 0)} outstanding
-          </p>
+        <div className="flex items-center gap-3.5 min-w-0">
+          <CompanyLogoMark
+            logoUrl={resolveCompanyLogoUrl(me?.tenant?.settings)}
+            name={me?.tenant?.legal_name || me?.tenant?.name}
+            initials={me?.tenant?.logo_initials}
+            brandColor={me?.tenant?.brand_color}
+            height={30}
+          />
+          <div className="min-w-0">
+            <h1 className="page-title">Invoices & GST</h1>
+            <p className="page-sub">
+              {meta.total ?? 0} documents · {inrShort(meta.sum_total ?? 0)} billed · {inrShort(meta.sum_balance ?? 0)} outstanding
+            </p>
+          </div>
         </div>
         {can('invoices:write') ? (
           <button className="btn btn-primary btn-sm" onClick={() => setModal(true)}>

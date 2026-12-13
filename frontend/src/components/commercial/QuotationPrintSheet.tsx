@@ -1,5 +1,5 @@
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { CompanyLogoMark, contrastOnHex, resolveBrandColor } from '@/components/ui/CompanyBrand';
+import { CompanyLogoMark, contrastOnHex, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { fmtDate, gstStateLabel, inr, inrWords, titleCase } from '@/lib/format';
 
 export interface PrintableQuotationItem {
@@ -44,7 +44,7 @@ export function QuotationPrintSheet({
 
   const legalName = supplier.legal_name || supplier.name || 'Workspace';
   const tradeName = supplier.name && supplier.name !== legalName ? supplier.name : null;
-  const logoUrl = settings.logo_url || null;
+  const logoUrl = resolveCompanyLogoUrl(settings);
   const supplierAddress = [
     supplier.address_line1,
     [supplier.city, supplier.state, supplier.pincode].filter(Boolean).join(', '),

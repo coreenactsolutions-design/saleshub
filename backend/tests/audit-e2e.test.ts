@@ -179,6 +179,9 @@ describe('FLO360 end-to-end audit workflows', () => {
     });
     expect(atwLogin.status).toBe(200);
     const atwToken = atwLogin.body.data.token as string;
+    const atwMe = await req('GET', '/auth/me', atwToken);
+    expect(atwMe.status).toBe(200);
+    expect(atwMe.body.data.tenant?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
 
     const atwRoles = await query<{ id: string }>(
       'SELECT id FROM roles WHERE tenant_id = $1 LIMIT 1',
@@ -435,6 +438,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     expect(invAfter.body.data.supplier?.brand_color).toBeTruthy();
     expect(invAfter.body.data.supplier?.logo_initials).toBeTruthy();
     expect(invAfter.body.data.supplier?.settings?.bank_name).toBe('HDFC Bank');
+    expect(invAfter.body.data.supplier?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
   });
 
   it('validates project milestones, support SLA preservation, marketing consent + dispatch, partner deals, and portal', async () => {

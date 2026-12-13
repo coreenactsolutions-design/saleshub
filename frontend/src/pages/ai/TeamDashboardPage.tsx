@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Avatar, KpiCard, Spinner, useToast } from '@/components/ui/Primitives';
+import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
 import { fmtDate, inrShort, titleCase } from '@/lib/format';
 
 function priorityColor(priority: string): string {
@@ -98,30 +99,27 @@ export default function TeamDashboardPage() {
   const topRecommendations: any[] = d?.topRecommendations ?? [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-            Team Intelligence Dashboard
-          </h1>
-          <p className="text-[13px] muted mt-0.5">
-            Live workload, pipeline risk, extracted commitments, and AI priorities across your team. Private remarks remain excluded.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            className="btn btn-sm"
-            disabled={reconcile.isPending}
-            onClick={() => reconcile.mutate()}
-          >
-            <RefreshCw size={14} className={reconcile.isPending ? 'animate-spin' : ''} />
-            {reconcile.isPending ? 'Reconciling…' : 'Refresh AI'}
-          </button>
-          <Link to="/ai/recommendations" className="btn btn-primary btn-sm">
-            <Sparkles size={14} /> All recommendations
-          </Link>
-        </div>
-      </div>
+    <div className="space-y-5 printable-report">
+      <BrandedReportHeader
+        title="Team Intelligence Dashboard"
+        subtitle="Live workload, pipeline risk, extracted commitments, and AI priorities across your team"
+        onPrint={() => window.print()}
+        actions={(
+          <>
+            <button
+              className="btn btn-sm"
+              disabled={reconcile.isPending}
+              onClick={() => reconcile.mutate()}
+            >
+              <RefreshCw size={14} className={reconcile.isPending ? 'animate-spin' : ''} />
+              {reconcile.isPending ? 'Reconciling…' : 'Refresh AI'}
+            </button>
+            <Link to="/ai/recommendations" className="btn btn-primary btn-sm">
+              <Sparkles size={14} /> All recommendations
+            </Link>
+          </>
+        )}
+      />
 
       {/* KPI Strip */}
       <div className="grid gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>

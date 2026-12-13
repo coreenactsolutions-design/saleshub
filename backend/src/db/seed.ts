@@ -121,7 +121,7 @@ async function seedTenant(opts: {
       fiscal_year_start: '04-01',
       invoice_prefix: 'INV',
       enable_whatsapp: true,
-      ...(opts.logoUrl ? { logo_url: opts.logoUrl } : {}),
+      logo_url: opts.logoUrl ?? '/assets/aistudio/coreenact-logo_bfc38e0e.png',
       ...(opts.invoiceTagline ? { invoice_tagline: opts.invoiceTagline } : {}),
     },
   });
