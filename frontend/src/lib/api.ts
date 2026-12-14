@@ -132,9 +132,8 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
   if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/demo-login')) {
     tokenStore.clear();
-    const publicPrefixes = ['/welcome', '/pricing', '/login', '/signup', '/register', '/explore'];
+    const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
     const onPublicRoute =
-      location.pathname === '/' ||
       publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
     if (!path.startsWith('/auth/me') && !onPublicRoute) {
       location.href = '/login';

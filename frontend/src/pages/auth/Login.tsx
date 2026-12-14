@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail,
-} from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { Modal } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { ServiceHubHeroCanvas } from '@/components/marketing/ServiceHubHeroCanvas';
 
 export default function Login() {
   const { login, me } = useAuth();
@@ -19,7 +16,7 @@ export default function Login() {
     rawFrom &&
     rawFrom.startsWith('/') &&
     !rawFrom.startsWith('//') &&
-    !['/login', '/signup', '/register'].some((p) => rawFrom === p || rawFrom.startsWith(`${p}?`))
+    !['/login', '/signup', '/register', '/welcome'].some((p) => rawFrom === p || rawFrom.startsWith(`${p}?`))
       ? rawFrom
       : '/';
 
@@ -123,197 +120,174 @@ export default function Login() {
 
   return (
     <div
-      className="min-h-screen bg-[#FFFFFF] text-[#090E1A] grid grid-cols-1 lg:grid-cols-12"
-      style={{ fontFamily: '"Plus Jakarta Sans", var(--font)' }}
+      className="min-h-screen w-full flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--brand) 7%, transparent) 0%, transparent 52%), var(--surface-2)',
+        color: 'var(--ink)',
+        fontFamily: 'var(--font)',
+      }}
     >
-      {/* Left Architectural Brand Column */}
-      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between bg-[#090E1A] text-white p-10 xl:p-12">
-        <div className="absolute inset-0 opacity-75">
-          <ServiceHubHeroCanvas playing activeChapter={0} />
-        </div>
+      <main className="w-full max-w-[420px] relative z-10">
         <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ background: 'linear-gradient(160deg, rgba(9,14,26,0.88) 0%, rgba(9,14,26,0.74) 55%, rgba(9,14,26,0.92) 100%)' }}
-        />
-
-        <div className="relative z-10">
-          <Link to="/welcome" className="inline-flex flex-col items-start gap-2">
-            <BrandLogo height={34} inverted />
-            <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#38BDF8]">
-              Coreenact Solutions · Commercial OS
-            </span>
-          </Link>
-        </div>
-
-        <div className="relative z-10 max-w-md space-y-6">
-          <h2
-            className="text-3xl xl:text-4xl font-bold tracking-tight leading-[1.12] text-white"
-            style={{ fontFamily: '"Bricolage Grotesque", var(--display)', textWrap: 'balance' }}
-          >
-            Unified pipeline governance, GST billing &amp; delivery SLA control.
-          </h2>
-          <p className="text-sm leading-relaxed text-[#CBD5E1]">
-            Sign in to your tenant-isolated workspace to manage bulk Excel lead sheets, weighted deal boards, CGST/SGST/IGST tax invoices, and post-sale customer portals.
-          </p>
-          <ul className="space-y-3 text-sm text-[#E2E8F0]">
-            {[
-              '500-row Excel lead ingestion & automated territory allocation',
-              'Multi-tier quotation discount approvals & GST tax engine',
-              'Milestone delivery tracking & role-scoped client portals',
-            ].map((item) => (
-              <li key={item} className="flex items-start gap-2.5">
-                <CheckCircle2 size={16} className="text-[#38BDF8] shrink-0 mt-0.5" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="relative z-10 pt-6 border-t border-white/15 flex items-center justify-between text-xs text-[#94A3B8]">
-          <span>Tenant-isolated RBAC workspace</span>
-          <span className="font-mono">coreenact.com</span>
-        </div>
-      </aside>
-
-      {/* Right Sign-In Column */}
-      <div className="lg:col-span-7 flex flex-col justify-between bg-[#FFFFFF] px-5 sm:px-10 lg:px-14 py-6 sm:py-8">
-        <header className="flex items-center justify-between gap-4">
-          <Link
-            to="/welcome"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52627A] hover:text-[#0062D1] transition-colors"
-          >
-            <ArrowLeft size={14} /> Back to Overview
-          </Link>
-          <div className="flex items-center gap-4 text-xs font-semibold">
-            <Link to="/pricing" className="text-[#52627A] hover:text-[#090E1A]">Pricing</Link>
-            <Link to="/signup" className="text-[#0062D1] hover:underline">Start Free Trial</Link>
-          </div>
-        </header>
-
-        <main className="my-auto py-8 flex items-center justify-center">
-          <div className="w-full max-w-[430px] [&_img.brand-logo-img]:!filter-none">
-            <div className="lg:hidden mb-6">
-              <BrandLogo height={30} />
-            </div>
-
-            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0062D1]">
-              Workspace Authentication
+          className="rounded-2xl p-7 sm:p-9"
+          style={{
+            background: 'var(--surface)',
+            border: '1px solid var(--line)',
+            boxShadow: 'var(--shadow)',
+          }}
+        >
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-5">
+              <BrandLogo height={34} />
             </div>
             <h1
-              className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-[#090E1A]"
-              style={{ fontFamily: '"Bricolage Grotesque", var(--display)' }}
+              className="text-2xl font-bold tracking-tight"
+              style={{
+                fontFamily: 'var(--display)',
+                color: 'var(--ink)',
+                textWrap: 'balance',
+              }}
             >
               Sign in to Flo360
             </h1>
-            <p className="mt-1.5 text-sm text-[#52627A]">
-              Enter your work credentials to access your sales, billing, and delivery desk.
+            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+              Enter your work credentials to access your workspace.
             </p>
+          </div>
 
-            <div className="mt-4">
-              <ApiBanner />
+          <div className="mt-5">
+            <ApiBanner />
+          </div>
+
+          <form onSubmit={submit} className="mt-6 space-y-4">
+            <div>
+              <label
+                className="block text-xs font-semibold mb-1.5"
+                style={{ color: 'var(--ink-soft)' }}
+                htmlFor="email"
+              >
+                Work email
+              </label>
+              <div className="relative">
+                <Mail
+                  size={15}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--ink-muted)' }}
+                />
+                <input
+                  id="email"
+                  type="email"
+                  className="input !h-11 !pl-10 !pr-3.5 text-sm"
+                  placeholder="name@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  autoFocus
+                  required
+                />
+              </div>
             </div>
 
-            <form onSubmit={submit} className="mt-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#334155] mb-1.5" htmlFor="email">
-                  Work email
-                </label>
-                <div className="relative">
-                  <Mail
-                    size={15}
-                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]"
-                  />
-                  <input
-                    id="email"
-                    type="email"
-                    className="w-full h-11 pl-10 pr-3.5 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
-                    placeholder="name@company.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="username"
-                    autoFocus
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <label className="block text-xs font-semibold text-[#334155]" htmlFor="password">
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={openForgot}
-                    className="text-xs font-semibold text-[#0062D1] hover:underline underline-offset-4 cursor-pointer"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <Lock
-                    size={15}
-                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]"
-                  />
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    className="w-full h-11 pl-10 pr-10 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[#64748B] hover:text-[#090E1A] hover:bg-[#F1F5F9] cursor-pointer"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-              </div>
-
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-lg bg-[#FFF1F3] border border-[#FECDD6] px-3.5 py-2.5 text-xs font-medium text-[#9F1239]"
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label
+                  className="block text-xs font-semibold"
+                  style={{ color: 'var(--ink-soft)' }}
+                  htmlFor="password"
                 >
-                  {error}
-                </div>
-              ) : null}
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#090E1A] hover:bg-[#0062D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <span>{busy ? 'Signing in…' : 'Sign In to Workspace'}</span>
-                <ArrowRight size={15} />
-              </button>
-            </form>
-
-            <div className="mt-6 pt-5 border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-xs">
-              <span className="text-[#52627A]">Need a workspace?</span>
-              <div className="flex items-center gap-4">
-                <Link to="/signup" className="font-semibold text-[#0062D1] hover:underline whitespace-nowrap">
-                  Start 14-day trial →
-                </Link>
-                <Link to="/register" className="text-[#52627A] hover:text-[#090E1A] hover:underline whitespace-nowrap">
-                  Demo approval
-                </Link>
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={openForgot}
+                  className="text-xs font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
+                  style={{ color: 'var(--brand)' }}
+                >
+                  Forgot password?
+                </button>
               </div>
+              <div className="relative">
+                <Lock
+                  size={15}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--ink-muted)' }}
+                />
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="input !h-11 !pl-10 !pr-10 text-sm"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-colors cursor-pointer"
+                  style={{ color: 'var(--ink-muted)' }}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            {error ? (
+              <div
+                role="alert"
+                className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                style={{
+                  background: 'var(--danger-soft)',
+                  color: 'var(--danger)',
+                  border: '1px solid color-mix(in srgb, var(--danger) 24%, transparent)',
+                }}
+              >
+                {error}
+              </div>
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="btn btn-primary w-full !h-11 text-sm whitespace-nowrap"
+            >
+              <span>{busy ? 'Signing in…' : 'Sign in'}</span>
+              <ArrowRight size={15} />
+            </button>
+          </form>
+
+          <div
+            className="mt-6 pt-5 flex items-center justify-between gap-2 text-xs"
+            style={{ borderTop: '1px solid var(--line)' }}
+          >
+            <span style={{ color: 'var(--ink-muted)' }}>Need a workspace?</span>
+            <div className="flex items-center gap-3">
+              <Link
+                to="/signup"
+                className="font-semibold hover:underline whitespace-nowrap shrink-0"
+                style={{ color: 'var(--brand)' }}
+              >
+                Start free trial
+              </Link>
+              <span aria-hidden="true" style={{ color: 'var(--line-strong)' }}>·</span>
+              <Link
+                to="/register"
+                className="hover:underline whitespace-nowrap shrink-0"
+                style={{ color: 'var(--ink-soft)' }}
+              >
+                Request demo
+              </Link>
             </div>
           </div>
-        </main>
+        </div>
 
-        <footer className="text-xs text-[#64748B] flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[#F1F5F9]">
-          <span>Lead Intake · Pipeline · Approvals · GST Invoicing · SLA Delivery</span>
-          <span className="font-mono">© {new Date().getFullYear()} Coreenact Solutions</span>
+        <footer className="mt-5 text-center text-xs" style={{ color: 'var(--ink-muted)' }}>
+          © {new Date().getFullYear()} Coreenact Solutions
         </footer>
-      </div>
+      </main>
 
       <Modal
         open={forgotOpen}
