@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, ArrowUpRight, Calendar, Check, Clock, Columns3, Edit3, Filter,
-  LayoutList, MessageSquare, MoreHorizontal, Paperclip, RefreshCw, SlidersHorizontal,
+  LayoutList, Mail, MessageSquare, MoreHorizontal, Paperclip, RefreshCw, Search, SlidersHorizontal,
   Sparkles, Users, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
@@ -12,6 +12,7 @@ import { RESOURCES } from '@/lib/resources';
 import { Avatar, Badge, KpiCard, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
+import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
 import { fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 
@@ -194,6 +195,11 @@ export default function Dashboard() {
   const [busyRecId, setBusyRecId] = useState<string | null>(null);
   const [modifyRec, setModifyRec] = useState<any | null>(null);
   const [modForm, setModForm] = useState({ title: '', priority: 'high', dueDate: '', notes: '' });
+  const [leadScope, setLeadScope] = useState<'all' | 'mine'>('all');
+  const [leadPriority, setLeadPriority] = useState<'all' | 'urgent' | 'high' | 'medium'>('all');
+  const [leadSearch, setLeadSearch] = useState('');
+  const [showAllLeadActions, setShowAllLeadActions] = useState(false);
+  const [emailTarget, setEmailTarget] = useState<{ id: string; title: string } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard'],
@@ -202,7 +208,7 @@ export default function Dashboard() {
 
   const workdayRes = useQuery({
     queryKey: ['ai', 'my-workday'],
-    enabled: can('ai:read'),
+    enabled: can('dashboard:read') || can('ai:read'),
     queryFn: () => api<{ data: any }>('/ai/my-workday'),
   });
 
@@ -237,6 +243,7 @@ export default function Dashboard() {
       api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage, ...(reason ? { lostReason: reason } : {}) } }),
     onSuccess: (res: any, vars) => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
+      qc.invalidateQueries({ queryKey: ['accounts'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['ai'] });
       if (selected?.id === vars.id) {
@@ -244,16 +251,34 @@ export default function Dashboard() {
       }
       setLostTarget(null);
       setLostReason('');
-      push('Deal stage updated');
+      if (res?.data?.customer_created && res?.data?.created_account?.legal_name) {
+        push(`Deal won — customer "${res.data.created_account.legal_name}" created`);
+      } else {
+        push('Deal stage updated');
+      }
     },
     onError: (e: any) => push(e.message, 'error'),
   });
 
   const refreshAi = useMutation({
-    mutationFn: () => api('/ai/recommendations/refresh', { method: 'POST' }),
-    onSuccess: () => {
+    mutationFn: () =>
+      api<{
+        data?: {
+          stats?: { upserted?: number };
+          aiEnrichment?: { enriched?: number; model?: string | null; warning?: string };
+        };
+      }>('/ai/recommendations/refresh', { method: 'POST', body: { useLlm: true } }),
+    onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['ai'] });
-      push('AI recommendations refreshed from live CRM context');
+      const enriched = res?.data?.aiEnrichment?.enriched ?? 0;
+      const upserted = res?.data?.stats?.upserted ?? 0;
+      if (enriched > 0) {
+        push(`AI suggested tailored next actions for ${enriched} lead${enriched === 1 ? '' : 's'}`);
+      } else if (upserted > 0) {
+        push(`Refreshed next actions across ${upserted} active record${upserted === 1 ? '' : 's'}`);
+      } else {
+        push('AI next actions are up to date');
+      }
     },
     onError: (e: any) => push(e.message ?? 'Could not refresh AI', 'error'),
   });
@@ -366,6 +391,33 @@ export default function Dashboard() {
   const widgetPrefs = me?.user?.preferences?.appearance?.dashboard_widgets;
   const showWidget = (key: keyof NonNullable<typeof widgetPrefs>) => widgetPrefs?.[key] !== false;
 
+  const allLeadActions: any[] = Array.isArray(wd?.leadNextActions) ? wd.leadNextActions : [];
+  const myLeadActionsCount = allLeadActions.filter((item) => item.isMine).length;
+  const filteredLeadActions = allLeadActions.filter((item) => {
+    if (leadScope === 'mine' && !item.isMine) return false;
+    if (leadPriority !== 'all' && item.priority !== leadPriority) return false;
+    if (leadSearch.trim()) {
+      const q = leadSearch.trim().toLowerCase();
+      const hay = [
+        item.code,
+        item.companyName,
+        item.contactName,
+        item.subject,
+        item.ownerName,
+        item.status,
+        item.nextActionTitle,
+        item.nextActionSummary,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const visibleLeadActions = showAllLeadActions ? filteredLeadActions : filteredLeadActions.slice(0, 8);
+  const nonLeadRecommendations = (wd?.recommendations ?? []).filter((r: any) => r.module !== 'leads');
+
   return (
     <div className="space-y-5">
       {/* Top Mode Switcher & Contextual Actions */}
@@ -406,14 +458,14 @@ export default function Dashboard() {
         <div className="flex items-center gap-2 flex-wrap">
           {tab === 'workday' ? (
             <>
-              {can('ai:read') ? (
+              {can('ai:use') ? (
                 <button
                   className="btn btn-sm"
                   disabled={refreshAi.isPending}
                   onClick={() => refreshAi.mutate()}
                 >
                   <RefreshCw size={13} className={refreshAi.isPending ? 'animate-spin' : ''} />
-                  {refreshAi.isPending ? 'Analysing…' : 'Refresh AI'}
+                  {refreshAi.isPending ? 'Analysing leads…' : 'Refresh AI'}
                 </button>
               ) : null}
               {wd?.user?.canViewTeam ? (
@@ -514,10 +566,10 @@ export default function Dashboard() {
                   onClick={() => navigate('/tasks/my')}
                 />
                 <KpiCard
-                  label="My leads"
-                  value={wd?.workday?.myLeads ?? 0}
-                  sub={`${wd?.workday?.highIntentLeads ?? 0} high-intent`}
-                  onClick={() => navigate('/leads?mine=1')}
+                  label="Active leads"
+                  value={wd?.workday?.allActiveLeads ?? wd?.workday?.myLeads ?? 0}
+                  sub={`${wd?.workday?.urgentLeadActions ?? 0} urgent · ${wd?.workday?.highIntentLeads ?? 0} high-intent`}
+                  onClick={() => navigate('/leads')}
                 />
                 <KpiCard
                   label="My opportunities"
@@ -528,19 +580,347 @@ export default function Dashboard() {
               </div>
             ) : null}
 
-            {/* Main 2-Column Workday Layout: AI Recommended Actions + Tasks/Commitments/Role Pulse */}
+            {/* AI Next Actions Across ALL Active Leads */}
+            {can('leads:read') ? (
+              <div className="card">
+                <div className="px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div>
+                    <div className="text-[15.5px] font-semibold flex items-center gap-2">
+                      <Sparkles size={15} style={{ color: 'var(--accent-sky-strong)' }} />
+                      AI next actions — all leads
+                    </div>
+                    <div className="text-[12px] muted mt-0.5">
+                      Every open lead analysed across follow-ups, call remarks, BANT gaps, and deal readiness
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[12px] muted mono">
+                      {allLeadActions.length} active · {wd?.workday?.urgentLeadActions ?? 0} urgent
+                    </span>
+                    {can('ai:use') ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={refreshAi.isPending}
+                        onClick={() => refreshAi.mutate()}
+                      >
+                        <Sparkles size={13} className={refreshAi.isPending ? 'animate-pulse' : ''} />
+                        {refreshAi.isPending ? 'Suggesting…' : 'Suggest with AI'}
+                      </button>
+                    ) : null}
+                    <Link to="/leads" className="btn btn-sm">
+                      All leads <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                </div>
+
+                {allLeadActions.length > 0 ? (
+                  <div
+                    className="px-5 py-2.5 flex items-center justify-between gap-2.5 flex-wrap"
+                    style={{ borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center p-0.5 rounded-lg" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                        <button
+                          type="button"
+                          className="px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors"
+                          style={{
+                            background: leadScope === 'all' ? 'var(--brand)' : 'transparent',
+                            color: leadScope === 'all' ? '#ffffff' : 'var(--ink-soft)',
+                          }}
+                          onClick={() => setLeadScope('all')}
+                        >
+                          All leads ({allLeadActions.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors"
+                          style={{
+                            background: leadScope === 'mine' ? 'var(--brand)' : 'transparent',
+                            color: leadScope === 'mine' ? '#ffffff' : 'var(--ink-soft)',
+                          }}
+                          onClick={() => setLeadScope('mine')}
+                        >
+                          Assigned to me ({myLeadActionsCount})
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                        <Filter size={12} style={{ color: 'var(--ink-muted)' }} />
+                        <select
+                          className="bg-transparent text-[12px] font-medium outline-none cursor-pointer"
+                          value={leadPriority}
+                          onChange={(e) => setLeadPriority(e.target.value as 'all' | 'urgent' | 'high' | 'medium')}
+                          aria-label="Filter lead actions by priority"
+                        >
+                          <option value="all">All priorities</option>
+                          <option value="urgent">Urgent only</option>
+                          <option value="high">High priority</option>
+                          <option value="medium">Upcoming</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="relative flex-1 min-w-[200px] max-w-[300px]">
+                      <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--ink-muted)' }} />
+                      <input
+                        type="text"
+                        value={leadSearch}
+                        onChange={(e) => setLeadSearch(e.target.value)}
+                        placeholder="Search lead, company, owner, action…"
+                        className="w-full h-8 pl-8 pr-3 rounded-lg text-[12px] outline-none"
+                        style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink)' }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {allLeadActions.length === 0 ? (
+                  <div className="px-5 py-10 text-center">
+                    <div className="text-[14px] font-semibold">No active leads yet</div>
+                    <p className="text-[12.5px] muted mt-1 max-w-md mx-auto">
+                      Add or import leads in the CRM and flo AI will automatically suggest the next best action for every lead here.
+                    </p>
+                    <div className="mt-4">
+                      <Link to="/leads" className="btn btn-primary btn-sm">
+                        Go to Leads <ArrowUpRight size={13} />
+                      </Link>
+                    </div>
+                  </div>
+                ) : filteredLeadActions.length === 0 ? (
+                  <div className="px-5 py-8 text-center">
+                    <div className="text-[13.5px] font-medium">No leads match the current filters</div>
+                    <button
+                      type="button"
+                      className="btn btn-sm mt-3"
+                      onClick={() => {
+                        setLeadScope('all');
+                        setLeadPriority('all');
+                        setLeadSearch('');
+                      }}
+                    >
+                      Reset filters
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                      {visibleLeadActions.map((item: any) => {
+                        const isActionable =
+                          Boolean(item.recommendationId) &&
+                          (item.recommendationStatus === 'pending' || item.recommendationStatus === 'snoozed');
+                        const isBusy = busyRecId === item.recommendationId;
+                        return (
+                          <div key={item.leadId} className="px-5 py-4 space-y-2.5">
+                            <div className="flex items-start justify-between gap-3 flex-wrap">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap text-[11.5px]">
+                                  <span className="font-semibold" style={{ color: priorityColor(item.priority) }}>
+                                    {priorityLabel(item.priority)}
+                                  </span>
+                                  <span className="muted">·</span>
+                                  <span className="mono font-medium" style={{ color: 'var(--ink-soft)' }}>
+                                    {item.code}
+                                  </span>
+                                  <span className="muted">·</span>
+                                  <span className="muted">{titleCase(item.status)}</span>
+                                  <span className="muted">·</span>
+                                  <span className="muted">
+                                    Owner: <strong style={{ color: 'var(--ink-soft)', fontWeight: 500 }}>{item.ownerName ?? 'Unassigned'}</strong>
+                                  </span>
+                                  {item.followUpOverdueDays > 0 ? (
+                                    <>
+                                      <span className="muted">·</span>
+                                      <span className="font-semibold" style={{ color: 'var(--danger)' }}>
+                                        Follow-up {item.followUpOverdueDays}d overdue
+                                      </span>
+                                    </>
+                                  ) : item.nextFollowUp ? (
+                                    <>
+                                      <span className="muted">·</span>
+                                      <span className="muted">Follow-up {fmtDate(item.nextFollowUp)}</span>
+                                    </>
+                                  ) : null}
+                                </div>
+
+                                <div className="mt-1 flex items-baseline gap-2 flex-wrap">
+                                  <Link
+                                    to={`/leads/${item.leadId}`}
+                                    className="text-[14.5px] font-semibold hover:underline"
+                                    style={{ color: 'var(--ink)' }}
+                                  >
+                                    {item.companyName || item.contactName}
+                                  </Link>
+                                  {item.companyName && item.contactName ? (
+                                    <span className="text-[12.5px] muted">{item.contactName}</span>
+                                  ) : null}
+                                  {item.subject ? (
+                                    <span className="text-[12px] muted truncate max-w-md">— {item.subject}</span>
+                                  ) : null}
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0 flex items-center gap-3">
+                                <div>
+                                  <div className="text-[12px] font-semibold mono">Score {item.score ?? 0}</div>
+                                  <div className="text-[11px] muted mono">
+                                    {Number(item.estimatedValue) > 0 ? inrShort(item.estimatedValue) : 'Value TBD'}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* AI Next Action Callout */}
+                            <div
+                              className="rounded-xl px-3.5 py-2.5"
+                              style={{
+                                background: 'var(--surface-2)',
+                                border: '1px solid var(--line)',
+                                borderLeft: `3px solid ${priorityColor(item.priority)}`,
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="text-[13px] font-semibold leading-snug" style={{ color: 'var(--ink)' }}>
+                                  Next action: {item.nextActionTitle}
+                                </div>
+                                <span className="text-[11px] mono shrink-0" style={{ color: item.analyzedBy === 'ai' ? 'var(--accent-sky-strong)' : 'var(--ink-muted)' }}>
+                                  {item.analyzedBy === 'ai' ? 'flo AI' : 'CRM signal'} · {item.confidence}%
+                                </span>
+                              </div>
+                              <p className="text-[12.5px] muted mt-1 leading-relaxed">
+                                {item.nextActionSummary}
+                              </p>
+                              {Array.isArray(item.evidence) && item.evidence.length > 0 ? (
+                                <div className="mt-1.5 text-[11.5px] muted">
+                                  {item.evidence.slice(0, 3).join(' · ')}
+                                </div>
+                              ) : null}
+                            </div>
+
+                            {/* Actions Row */}
+                            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {item.linkedTaskCode ? (
+                                  <Link
+                                    to="/tasks/my"
+                                    className="inline-flex items-center gap-1.5 text-[12px] font-medium hover:underline"
+                                    style={{ color: 'var(--brand)' }}
+                                  >
+                                    <Check size={13} />
+                                    Linked task {item.linkedTaskCode} ({titleCase(item.linkedTaskStatus ?? 'open')})
+                                  </Link>
+                                ) : null}
+
+                                {isActionable && can('ai:use') ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => recAction.mutate({ id: item.recommendationId, action: 'accept' })}
+                                    >
+                                      <Check size={13} />
+                                      {item.suggestedAction || 'Accept & create task'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        openModify({
+                                          id: item.recommendationId,
+                                          title: item.nextActionTitle,
+                                          priority: item.priority,
+                                          action_payload: item.actionPayload,
+                                        })
+                                      }
+                                    >
+                                      <Edit3 size={13} /> Modify
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        recAction.mutate({
+                                          id: item.recommendationId,
+                                          action: 'snooze',
+                                          body: { hours: 24 },
+                                        })
+                                      }
+                                    >
+                                      <Clock size={13} /> Snooze
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      disabled={isBusy}
+                                      onClick={() => recAction.mutate({ id: item.recommendationId, action: 'dismiss' })}
+                                    >
+                                      <X size={13} /> Dismiss
+                                    </button>
+                                  </>
+                                ) : !item.linkedTaskCode && item.recommendationStatus === 'dismissed' ? (
+                                  <span className="text-[11.5px] muted">Dismissed · advisory shown</span>
+                                ) : null}
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                {can('ai:use') ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={() =>
+                                      setEmailTarget({
+                                        id: item.leadId,
+                                        title: `${item.code} · ${item.companyName || item.contactName}`,
+                                      })
+                                    }
+                                  >
+                                    <Mail size={13} /> Draft email
+                                  </button>
+                                ) : null}
+                                <Link to={`/leads/${item.leadId}`} className="btn btn-ghost btn-sm">
+                                  Open lead <ArrowUpRight size={13} />
+                                </Link>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {filteredLeadActions.length > 8 ? (
+                      <div className="px-5 py-3 text-center" style={{ borderTop: '1px solid var(--line)' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => setShowAllLeadActions((v) => !v)}
+                        >
+                          {showAllLeadActions
+                            ? 'Show top 8 leads'
+                            : `Show all ${filteredLeadActions.length} leads`}
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {/* Main 2-Column Workday Layout: Pipeline/Ops AI Actions + Tasks/Commitments/Role Pulse */}
             <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-4 items-start">
-              {/* AI Recommended Actions Queue */}
+              {/* Non-Lead AI Recommended Actions Queue */}
               {showWidget('ai_recommendations') ? (
               <div className="card">
                 <div className="px-5 py-3.5 flex items-center justify-between gap-2" style={{ borderBottom: '1px solid var(--line)' }}>
                   <div>
                     <div className="text-[15px] font-semibold flex items-center gap-2">
                       <Sparkles size={15} style={{ color: 'var(--accent-sky-strong)' }} />
-                      AI recommended actions
+                      Deals, tasks & ops AI actions
                     </div>
                     <div className="text-[12px] muted mt-0.5">
-                      Suggested by flo from timelines, remarks, follow-ups & pipeline signals — requires your confirmation
+                      Suggested by flo from opportunities, tasks, support SLAs & invoices — requires your confirmation
                     </div>
                   </div>
                   <Link to="/ai/recommendations" className="text-[12px] font-medium hover:underline shrink-0">
@@ -548,16 +928,18 @@ export default function Dashboard() {
                   </Link>
                 </div>
 
-                {!(wd?.recommendations?.length) ? (
+                {nonLeadRecommendations.length === 0 ? (
                   <div className="px-5 py-10 text-center">
-                    <div className="text-[14px] font-medium">No pending AI recommendations</div>
+                    <div className="text-[14px] font-medium">No pending deal or ops recommendations</div>
                     <p className="text-[12.5px] muted mt-1 max-w-md mx-auto">
-                      Your assigned leads, deals, remarks, and tasks have no unaddressed risks or follow-up gaps right now.
+                      {allLeadActions.length > 0
+                        ? 'All active lead next actions are listed above. Opportunities, tasks, tickets, and invoices have no unaddressed gaps.'
+                        : 'Your assigned deals, remarks, and tasks have no unaddressed risks or follow-up gaps right now.'}
                     </p>
                   </div>
                 ) : (
                   <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
-                    {wd.recommendations.map((rec: any) => (
+                    {nonLeadRecommendations.map((rec: any) => (
                       <div key={rec.id} className="px-5 py-4">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="flex items-center gap-2 text-[11.5px] font-medium">
@@ -757,57 +1139,32 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* My Leads & My Opportunities Snapshot Strip */}
-            {showWidget('top_leads_deals') && (wd?.leads?.length > 0 || wd?.opportunities?.length > 0) ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="card">
-                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
-                    <span className="text-[14.5px] font-semibold">My top leads</span>
-                    <Link to="/leads?mine=1" className="text-[12px] muted hover:underline flex items-center gap-1">
-                      View my leads <ArrowUpRight size={13} />
-                    </Link>
-                  </div>
-                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
-                    {(wd.leads ?? []).map((l: any) => (
-                      <Link key={l.id} to="/leads?mine=1" className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] block">
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium truncate">{l.company_name ?? l.contact_name}</div>
-                          <div className="text-[11.5px] muted truncate">{l.code} · {l.contact_name} · {titleCase(l.status)}</div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-[12.5px] font-semibold mono">Score {l.score ?? 0}</div>
-                          <div className="text-[11px] muted mono">{inrShort(l.estimated_value ?? 0)}</div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
+            {/* Active Opportunities Snapshot Strip (leads are covered in full above) */}
+            {showWidget('top_leads_deals') && (wd?.opportunities?.length > 0) ? (
+              <div className="card">
+                <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <span className="text-[14.5px] font-semibold">My active opportunities</span>
+                  <Link to="/opportunities?mine=1" className="text-[12px] muted hover:underline flex items-center gap-1">
+                    View my opportunities <ArrowUpRight size={13} />
+                  </Link>
                 </div>
-
-                <div className="card">
-                  <div className="px-5 py-3.5 flex items-center justify-between" style={{ borderBottom: '1px solid var(--line)' }}>
-                    <span className="text-[14.5px] font-semibold">My active opportunities</span>
-                    <Link to="/opportunities?mine=1" className="text-[12px] muted hover:underline flex items-center gap-1">
-                      View my opportunities <ArrowUpRight size={13} />
+                <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                  {(wd.opportunities ?? []).map((o: any) => (
+                    <Link key={o.id} to="/opportunities?mine=1" className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] block">
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium truncate">{o.name}</div>
+                        <div className="text-[11.5px] muted truncate">
+                          {o.account_name ?? o.code} · {titleCase(o.stage)} · {o.probability}%
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[12.5px] font-semibold mono">{inrShort(o.amount)}</div>
+                        <div className="text-[11px] mono" style={{ color: Number(o.days_inactive) >= 7 ? 'var(--warning)' : 'var(--ink-muted)' }}>
+                          {o.days_inactive}d idle
+                        </div>
+                      </div>
                     </Link>
-                  </div>
-                  <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
-                    {(wd.opportunities ?? []).map((o: any) => (
-                      <Link key={o.id} to="/opportunities?mine=1" className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] block">
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium truncate">{o.name}</div>
-                          <div className="text-[11.5px] muted truncate">
-                            {o.account_name ?? o.code} · {titleCase(o.stage)} · {o.probability}%
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-[12.5px] font-semibold mono">{inrShort(o.amount)}</div>
-                          <div className="text-[11px] mono" style={{ color: Number(o.days_inactive) >= 7 ? 'var(--warning)' : 'var(--ink-muted)' }}>
-                            {o.days_inactive}d idle
-                          </div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
+                  ))}
                 </div>
               </div>
             ) : null}
@@ -1363,6 +1720,14 @@ export default function Dashboard() {
           />
         </div>
       </Modal>
+
+      <FollowUpEmailModal
+        open={Boolean(emailTarget)}
+        onClose={() => setEmailTarget(null)}
+        entityType="lead"
+        entityId={emailTarget?.id ?? null}
+        entityTitle={emailTarget?.title}
+      />
     </div>
   );
 }

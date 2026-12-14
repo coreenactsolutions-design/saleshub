@@ -18,7 +18,13 @@ export default function Quotations() {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [modal, setModal] = useState(false);
-  const [form, setForm] = useState<Record<string, any>>({ title: '', account_id: '', place_of_supply: '29', advance_pct: 100 });
+  const [form, setForm] = useState<Record<string, any>>({
+    title: '',
+    opportunity_id: '',
+    account_id: '',
+    place_of_supply: '29',
+    advance_pct: 100,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['quotations', status, q],
@@ -42,6 +48,11 @@ export default function Quotations() {
   const { data: accounts } = useQuery({
     queryKey: ['ref', 'accounts'],
     queryFn: () => api<{ data: any[] }>('/accounts?pageSize=200'),
+  });
+
+  const { data: opportunities } = useQuery({
+    queryKey: ['ref', 'opportunities'],
+    queryFn: () => api<{ data: any[] }>('/opportunities?pageSize=200'),
   });
 
   const rows = data?.data ?? [];
@@ -85,7 +96,7 @@ export default function Quotations() {
           rows={rows}
           onRowClick={(row) => navigate(`/quotations/${row.id}`)}
           columns={[
-            { key: 'code', label: 'Quotation', type: 'sub', subKey: 'account_name' },
+            { key: 'code', label: 'Quotation', type: 'sub', subKey: 'display_account_name' },
             { key: 'title', label: 'Title' },
             { key: 'status', label: 'Status', type: 'badge' },
             { key: 'total', label: 'Value', type: 'money', align: 'right' },
@@ -122,9 +133,33 @@ export default function Quotations() {
             <FieldInput field={{ name: 'title', label: 'Title', type: 'text' }} value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
           </div>
           <div>
-            <label className="label">Account</label>
+            <label className="label">Opportunity (deal)</label>
+            <select
+              className="select"
+              value={form.opportunity_id}
+              onChange={(e) => {
+                const oppId = e.target.value;
+                const opp = (opportunities?.data ?? []).find((o) => o.id === oppId);
+                setForm({
+                  ...form,
+                  opportunity_id: oppId,
+                  account_id: opp?.account_id ?? form.account_id,
+                  title: form.title || (opp ? `${opp.name} Quotation` : ''),
+                });
+              }}
+            >
+              <option value="">Select opportunity…</option>
+              {(opportunities?.data ?? []).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.code ? `${o.code} · ` : ''}{o.name}{o.prospect_name ? ` (${o.prospect_name})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Customer account (optional)</label>
             <select className="select" value={form.account_id} onChange={(e) => setForm({ ...form, account_id: e.target.value })}>
-              <option value="">Select account…</option>
+              <option value="">Auto-created when quotation is submitted…</option>
               {(accounts?.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
             </select>
           </div>
@@ -138,7 +173,9 @@ export default function Quotations() {
               <input className="input" type="number" value={form.advance_pct} onChange={(e) => setForm({ ...form, advance_pct: Number(e.target.value) })} />
             </div>
           </div>
-          <p className="hint">Line items are added on the quotation page. Interstate supply automatically switches to IGST.</p>
+          <p className="hint">
+            Line items are added on the quotation page. If no customer account exists yet, one will be created automatically when you submit this quotation.
+          </p>
         </div>
       </Modal>
     </div>

@@ -55,7 +55,12 @@ function LeadActions({ record }: { record: any }) {
 
   const convert = useMutation({
     mutationFn: () => api(`/leads/${record.id}/convert`, { method: 'POST', body: {} }),
-    onSuccess: () => { refresh(); push('Lead converted — account, contact and opportunity created'); },
+    onSuccess: () => {
+      refresh();
+      qc.invalidateQueries({ queryKey: ['opportunities'] });
+      qc.invalidateQueries({ queryKey: ['contacts'] });
+      push('Lead converted — contact and opportunity created (customer auto-creates on quotation submission or deal win)');
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -125,7 +130,7 @@ function LeadActions({ record }: { record: any }) {
           {closed ? (
             <div className="text-[13px] muted">
               {record.status === 'converted'
-                ? 'This lead is converted. Ownership transfers are locked; the account, contact and opportunity are linked on the record.'
+                ? 'This lead is converted. Contact and opportunity are linked; the customer account is created automatically when a quotation is submitted or the deal is won.'
                 : `Disqualified: ${record.disqualify_reason ?? 'no reason recorded'}`}
             </div>
           ) : (

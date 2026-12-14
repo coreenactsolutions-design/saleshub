@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, ArrowLeftRight, CheckSquare, FileText, Mail, MessageSquare,
-  Phone, Plus, ShieldCheck, Video, Calendar, Filter,
+  Phone, Plus, ShieldCheck, Sparkles, Video, Calendar, Filter,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateTime } from '@/lib/format';
 import { Badge, EmptyState, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { FollowUpEmailModal, type FollowUpEmailEntityType } from '@/components/ai/FollowUpEmailModal';
 
 interface Props {
   entity: 'leads' | 'accounts' | 'contacts' | 'opportunities' | 'projects' | 'tickets';
@@ -38,6 +39,17 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
   const [channelFilter, setChannelFilter] = useState('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [logOpen, setLogOpen] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [emailFocus, setEmailFocus] = useState<'auto' | 'last_remark' | 'full_timeline'>('auto');
+
+  const emailEntityType: FollowUpEmailEntityType | null =
+    entity === 'leads'
+      ? 'lead'
+      : entity === 'opportunities'
+        ? 'opportunity'
+        : entity === 'accounts'
+          ? 'account'
+          : null;
 
   const [form, setForm] = useState({
     type: 'call',
@@ -102,6 +114,7 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
       qc.invalidateQueries({ queryKey: ['record-timeline', entity, recordId] });
       qc.invalidateQueries({ queryKey: ['tasks'] });
       qc.invalidateQueries({ queryKey: ['activities'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
     },
     onError: (err: any) => toast.push(err?.message ?? 'Could not log activity', 'error'),
   });
@@ -148,11 +161,25 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
             </select>
           )}
         </div>
-        {can('activities:write') && (
-          <button className="btn btn-primary btn-sm" onClick={() => setLogOpen(true)}>
-            <Plus size={13} /> Log Interaction
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {emailEntityType && can('ai:use') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setEmailFocus('auto');
+                setEmailModalOpen(true);
+              }}
+            >
+              <Sparkles size={13} style={{ color: 'var(--accent-sky-strong)' }} /> AI Follow-up Email
+            </button>
+          ) : null}
+          {can('activities:write') && (
+            <button className="btn btn-primary btn-sm" onClick={() => setLogOpen(true)}>
+              <Plus size={13} /> Log Interaction
+            </button>
+          )}
+        </div>
       </div>
 
       {isLoading ? (
@@ -164,7 +191,7 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
         />
       ) : (
         <div className="space-y-2">
-          {items.map((it) => {
+          {items.map((it, idx) => {
             const Icon = KIND_ICON[it.subtype] ?? KIND_ICON[it.kind] ?? Activity;
             return (
               <div
@@ -186,11 +213,26 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
                   {it.description && (
                     <div className="text-[12.5px] muted mt-1 whitespace-pre-wrap">{it.description}</div>
                   )}
-                  <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11.5px] muted">
-                    <Badge value={it.subtype} />
-                    {it.status && <Badge value={it.status} />}
-                    {it.channel && <span className="mono">{it.channel}</span>}
-                    {it.owner_name && <span>by {it.owner_name}</span>}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11.5px] muted">
+                      <Badge value={it.subtype} />
+                      {it.status && <Badge value={it.status} />}
+                      {it.channel && <span className="mono">{it.channel}</span>}
+                      {it.owner_name && <span>by {it.owner_name}</span>}
+                    </div>
+                    {idx === 0 && emailEntityType && can('ai:use') ? (
+                      <button
+                        type="button"
+                        className="text-[11.5px] font-medium inline-flex items-center gap-1 hover:underline"
+                        style={{ color: 'var(--accent-sky-strong)' }}
+                        onClick={() => {
+                          setEmailFocus('last_remark');
+                          setEmailModalOpen(true);
+                        }}
+                      >
+                        <Mail size={12} /> Draft email from latest remark
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -275,6 +317,16 @@ export function RecordTimeline({ entity, recordId, compact = false }: Props) {
           </div>
         </div>
       </Modal>
+
+      {emailEntityType ? (
+        <FollowUpEmailModal
+          open={emailModalOpen}
+          onClose={() => setEmailModalOpen(false)}
+          entityType={emailEntityType}
+          entityId={recordId}
+          initialFocus={emailFocus}
+        />
+      ) : null}
     </div>
   );
 }

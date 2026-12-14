@@ -26,6 +26,7 @@ interface Props {
   actions?: React.ReactNode;
   columns?: Column[];
   hideCreate?: boolean;
+  emptyBody?: string;
   onOpenRecord?: (row: any) => void;
   extraQuery?: Record<string, unknown>;
   pageSize?: number;
@@ -38,7 +39,7 @@ interface Props {
 }
 
 export function ResourcePage({
-  config, title, subtitle, actions, columns, hideCreate, onOpenRecord,
+  config, title, subtitle, actions, columns, hideCreate, emptyBody: emptyBodyOverride, onOpenRecord,
   extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra, initialRecordId, onCloseDeepLink,
 }: Props) {
   const { can } = useAuth();
@@ -119,9 +120,11 @@ export function ResourcePage({
   };
   const openCreate = () => { setSelected(null); setDrawerOpen(true); };
   const emptyTitle = `No ${config.title.toLowerCase()} yet`;
-  const emptyBody = can(`${config.permission}:write`)
-    ? `Create your first ${config.singular.toLowerCase()} to get started.`
-    : 'Nothing has been recorded here yet.';
+  const emptyBody = emptyBodyOverride ?? (
+    !hideCreate && can(`${config.permission}:write`)
+      ? `Create your first ${config.singular.toLowerCase()} to get started.`
+      : 'Nothing has been recorded here yet.'
+  );
 
   return (
     <div>

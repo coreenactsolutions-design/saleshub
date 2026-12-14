@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Columns3, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
+import { Calendar, Columns3, FileText, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
@@ -91,6 +91,9 @@ export default function Opportunities() {
       api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage, ...(reason ? { lostReason: reason } : {}) } }),
     onSuccess: (res: any, vars) => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
+      qc.invalidateQueries({ queryKey: ['accounts'] });
+      qc.invalidateQueries({ queryKey: ['contacts'] });
+      qc.invalidateQueries({ queryKey: ['leads'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['ai'] });
       if (selected?.id === vars.id) {
@@ -98,9 +101,33 @@ export default function Opportunities() {
       }
       setLostTarget(null);
       setLostReason('');
-      push('Stage updated');
+      if (res?.data?.customer_created && res?.data?.created_account?.legal_name) {
+        push(`Deal won — customer "${res.data.created_account.legal_name}" created`);
+      } else {
+        push('Stage updated');
+      }
     },
     onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const createQuotation = useMutation({
+    mutationFn: (opp: any) =>
+      api<{ data: any }>('/quotations', {
+        method: 'POST',
+        body: {
+          title: `${opp.name} Quotation`,
+          opportunity_id: opp.id,
+          account_id: opp.account_id || undefined,
+          contact_id: opp.contact_id || undefined,
+          items: [],
+        },
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['quotations'] });
+      push('Draft quotation created — customer account will be auto-created on submission');
+      navigate(`/quotations/${res.data.id}`);
+    },
+    onError: (e: any) => push(e.message ?? 'Could not create quotation', 'error'),
   });
 
   const stages = (board.data?.data?.stages ?? []).map((col) => {
@@ -276,7 +303,7 @@ export default function Opportunities() {
                         </div>
 
                         <div className="mt-3 text-[15px] font-semibold leading-snug tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                          {o.account_name ?? o.name}
+                          {o.account_name ?? o.prospect_name ?? o.name}
                         </div>
                         <p className="mt-1 text-[12.5px] leading-relaxed line-clamp-2" style={{ color: isFeatured ? 'var(--ink)' : 'var(--ink-soft)' }}>
                           {o.name} · {o.next_step ?? `${o.probability}% win probability`}
@@ -340,7 +367,7 @@ export default function Opportunities() {
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>{o.name}</div>
                       <div className="text-[12px] muted truncate mt-0.5">
-                        {o.account_name ?? 'No account'} · {o.owner_name ?? 'Unassigned'}
+                        {o.account_name ?? o.prospect_name ?? 'Prospect (no customer yet)'} · {o.owner_name ?? 'Unassigned'}
                       </div>
                     </div>
                     <Badge value={o.stage} />
@@ -389,29 +416,56 @@ export default function Opportunities() {
               </div>
 
               {drawerTab === 'stage' ? (
-                <div className="card card-pad" style={{ background: 'var(--surface-3)' }}>
-                  <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'].map((s) => (
-                      <button
-                        key={s}
-                        className="btn btn-sm"
-                        disabled={selected.stage === s || !can('opportunities:write')}
-                        onClick={() => {
-                          if (s === 'lost') {
-                            setLostTarget({ id: selected.id, name: selected.name });
-                            setLostReason('');
-                          } else {
-                            move.mutate({ id: selected.id, stage: s });
-                          }
-                        }}
-                      >
-                        {titleCase(s)}
-                      </button>
-                    ))}
+                <div className="card card-pad space-y-3" style={{ background: 'var(--surface-3)' }}>
+                  <div>
+                    <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'].map((s) => (
+                        <button
+                          key={s}
+                          className="btn btn-sm"
+                          disabled={selected.stage === s || !can('opportunities:write')}
+                          onClick={() => {
+                            if (s === 'lost') {
+                              setLostTarget({ id: selected.id, name: selected.name });
+                              setLostReason('');
+                            } else {
+                              move.mutate({ id: selected.id, stage: s });
+                            }
+                          }}
+                        >
+                          {titleCase(s)}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex items-center gap-2 text-[12px] muted">
+                      Current <Badge value={selected.stage} /> · {inr(selected.amount)} · {selected.probability}% probability
+                    </div>
                   </div>
-                  <div className="mt-3 flex items-center gap-2 text-[12px] muted">
-                    Current <Badge value={selected.stage} /> · {inr(selected.amount)} · {selected.probability}% probability
+
+                  <div className="pt-3 flex flex-wrap items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
+                    <div className="text-[12px] muted min-w-0 flex-1">
+                      {selected.account_id ? (
+                        <>
+                          Customer:{' '}
+                          <Link to={`/accounts/${selected.account_id}`} className="font-medium underline" style={{ color: 'var(--ink)' }}>
+                            {selected.account_name ?? 'View customer account'}
+                          </Link>
+                        </>
+                      ) : (
+                        'Customer account will be created automatically when a quotation is submitted or this deal is marked Won.'
+                      )}
+                    </div>
+                    {can('quotations:write') ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm whitespace-nowrap"
+                        disabled={createQuotation.isPending}
+                        onClick={() => createQuotation.mutate(selected)}
+                      >
+                        <FileText size={13} /> {createQuotation.isPending ? 'Creating…' : 'Create quotation'}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}

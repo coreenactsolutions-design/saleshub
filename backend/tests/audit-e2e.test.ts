@@ -247,6 +247,7 @@ describe('FLO360 end-to-end audit workflows', () => {
 
     const validConvert = await req('POST', `/leads/${leadId}/convert`, nimToken, {});
     expect(validConvert.status).toBe(201);
+    expect(validConvert.body.data.accountId).toBeNull();
     const oppId = validConvert.body.data.opportunity.id as string;
 
     // Opportunity lost reason mandatory
@@ -461,14 +462,20 @@ describe('FLO360 end-to-end audit workflows', () => {
     expect(corQuoteDetail.status).toBe(200);
     expect(corQuoteDetail.body.data.supplier?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
 
-    const corAccCreate = await req('POST', '/accounts', corToken, {
+    // Direct customer creation is blocked until a quotation is submitted or a deal is won
+    const blockedAccCreate = await req('POST', '/accounts', corToken, {
       legal_name: 'Coreenact Audit Customer Pvt Ltd',
       city: 'Bengaluru',
       state: 'Karnataka',
       state_code: '29',
     });
-    expect(corAccCreate.status).toBe(201);
-    const corAccId = corAccCreate.body.data.id as string;
+    expect(blockedAccCreate.status).toBe(400);
+
+    // Submitting the quotation automatically creates the customer account
+    const corQuoteSend = await req('POST', `/quotations/${corQuote.body.data.id}/send`, corToken, {});
+    expect(corQuoteSend.status).toBe(200);
+    expect(corQuoteSend.body.data.customerCreated).toBe(true);
+    const corAccId = corQuoteSend.body.data.account.id as string;
 
     const arcAcc = await query<{ id: string }>(
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'ARC' LIMIT 1",

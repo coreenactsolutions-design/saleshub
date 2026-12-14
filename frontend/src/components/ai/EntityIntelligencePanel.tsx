@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, Check, RefreshCw, ShieldAlert, Sparkles,
+  AlertTriangle, Check, Mail, RefreshCw, ShieldAlert, Sparkles,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { Progress, Spinner, useToast } from '@/components/ui/Primitives';
+import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
 import { fmtDate, inrShort, titleCase } from '@/lib/format';
 
 interface Props {
@@ -21,8 +24,10 @@ function healthColor(val?: string) {
 }
 
 export function EntityIntelligencePanel({ entityType, entityId }: Props) {
+  const { can } = useAuth();
   const qc = useQueryClient();
   const { push } = useToast();
+  const [emailOpen, setEmailOpen] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['ai', 'intelligence', entityType, entityId],
@@ -80,7 +85,16 @@ export function EntityIntelligencePanel({ entityType, entityId }: Props) {
           <Sparkles size={13} style={{ color: 'var(--accent-sky-strong)' }} />
           <span>flo AI {titleCase(entityType)} Intelligence</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {can('ai:use') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setEmailOpen(true)}
+            >
+              <Mail size={12} /> Draft email
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm"
@@ -430,6 +444,13 @@ export function EntityIntelligencePanel({ entityType, entityId }: Props) {
           </div>
         ) : null}
       </div>
+
+      <FollowUpEmailModal
+        open={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        entityType={entityType}
+        entityId={entityId}
+      />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { GoogleGenAI, Type as GenAiType, type Schema as GenAiSchema } from '@google/genai';
 import { config } from '../config';
 import { one, query } from '../db';
 import { ApiError } from '../core/http';
@@ -264,44 +265,67 @@ async function callGroqChat(params: ProviderCallParams): Promise<ProviderCallOut
   return { text, promptTokens, completionTokens, totalTokens };
 }
 
-async function callGeminiRest(params: ProviderCallParams): Promise<ProviderCallOutput> {
-  const apiKey = getGeminiApiKey();
-  const sysContent = params.responseSchema
-    ? `${params.systemInstruction}\n\nRespond ONLY with valid JSON matching this schema:\n${JSON.stringify(params.responseSchema)}`
-    : params.systemInstruction;
+function toGenAiSchema(schema: Schema): GenAiSchema {
+  const typeMap: Record<string, GenAiType> = {
+    string: GenAiType.STRING,
+    number: GenAiType.NUMBER,
+    integer: GenAiType.INTEGER,
+    boolean: GenAiType.BOOLEAN,
+    array: GenAiType.ARRAY,
+    object: GenAiType.OBJECT,
+  };
+  const out: GenAiSchema = {
+    type: typeMap[String(schema.type).toLowerCase()] ?? GenAiType.STRING,
+  };
+  if (schema.description) out.description = schema.description;
+  if (schema.enum?.length) out.enum = schema.enum;
+  if (schema.items) out.items = toGenAiSchema(schema.items);
+  if (schema.properties) {
+    const props: Record<string, GenAiSchema> = {};
+    for (const [k, v] of Object.entries(schema.properties)) {
+      props[k] = toGenAiSchema(v);
+    }
+    out.properties = props;
+  }
+  if (schema.required?.length) out.required = schema.required;
+  return out;
+}
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'aistudio-build',
+async function callGeminiSdk(params: ProviderCallParams): Promise<ProviderCallOutput> {
+  const apiKey = getGeminiApiKey();
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: sysContent }] },
-      contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
-      ...(params.responseSchema ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
-    }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    const err: any = new Error(errText || `Gemini API HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
+  const response = await ai.models.generateContent({
+    model: params.model,
+    contents: params.userPrompt,
+    config: {
+      systemInstruction: params.systemInstruction,
+      ...(params.responseSchema
+        ? {
+            responseMimeType: 'application/json',
+            responseSchema: toGenAiSchema(params.responseSchema),
+          }
+        : {}),
+    },
+  });
 
-  const json: any = await res.json();
-  const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text ?? '').trim();
-  const usage = json?.usageMetadata ?? {};
-  const promptTokens = Number(usage.promptTokenCount ?? 0);
-  const completionTokens = Number(usage.candidatesTokenCount ?? 0);
-  const totalTokens = Number(usage.totalTokenCount ?? promptTokens + completionTokens);
+  const text = (response.text ?? '').trim();
+  const usage = response.usageMetadata;
+  const promptTokens = Number(usage?.promptTokenCount ?? 0);
+  const completionTokens = Number(usage?.candidatesTokenCount ?? 0);
+  const totalTokens = Number(usage?.totalTokenCount ?? promptTokens + completionTokens);
   return { text, promptTokens, completionTokens, totalTokens };
 }
 
 async function callProvider(provider: AiProviderId, params: ProviderCallParams): Promise<ProviderCallOutput> {
-  if (provider === 'gemini') return callGeminiRest(params);
+  if (provider === 'gemini') return callGeminiSdk(params);
   return callGroqChat(params);
 }
 

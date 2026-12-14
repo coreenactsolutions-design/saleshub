@@ -8,6 +8,7 @@ import { recordAudit, notify } from '../core/audit';
 import { nextCode } from '../core/numbering';
 import { can } from '../core/permissions';
 import { emitIntelligenceEvent } from '../ai/recommendationEngine';
+import { assertCustomerCreationAllowed, ensureCustomerAccountForDeal } from '../core/customerLifecycle';
 
 const router = Router();
 router.use(authenticate);
@@ -391,10 +392,11 @@ router.post(
         throw badRequest('Product interest must be captured before conversion. Edit the lead and add at least one product.');
       }
 
-      const { accountId, accountName, amount, opportunityName } = req.body ?? {};
+      const { accountId, amount, opportunityName } = req.body ?? {};
 
-      // 1. Account: reuse or create
-      let accId = accountId ?? null;
+      // 1. Account: only reuse an explicitly supplied existing account.
+      // A new customer account is NOT created until a quotation is submitted or the deal is won.
+      let accId: string | null = accountId ?? null;
       if (accId) {
         const existingAcc = await client.query<{ id: string }>(
           'SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2',
@@ -403,19 +405,6 @@ router.post(
         if (!existingAcc.rows[0]) {
           throw badRequest('Selected account not found in this workspace');
         }
-      } else {
-        const code = await nextCode(req.ctx.tenantId, 'account', client);
-        const acc = await client.query(
-          `INSERT INTO accounts (tenant_id, code, legal_name, trading_name, industry, website, phone, email,
-                                 state_code, owner_id, status, classification)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prospect','standard') RETURNING id`,
-          [
-            req.ctx.tenantId, code, accountName ?? lead.company_name ?? lead.contact_name,
-            lead.company_name, lead.industry, lead.website, lead.phone, lead.email,
-            req.ctx.tenantStateCode, lead.owner_id,
-          ],
-        );
-        accId = acc.rows[0].id;
       }
 
       // 2. Contact
@@ -457,13 +446,13 @@ router.post(
         {
           tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
           entity: 'leads', entityId: lead.id, action: 'convert',
-          summary: `Converted lead ${lead.code} to opportunity ${opp.rows[0].code}`,
+          summary: `Converted lead ${lead.code} to opportunity ${opp.rows[0].code} (customer pending quotation submission or deal win)`,
           changes: { accountId: accId, opportunityId: opp.rows[0].id },
         },
         client,
       );
       await notify(req.ctx.tenantId, lead.owner_id, 'Lead converted',
-        `${lead.subject} is now opportunity ${opp.rows[0].code}`, `/opportunities/${opp.rows[0].id}`, 'success', client);
+        `${lead.subject} is now opportunity ${opp.rows[0].code}. Customer account will be created on quotation submission or deal win.`, `/opportunities/${opp.rows[0].id}`, 'success', client);
       return { accountId: accId, contactId: contact.rows[0].id, opportunity: opp.rows[0] };
     });
     emitIntelligenceEvent({
@@ -478,6 +467,15 @@ router.post(
 );
 
 /* ------------------------------ ACCOUNTS ----------------------------- */
+router.post(
+  '/accounts',
+  requirePermission('accounts:write'),
+  asyncHandler(async (req, _res, next) => {
+    await assertCustomerCreationAllowed(req.ctx.tenantId, req.body);
+    next();
+  }),
+);
+
 router.use(
   '/accounts',
   createResourceRouter({
@@ -565,9 +563,10 @@ router.get(
   requirePermission('opportunities:read'),
   asyncHandler(async (req, res) => {
     const rows = await query(
-      `SELECT o.*, a.legal_name AS account_name, u.full_name AS owner_name
+      `SELECT o.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name
          FROM opportunities o
          LEFT JOIN accounts a ON a.id = o.account_id
+         LEFT JOIN leads l ON l.id = o.lead_id
          LEFT JOIN users u ON u.id = o.owner_id
         WHERE o.tenant_id = $1 AND o.stage NOT IN ('won','lost')
         ORDER BY o.amount DESC`,
@@ -604,9 +603,18 @@ router.use(
     filterColumns: ['stage', 'owner_id', 'account_id', 'source'],
     sortable: ['created_at', 'amount', 'expected_close_on', 'closed_on', 'stage'],
     defaultSort: 'created_at desc',
-    select: `t.*, a.legal_name AS account_name, u.full_name AS owner_name,
+    select: `t.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name,
              (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,
-    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.owner_id',
+    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id',
+    afterWrite: async (row, ctx, _action, client) => {
+      if (row.stage === 'won') {
+        const cust = await ensureCustomerAccountForDeal(client, ctx, {
+          opportunityId: row.id,
+          trigger: 'deal_won',
+        });
+        row.account_id = cust.accountId;
+      }
+    },
   }),
 );
 
@@ -638,6 +646,10 @@ router.patch(
         [req.ctx.tenantId, req.params.id, stage, STAGE_PROBABILITY[stage],
          lostReason ?? null, amount ?? null, expectedCloseOn ?? null],
       );
+      let row = res2.rows[0];
+      let customerCreated = false;
+      let createdAccount: any = null;
+
       await recordAudit(
         {
           tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
@@ -649,10 +661,26 @@ router.patch(
         client,
       );
       if (stage === 'won') {
+        const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+          opportunityId: opp.id,
+          trigger: 'deal_won',
+        });
+        row = {
+          ...row,
+          account_id: cust.accountId,
+          account_name: cust.account?.legal_name ?? row.account_name,
+        };
+        customerCreated = cust.created;
+        createdAccount = cust.account;
+
         await notify(req.ctx.tenantId, opp.owner_id, 'Deal won',
           `${opp.name} closed at ${Number(opp.amount).toLocaleString('en-IN')}`, `/opportunities/${opp.id}`, 'success', client);
       }
-      return res2.rows[0];
+      return {
+        ...row,
+        customer_created: customerCreated,
+        created_account: createdAccount,
+      };
     });
     emitIntelligenceEvent({
       tenantId: req.ctx.tenantId,

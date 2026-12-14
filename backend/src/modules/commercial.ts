@@ -16,6 +16,7 @@ import {
   reverseQuotation,
   writeQuotationItems,
 } from '../core/commercialActions';
+import { ensureCustomerAccountForDeal } from '../core/customerLifecycle';
 
 const router = Router();
 router.use(authenticate);
@@ -155,9 +156,12 @@ router.get(
       where.push(`(q.code ILIKE $${params.length} OR q.title ILIKE $${params.length})`);
     }
     const rows = await query(
-      `SELECT q.*, a.legal_name AS account_name, u.full_name AS owner_name
+      `SELECT q.*, a.legal_name AS account_name, o.name AS opportunity_name,
+              COALESCE(a.legal_name, o.name) AS display_account_name,
+              u.full_name AS owner_name
          FROM quotations q
          LEFT JOIN accounts a ON a.id = q.account_id
+         LEFT JOIN opportunities o ON o.id = q.opportunity_id
          LEFT JOIN users u ON u.id = q.owner_id
         WHERE ${where.join(' AND ')}
         ORDER BY q.created_at DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
@@ -236,13 +240,25 @@ router.post(
     if (!b.title) throw badRequest('A quotation title is required');
     const created = await withTransaction(async (client) => {
       await assertQuotationRelations(req.ctx.tenantId, b, client);
+      let accountId: string | null = b.account_id || null;
+      let contactId: string | null = b.contact_id || null;
+      if (b.opportunity_id && (!accountId || !contactId)) {
+        const oppRow = await client.query(
+          'SELECT account_id, contact_id FROM opportunities WHERE tenant_id = $1 AND id = $2',
+          [req.ctx.tenantId, b.opportunity_id],
+        );
+        if (oppRow.rows[0]) {
+          accountId = accountId ?? oppRow.rows[0].account_id ?? null;
+          contactId = contactId ?? oppRow.rows[0].contact_id ?? null;
+        }
+      }
       const code = await nextCode(req.ctx.tenantId, 'quotation', client);
       const res2 = await client.query(
         `INSERT INTO quotations (tenant_id, code, title, account_id, contact_id, opportunity_id,
               owner_id, status, valid_until, place_of_supply, advance_pct, terms, notes)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12) RETURNING *`,
         [
-          req.ctx.tenantId, code, b.title, b.account_id || null, b.contact_id || null,
+          req.ctx.tenantId, code, b.title, accountId, contactId,
           b.opportunity_id || null, b.owner_id ?? req.ctx.userId, b.valid_until || null,
           b.place_of_supply ?? req.ctx.tenantStateCode, b.advance_pct ?? 100, b.terms ?? null, b.notes ?? null,
         ],
@@ -475,35 +491,55 @@ router.post(
     ]);
     if (!q) throw notFound();
     if (q.status !== 'draft') throw conflict('Only draft quotations can be sent');
-    await query(`UPDATE quotations SET status = 'sent', updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
-      req.ctx.tenantId, req.params.id,
-    ]);
-    const approver = await one<{ user_id: string }>(
-      `SELECT tu.user_id
-         FROM tenant_users tu
-         JOIN roles r ON r.id = tu.role_id
-         JOIN users u ON u.id = tu.user_id
-        WHERE tu.tenant_id = $1
-          AND tu.status = 'active'
-          AND u.status = 'active'
-          AND ('*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions))
-        LIMIT 1`,
-      [req.ctx.tenantId],
-    );
-    if (approver) {
-      await query(
-        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, title, amount, requested_by, approver_id, stage)
-         VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7,'manager')`,
-        [req.ctx.tenantId, q.id, q.code, `Approve quotation ${q.code} - ${q.title}`, q.total, req.ctx.userId, approver.user_id],
+    const result = await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE quotations SET status = 'sent', updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+        [req.ctx.tenantId, req.params.id],
       );
-      await notify(req.ctx.tenantId, approver.user_id, 'Quotation awaiting approval',
-        `${q.code} for ${Number(q.total).toLocaleString('en-IN')}`, `/quotations/${q.id}`, 'warning');
-    }
-    await recordAudit({
-      tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-      entity: 'quotations', entityId: q.id, action: 'send', summary: `Sent quotation ${q.code}`,
+      const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+        quotationId: q.id,
+        opportunityId: q.opportunity_id,
+        trigger: 'quotation_submitted',
+      });
+      const approverRes = await client.query<{ user_id: string }>(
+        `SELECT tu.user_id
+           FROM tenant_users tu
+           JOIN roles r ON r.id = tu.role_id
+           JOIN users u ON u.id = tu.user_id
+          WHERE tu.tenant_id = $1
+            AND tu.status = 'active'
+            AND u.status = 'active'
+            AND ('*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions))
+          LIMIT 1`,
+        [req.ctx.tenantId],
+      );
+      const approver = approverRes.rows[0];
+      if (approver) {
+        await client.query(
+          `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, title, amount, requested_by, approver_id, stage)
+           VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7,'manager')`,
+          [req.ctx.tenantId, q.id, q.code, `Approve quotation ${q.code} - ${q.title}`, q.total, req.ctx.userId, approver.user_id],
+        );
+        await notify(
+          req.ctx.tenantId,
+          approver.user_id,
+          'Quotation awaiting approval',
+          `${q.code} for ${Number(q.total).toLocaleString('en-IN')}`,
+          `/quotations/${q.id}`,
+          'warning',
+          client,
+        );
+      }
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
+          entity: 'quotations', entityId: q.id, action: 'send', summary: `Submitted quotation ${q.code}`,
+        },
+        client,
+      );
+      return cust;
     });
-    res.json({ data: { ok: true } });
+    res.json({ data: { ok: true, customerCreated: result.created, account: result.account } });
   }),
 );
 
@@ -516,12 +552,17 @@ router.post(
     ]);
     if (!q) throw notFound();
     if (!['sent', 'draft'].includes(q.status)) throw conflict('This quotation cannot be approved in its current state');
-    await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       await client.query(
         `UPDATE quotations SET status = 'approved', approved_by = $3, approved_at = now(), updated_at = now()
           WHERE tenant_id = $1 AND id = $2`,
         [req.ctx.tenantId, req.params.id, req.ctx.userId],
       );
+      const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+        quotationId: q.id,
+        opportunityId: q.opportunity_id,
+        trigger: 'quotation_approved',
+      });
       await client.query(
         `UPDATE approvals SET status = 'approved', decided_at = now(), comments = $3
           WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2 AND status = 'pending'`,
@@ -534,8 +575,9 @@ router.post(
         client,
       );
       await notify(req.ctx.tenantId, q.owner_id, 'Quotation approved', `${q.code} is approved and ready to send`, `/quotations/${q.id}`, 'success', client);
+      return cust;
     });
-    res.json({ data: { ok: true } });
+    res.json({ data: { ok: true, customerCreated: result.created, account: result.account } });
   }),
 );
 

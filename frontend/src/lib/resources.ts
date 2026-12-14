@@ -111,7 +111,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
   accounts: {
     key: 'accounts',
     title: 'Accounts',
-    subtitle: 'Customer master with GST identity, credit terms and health.',
+    subtitle: 'Customers created automatically on quotation submission or deal win.',
     endpoint: '/accounts',
     permission: 'accounts',
     singular: 'Account',
@@ -214,7 +214,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'source', label: 'Source', options: opts(['website', 'campaign', 'referral', 'partner', 'outbound', 'event']) },
     ],
     columns: [
-      { key: 'name', label: 'Opportunity', type: 'sub', subKey: 'account_name' },
+      { key: 'name', label: 'Opportunity', type: 'sub', subKey: 'prospect_name' },
       { key: 'amount', label: 'Value', type: 'money', align: 'right' },
       { key: 'stage', label: 'Stage', type: 'badge' },
       { key: 'probability', label: 'Prob.', type: 'num', align: 'right' },
@@ -224,7 +224,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     ],
     fields: [
       { name: 'name', label: 'Opportunity name', type: 'text', required: true, full: true },
-      ACCOUNT_REF(),
+      { ...ACCOUNT_REF(), hint: 'Optional — auto-created when a quotation is submitted or the deal is marked Won.' },
       { name: 'contact_id', label: 'Primary contact', type: 'ref', ref: 'contacts' },
       { name: 'amount', label: 'Value (₹)', type: 'money' },
       { name: 'stage', label: 'Stage', type: 'select', options: opts(['qualification', 'discovery', 'proposal', 'negotiation']) },

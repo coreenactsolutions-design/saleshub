@@ -31,11 +31,16 @@ import {
   buildMyAiWorkday,
   buildTeamAiDashboard,
   dismissRecommendation,
+  enrichLeadRecommendationsWithAi,
   generateWorkspaceRecommendations,
   listRecommendations,
   reconcileTenantIntelligence,
   snoozeRecommendation,
 } from '../ai/recommendationEngine';
+import {
+  generateFollowUpEmailDraft,
+  sendOrLogFollowUpEmail,
+} from '../ai/followUpEmail';
 
 const router = Router();
 router.use(authenticate);
@@ -419,6 +424,61 @@ router.post(
 );
 
 // ---------------------------------------------------------------------
+// POST /api/v1/ai/follow-up-email — AI follow-up email from timeline & last remark
+// POST /api/v1/ai/follow-up-email/log — Send via SMTP (optional) & log to timeline
+// ---------------------------------------------------------------------
+const followUpEmailDraftSchema = z.object({
+  entityType: z.enum(['lead', 'opportunity', 'account']),
+  entityId: z.string().uuid(),
+  focus: z.enum(['auto', 'last_remark', 'full_timeline']).default('auto'),
+  tone: z.enum(['professional', 'warm', 'concise', 'executive']).default('professional'),
+  instructions: z.string().max(600).optional(),
+  overrideRemark: z.string().max(1200).optional(),
+});
+
+const followUpEmailLogSchema = z.object({
+  entityType: z.enum(['lead', 'opportunity', 'account']),
+  entityId: z.string().uuid(),
+  toEmail: z.string().trim().email('Please enter a valid recipient email').optional().or(z.literal('')).nullable(),
+  subject: z.string().trim().min(2, 'Email subject is required').max(200),
+  body: z.string().trim().min(5, 'Email body is required').max(6000),
+  sendViaSmtp: z.boolean().optional().default(false),
+  nextFollowUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')).nullable(),
+  createFollowUpTask: z.boolean().optional().default(false),
+});
+
+router.post(
+  '/follow-up-email',
+  requirePermission('ai:use'),
+  requirePlanFeature('ai_assistant'),
+  asyncHandler(async (req, res) => {
+    const parsed = followUpEmailDraftSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid follow-up email request');
+    }
+    const data = await generateFollowUpEmailDraft(req.ctx, parsed.data);
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/follow-up-email/log',
+  requirePermission('activities:write'),
+  asyncHandler(async (req, res) => {
+    const parsed = followUpEmailLogSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid email payload');
+    }
+    const data = await sendOrLogFollowUpEmail(req.ctx, {
+      ...parsed.data,
+      toEmail: parsed.data.toEmail || null,
+      nextFollowUpDate: parsed.data.nextFollowUpDate || null,
+    });
+    res.json({ data });
+  }),
+);
+
+// ---------------------------------------------------------------------
 // POST /api/v1/ai/agents/:agentKey/run — Run one of the 8 AI agents
 // ---------------------------------------------------------------------
 router.post(
@@ -693,8 +753,29 @@ router.post(
       userId: req.ctx.userId,
       triggerEvent: 'manual_refresh',
     });
+
+    let aiEnrichment: {
+      enriched: number;
+      provider: string | null;
+      model: string | null;
+      warning?: string;
+    } = { enriched: 0, provider: null, model: null };
+
+    if (req.body?.useLlm !== false) {
+      try {
+        aiEnrichment = await enrichLeadRecommendationsWithAi(req.ctx);
+      } catch (err: any) {
+        aiEnrichment = {
+          enriched: 0,
+          provider: null,
+          model: null,
+          warning: err?.message ?? 'Live AI model unavailable; grounded CRM rules applied.',
+        };
+      }
+    }
+
     const rows = await listRecommendations(req.ctx, { scope: 'all', status: 'pending' });
-    res.json({ data: { stats, items: rows } });
+    res.json({ data: { stats, aiEnrichment, items: rows } });
   }),
 );
 

@@ -37,6 +37,7 @@ interface Item {
 interface QuotationHeaderDraft {
   title: string;
   account_id: string;
+  opportunity_id: string;
   valid_until: string;
   place_of_supply: string;
   advance_pct: number;
@@ -87,6 +88,7 @@ export default function QuotationDetail() {
   const [editHeader, setEditHeader] = useState<QuotationHeaderDraft>({
     title: '',
     account_id: '',
+    opportunity_id: '',
     valid_until: '',
     place_of_supply: '29',
     advance_pct: 100,
@@ -123,6 +125,11 @@ export default function QuotationDetail() {
     queryFn: () => api<{ data: any[] }>('/accounts?pageSize=200'),
   });
 
+  const { data: opportunities } = useQuery({
+    queryKey: ['ref', 'opportunities'],
+    queryFn: () => api<{ data: any[] }>('/opportunities?pageSize=200'),
+  });
+
   useEffect(() => {
     if (data?.data?.items && !dirty) {
       setItems(
@@ -142,6 +149,10 @@ export default function QuotationDetail() {
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['quotation', id] });
     qc.invalidateQueries({ queryKey: ['quotations'] });
+    qc.invalidateQueries({ queryKey: ['accounts'] });
+    qc.invalidateQueries({ queryKey: ['opportunities'] });
+    qc.invalidateQueries({ queryKey: ['contacts'] });
+    qc.invalidateQueries({ queryKey: ['leads'] });
     qc.invalidateQueries({ queryKey: ['approvals'] });
     qc.invalidateQueries({ queryKey: ['dashboard'] });
   };
@@ -161,6 +172,7 @@ export default function QuotationDetail() {
       const payload = {
         title: editHeader.title,
         account_id: editHeader.account_id || null,
+        opportunity_id: editHeader.opportunity_id || null,
         valid_until: editHeader.valid_until || null,
         place_of_supply: editHeader.place_of_supply || '29',
         advance_pct: Number(editHeader.advance_pct ?? 100),
@@ -267,10 +279,14 @@ export default function QuotationDetail() {
   });
 
   const action = (path: string, message: string, redirect?: string) =>
-    api(path, { method: 'POST', body: {} })
-      .then(() => {
+    api<{ data?: any }>(path, { method: 'POST', body: {} })
+      .then((res) => {
         invalidateAll();
-        push(message);
+        if (res?.data?.customerCreated && res?.data?.account?.legal_name) {
+          push(`${message} — customer "${res.data.account.legal_name}" created`);
+        } else {
+          push(message);
+        }
         if (redirect) navigate(redirect);
       })
       .catch((e) => push(e.message, 'error'));
@@ -344,6 +360,7 @@ export default function QuotationDetail() {
     setEditHeader({
       title: q.title ?? '',
       account_id: q.account_id ?? '',
+      opportunity_id: q.opportunity_id ?? '',
       valid_until: toDateInput(q.valid_until),
       place_of_supply: q.place_of_supply ?? supplier.state_code ?? '29',
       advance_pct: Number(q.advance_pct ?? 100),
@@ -398,7 +415,7 @@ export default function QuotationDetail() {
           <Link to="/quotations" className="breadcrumb"><ArrowLeft size={12} /> Quotations</Link>
           <h1 className="page-title">{q.title}</h1>
           <p className="page-sub">
-            {q.code} · {q.account_name ?? 'No account'} · valid until {fmtDate(q.valid_until)}
+            {q.code} · {q.account_name ?? (q.opportunity_name ? `${q.opportunity_name} (customer auto-created on submission)` : 'Customer auto-created on submission')} · valid until {fmtDate(q.valid_until)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -452,8 +469,8 @@ export default function QuotationDetail() {
             </button>
           ) : null}
           {q.status === 'draft' && can('quotations:write') ? (
-            <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/send`, 'Quotation sent for approval')}>
-              <Send size={14} /> Send
+            <button className="btn btn-primary btn-sm" onClick={() => action(`/quotations/${id}/send`, 'Quotation submitted')}>
+              <Send size={14} /> Submit & send
             </button>
           ) : null}
           {['draft', 'sent'].includes(q.status) && can('quotations:approve') ? (
@@ -678,7 +695,16 @@ export default function QuotationDetail() {
             <div className="text-[13px] font-semibold mb-2">Commercial terms</div>
             <dl className="kv" style={{ gridTemplateColumns: '120px 1fr' }}>
               <dt>Advance</dt><dd>{Number(q.advance_pct)}%</dd>
-              <dt>Account</dt><dd>{q.account_name ?? '—'}</dd>
+              <dt>Customer</dt>
+              <dd>
+                {q.account_id ? (
+                  <Link to={`/accounts/${q.account_id}`} className="underline">
+                    {q.account_name ?? 'View customer'}
+                  </Link>
+                ) : (
+                  <span className="muted">Auto-created on submission</span>
+                )}
+              </dd>
               <dt>Opportunity</dt><dd>{q.opportunity_name ?? '—'}</dd>
               <dt>Owner</dt><dd>{q.owner_name ?? '—'}</dd>
               <dt>Approved</dt><dd>{q.approved_at ? fmtDate(q.approved_at) : 'Pending'}</dd>
@@ -750,9 +776,16 @@ export default function QuotationDetail() {
               <input className="input" value={editHeader.title} onChange={(e) => setEditHeader({ ...editHeader, title: e.target.value })} />
             </div>
             <div>
-              <label className="label">Account</label>
+              <label className="label">Opportunity (deal)</label>
+              <select className="select" value={editHeader.opportunity_id} onChange={(e) => setEditHeader({ ...editHeader, opportunity_id: e.target.value })}>
+                <option value="">No opportunity</option>
+                {(opportunities?.data ?? []).map((o) => <option key={o.id} value={o.id}>{o.code ? `${o.code} · ` : ''}{o.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Customer account</label>
               <select className="select" value={editHeader.account_id} onChange={(e) => setEditHeader({ ...editHeader, account_id: e.target.value })}>
-                <option value="">No account</option>
+                <option value="">Auto-created on submission</option>
                 {(accounts?.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.legal_name}</option>)}
               </select>
             </div>
