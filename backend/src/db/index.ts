@@ -1436,6 +1436,38 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       );
     }
   }
+
+  // One-time idempotent purge of all business data from the Coreenact Solutions (COR) tenant
+  // on pre-existing PostgreSQL databases. Tracked in tenants.settings.migrations so newly added
+  // records are never cleared on subsequent restarts.
+  const corTargets = await candidate.query(
+    `SELECT id, code, name, settings
+       FROM tenants
+      WHERE upper(code) = 'COR'
+         OR lower(trim(name)) IN ('coreenact solution', 'coreenact solutions')`,
+  );
+  for (const t of corTargets.rows ?? []) {
+    const alreadyCleared = t.settings?.migrations?.cor_data_cleared_2026_12_14 === true;
+    if (!alreadyCleared) {
+      const { clearTenantDataWithClient } = await import('./clear-tenant');
+      const result = await clearTenantDataWithClient(candidate as DbRunner, t.id);
+      await candidate.query(
+        `UPDATE tenants
+            SET settings = jsonb_set(
+                  COALESCE(settings, '{}'::jsonb),
+                  '{migrations}',
+                  COALESCE(settings->'migrations', '{}'::jsonb) || '{"cor_data_cleared_2026_12_14": true}'::jsonb,
+                  true
+                ),
+                updated_at = now()
+          WHERE id = $1`,
+        [t.id],
+      );
+      console.log(
+        `[db] One-time purge cleared ${result.totalDeleted} business records from tenant ${t.name} (${t.code})`,
+      );
+    }
+  }
 }
 
 export async function ensureDbReady(): Promise<void> {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Building2, Check, Eye, EyeOff, LogIn, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Building2, Check, Eraser, Eye, EyeOff, LogIn, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
@@ -15,6 +15,8 @@ export default function AdminTenants() {
   const [form, setForm] = useState({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [confirmCode, setConfirmCode] = useState('');
+  const [clearTarget, setClearTarget] = useState<any | null>(null);
+  const [clearConfirmCode, setClearConfirmCode] = useState('');
   const [loggingInId, setLoggingInId] = useState<string | null>(null);
   const [declineTarget, setDeclineTarget] = useState<any | null>(null);
   const [declineReason, setDeclineReason] = useState('');
@@ -100,6 +102,24 @@ export default function AdminTenants() {
     onError: (e: any) => push(e.message, 'error'),
   });
 
+  const clearData = useMutation({
+    mutationFn: (id: string) =>
+      api<{ data: { tenant: { name: string }; totalDeleted: number } }>(`/admin/tenants/${id}/clear-data`, {
+        method: 'POST',
+        body: {},
+      }),
+    onSuccess: (res) => {
+      const name = res?.data?.tenant?.name ?? clearTarget?.name ?? 'Tenant';
+      const count = res?.data?.totalDeleted ?? 0;
+      qc.invalidateQueries();
+      void refresh();
+      setClearTarget(null);
+      setClearConfirmCode('');
+      push(`Removed ${count} business record${count === 1 ? '' : 's'} from ${name}`);
+    },
+    onError: (e: any) => push(e.message ?? 'Could not clear tenant data', 'error'),
+  });
+
   if (tenants.isLoading) return <Spinner />;
   if (tenants.error) {
     return (
@@ -114,6 +134,9 @@ export default function AdminTenants() {
   const deleteConfirmed =
     Boolean(deleteTarget) &&
     confirmCode.trim().toUpperCase() === String(deleteTarget.code ?? '').trim().toUpperCase();
+  const clearConfirmed =
+    Boolean(clearTarget) &&
+    clearConfirmCode.trim().toUpperCase() === String(clearTarget.code ?? '').trim().toUpperCase();
 
   return (
     <div>
@@ -223,6 +246,15 @@ export default function AdminTenants() {
                           >
                             <LogIn size={13} />
                             {loggingInId === t.id ? 'Signing in…' : isCurrent ? 'Current' : 'Login'}
+                          </button>
+                          <button
+                            className="btn btn-sm"
+                            style={{ color: 'var(--warning)' }}
+                            disabled={clearData.isPending || directLogin.isPending}
+                            title={`Remove all business data from ${t.name} while keeping users and settings`}
+                            onClick={() => { setClearTarget(t); setClearConfirmCode(''); }}
+                          >
+                            <Eraser size={13} /> Clear data
                           </button>
                           {t.mode !== 'internal' ? (
                             <>
@@ -375,6 +407,61 @@ export default function AdminTenants() {
                 value={confirmCode}
                 onChange={(e) => setConfirmCode(e.target.value)}
                 placeholder={deleteTarget.code}
+                autoFocus
+              />
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(clearTarget)}
+        title="Clear all tenant data"
+        width={460}
+        onClose={() => { if (!clearData.isPending) { setClearTarget(null); setClearConfirmCode(''); } }}
+        footer={
+          <>
+            <button
+              className="btn btn-sm"
+              disabled={clearData.isPending}
+              onClick={() => { setClearTarget(null); setClearConfirmCode(''); }}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-danger btn-sm"
+              disabled={!clearConfirmed || clearData.isPending}
+              onClick={() => clearTarget && clearData.mutate(clearTarget.id)}
+            >
+              <Eraser size={13} />
+              {clearData.isPending ? 'Clearing…' : 'Clear all data'}
+            </button>
+          </>
+        }
+      >
+        {clearTarget ? (
+          <div className="space-y-4">
+            <div
+              className="flex items-start gap-2.5 rounded-xl p-3 text-[13px]"
+              style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}
+            >
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold">This permanently removes all business data.</div>
+                <div className="mt-0.5 opacity-90">
+                  All leads, accounts, contacts, opportunities, products, quotations, sales orders, contracts, invoices, payments, projects, tickets, tasks, activities, AI records, notifications, audit logs, and sync records in <strong>{clearTarget.name}</strong> ({clearTarget.code}) will be deleted. Users, roles, and workspace settings will be kept.
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="label">
+                Type <span className="mono">{clearTarget.code}</span> to confirm clearing all data
+              </label>
+              <input
+                className="input mono"
+                value={clearConfirmCode}
+                onChange={(e) => setClearConfirmCode(e.target.value)}
+                placeholder={clearTarget.code}
                 autoFocus
               />
             </div>

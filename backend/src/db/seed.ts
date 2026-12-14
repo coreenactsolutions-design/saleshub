@@ -123,6 +123,7 @@ async function seedTenant(opts: {
       enable_whatsapp: true,
       logo_url: opts.logoUrl ?? '/assets/aistudio/coreenact-logo_bfc38e0e.png',
       ...(opts.invoiceTagline ? { invoice_tagline: opts.invoiceTagline } : {}),
+      ...(opts.empty ? { migrations: { cor_data_cleared_2026_12_14: true } } : {}),
     },
   });
   const tenantId = tenant.id as string;

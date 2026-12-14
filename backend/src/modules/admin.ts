@@ -21,6 +21,7 @@ import {
   sendPlanChangeRequestEmail,
 } from '../core/mailer';
 import { recordAudit } from '../core/audit';
+import { clearTenantDataWithClient } from '../db/clear-tenant';
 
 const router = Router();
 router.use(authenticate);
@@ -513,6 +514,52 @@ router.post(
         tenant: { id: tenant.id, code: tenant.code, name: tenant.name, mode: tenant.mode },
       },
     });
+  }),
+);
+
+router.post(
+  '/tenants/:id/clear-data',
+  requirePermission('tenants:write'),
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const tenantId = req.params.id;
+    if (!UUID_RE.test(tenantId)) throw badRequest('Invalid tenant ID');
+
+    const result = await withTransaction(async (client) => {
+      const tRes = await client.query<{ id: string; code: string; name: string; mode: string }>(
+        'SELECT id, code, name, mode FROM tenants WHERE id = $1 FOR UPDATE',
+        [tenantId],
+      );
+      const tenant = tRes.rows[0];
+      if (!tenant) throw notFound('Tenant not found');
+
+      const cleared = await clearTenantDataWithClient(client, tenant.id);
+
+      const auditTenantId =
+        req.ctx.tenantMode === 'internal'
+          ? req.ctx.tenantId
+          : (await client.query<{ id: string }>(`SELECT id FROM tenants WHERE mode = 'internal' ORDER BY created_at LIMIT 1`)).rows[0]?.id ?? req.ctx.tenantId;
+
+      if (auditTenantId !== tenant.id) {
+        await recordAudit(
+          {
+            tenantId: auditTenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'tenants',
+            entityId: tenant.id,
+            action: 'clear_data',
+            summary: `Cleared ${cleared.totalDeleted} business records from tenant ${tenant.name} (${tenant.code})`,
+            changes: { id: tenant.id, code: tenant.code, name: tenant.name, totalDeleted: cleared.totalDeleted },
+          },
+          client,
+        );
+      }
+
+      return { tenant, ...cleared };
+    });
+
+    res.json({ data: result });
   }),
 );
 
