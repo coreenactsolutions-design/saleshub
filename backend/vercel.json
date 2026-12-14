@@ -3,7 +3,7 @@
   "version": 2,
   "framework": null,
   "installCommand": "npm install --include=dev",
-  "buildCommand": "npm run build && node -e \"require('fs').mkdirSync('public',{recursive:true})\"",
+  "buildCommand": "npm run build && node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.writeFileSync('public/robots.txt','User-agent: *\\nDisallow: /\\n');\"",
   "outputDirectory": "public",
   "functions": {
     "api/index.js": {
