@@ -41,7 +41,7 @@ export default function InvoicePrint() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#ecece8] p-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F8FB] p-6">
         <Spinner label="Preparing invoice print view" />
       </div>
     );
@@ -49,8 +49,8 @@ export default function InvoicePrint() {
 
   if (error || !inv) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#ecece8] p-6">
-        <div className="card empty max-w-md w-full bg-white text-[#111827]">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F8FB] p-6">
+        <div className="card empty max-w-md w-full bg-white text-[#090E1A]">
           <div className="serif text-[22px]">Invoice could not be loaded</div>
           <div className="text-[13px] text-[#525866] mt-1">
             {(error as any)?.message ?? 'This invoice was not found in the active workspace.'}
@@ -73,15 +73,15 @@ export default function InvoicePrint() {
         : COPY_OPTIONS[0];
 
   return (
-    <div className="min-h-screen bg-[#e9eae6] text-[#111827] pb-12">
+    <div className="min-h-screen bg-[#F6F8FB] text-[#090E1A] pb-12">
       {/* Screen-only print toolbar */}
-      <div className="no-print sticky top-0 z-30 border-b border-[#d8dad4] bg-[#f7f7f4]/95 backdrop-blur">
+      <div className="no-print sticky top-0 z-30 border-b border-[#DCE3EE] bg-white/95 backdrop-blur">
         <div className="max-w-[920px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to={`/invoices/${id}`}
               className="btn btn-sm whitespace-nowrap shrink-0"
-              style={{ background: '#ffffff', color: '#111827', borderColor: '#d4d4ce' }}
+              style={{ background: '#ffffff', color: '#090E1A', borderColor: '#DCE3EE' }}
             >
               <ArrowLeft size={14} /> Back to invoice
             </Link>
@@ -156,7 +156,7 @@ export default function InvoicePrint() {
             <button
               type="button"
               className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
-              style={{ background: '#212327', borderColor: '#212327', color: '#ffffff' }}
+              style={{ background: '#0062D1', borderColor: '#0062D1', color: '#ffffff' }}
               onClick={() => window.print()}
             >
               <Printer size={14} /> Print / Save PDF

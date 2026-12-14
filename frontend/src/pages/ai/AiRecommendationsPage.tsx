@@ -211,7 +211,7 @@ export default function AiRecommendationsPage() {
               className="px-2.5 py-1 rounded-md text-[12px] font-medium"
               style={{
                 background: scope === 'mine' ? 'var(--brand)' : 'transparent',
-                color: scope === 'mine' ? 'var(--surface)' : 'var(--ink-soft)',
+                color: scope === 'mine' ? '#ffffff' : 'var(--ink-soft)',
               }}
               onClick={() => setScope('mine')}
             >
@@ -221,7 +221,7 @@ export default function AiRecommendationsPage() {
               className="px-2.5 py-1 rounded-md text-[12px] font-medium"
               style={{
                 background: scope === 'team' ? 'var(--brand)' : 'transparent',
-                color: scope === 'team' ? 'var(--surface)' : 'var(--ink-soft)',
+                color: scope === 'team' ? '#ffffff' : 'var(--ink-soft)',
               }}
               onClick={() => setScope('team')}
             >

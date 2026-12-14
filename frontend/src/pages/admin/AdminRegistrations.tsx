@@ -127,7 +127,7 @@ export default function AdminRegistrations() {
                 onClick={() => setFilter(tab)}
                 className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold capitalize transition-colors"
                 style={{
-                  background: active ? '#212327' : 'transparent',
+                  background: active ? '#0062D1' : 'transparent',
                   color: active ? '#ffffff' : 'var(--ink-soft)',
                 }}
               >

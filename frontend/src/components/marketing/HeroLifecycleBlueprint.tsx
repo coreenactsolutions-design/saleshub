@@ -188,9 +188,9 @@ export function HeroLifecycleBlueprint({
   const subLabelColor = isDark ? 'rgba(139,145,157,0.7)' : 'rgba(78,82,90,0.62)';
 
   const palette = {
-    lime: isDark ? '#b9e458' : '#659418',
-    sky: isDark ? '#8ab4f8' : '#4e80e6',
-    amber: isDark ? '#f6cc46' : '#c28b00',
+    lime: isDark ? '#34D399' : '#10B981',
+    sky: isDark ? '#38BDF8' : '#0062D1',
+    amber: isDark ? '#FB7185' : '#D92D4B',
   };
 
   const selectStage = (idx: number) => {
@@ -545,7 +545,7 @@ export function HeroLifecycleBlueprint({
                     className="px-2.5 py-1.5 rounded-lg text-[11.5px] sm:text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0"
                     style={{
                       background: active ? 'var(--brand)' : 'transparent',
-                      color: active ? (isDark ? '#14171c' : '#ffffff') : 'var(--ink-soft)',
+                      color: active ? '#ffffff' : 'var(--ink-soft)',
                     }}
                   >
                     <span className="mono opacity-75 mr-1">{stage.num}</span>

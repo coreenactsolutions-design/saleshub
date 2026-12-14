@@ -237,7 +237,7 @@ export function FloCopilotDrawer({ open, onClose }: { open: boolean; onClose: ()
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className="grid place-items-center rounded-xl shrink-0"
-              style={{ width: 32, height: 32, background: '#212327', color: '#b9e458' }}
+              style={{ width: 32, height: 32, background: '#090E1A', color: '#38BDF8' }}
             >
               <Sparkles size={15} />
             </span>

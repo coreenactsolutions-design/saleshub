@@ -10,10 +10,10 @@ import { useAuth } from '@/lib/auth';
 import { inr, inrShort } from '@/lib/format';
 
 const STAGES = [
-  { id: 'Contacted', label: 'Contacted', prob: 0.2, accent: '#b9e458', count: 16 },
-  { id: 'Proposal', label: 'Proposal', prob: 0.45, accent: '#8ab4f8', count: 18 },
-  { id: 'Negotiation', label: 'Negotiation', prob: 0.75, accent: '#212327', count: 12 },
-  { id: 'Closed', label: 'Deal Closed', prob: 1.0, accent: '#f6cc46', count: 12 },
+  { id: 'Contacted', label: 'Contacted', prob: 0.2, accent: '#10B981', count: 16 },
+  { id: 'Proposal', label: 'Proposal', prob: 0.45, accent: '#0062D1', count: 18 },
+  { id: 'Negotiation', label: 'Negotiation', prob: 0.75, accent: '#090E1A', count: 12 },
+  { id: 'Closed', label: 'Deal Closed', prob: 1.0, accent: '#38BDF8', count: 12 },
 ];
 
 const QUARTER_FUNNELS: Record<string, { quarter: string; velocityDays: number; winRate: string; bars: number[] }> = {
@@ -234,7 +234,7 @@ export default function PipelinePage() {
                   y1="6"
                   x2={featuredStageIdx === 0 ? 40 : featuredStageIdx === 1 ? 300 : featuredStageIdx === 2 ? 600 : 900}
                   y2="6"
-                  stroke="#4e80e6"
+                  stroke="#0062D1"
                   strokeWidth="3"
                   style={{ transition: 'all 320ms cubic-bezier(0.16, 1, 0.3, 1)' }}
                 />
@@ -250,16 +250,16 @@ export default function PipelinePage() {
                     onClick={() => setFeaturedStageIdx(idx)}
                     className="relative z-10 flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-left transition-transform duration-200 hover:-translate-y-0.5"
                     style={{
-                      background: isCurrent ? '#212327' : 'var(--surface-3)',
+                      background: isCurrent ? '#090E1A' : 'var(--surface-3)',
                       color: isCurrent ? '#ffffff' : 'var(--ink)',
-                      border: `1px solid ${reached ? '#4e80e6' : 'var(--line)'}`,
+                      border: `1px solid ${reached ? '#0062D1' : 'var(--line)'}`,
                     }}
                   >
                     <span
                       className="w-6 h-6 rounded-full grid place-items-center text-[11.5px] font-bold mono shrink-0"
                       style={{
-                        background: isCurrent ? '#b9e458' : reached ? '#4e80e6' : 'var(--surface)',
-                        color: isCurrent ? '#1a2d08' : reached ? '#ffffff' : 'var(--ink-soft)',
+                        background: isCurrent ? '#0062D1' : reached ? '#38BDF8' : 'var(--surface)',
+                        color: isCurrent ? '#ffffff' : reached ? '#090E1A' : 'var(--ink-soft)',
                       }}
                     >
                       {idx + 1}
@@ -294,8 +294,8 @@ export default function PipelinePage() {
                   onClick={() => setFeaturedStageIdx(idx)}
                   className="rounded-2xl p-3.5 cursor-pointer transition-colors"
                   style={{
-                    background: hasFeatured ? 'color-mix(in srgb, var(--accent-sky) 12%, var(--surface-3))' : 'var(--surface-3)',
-                    border: `1px solid ${hasFeatured ? '#4e80e6' : 'var(--line)'}`,
+                    background: hasFeatured ? '#EEF5FF' : '#F8FAFC',
+                    border: `1px solid ${hasFeatured ? '#0062D1' : '#DCE3EE'}`,
                   }}
                 >
                   <div className="flex items-center justify-between mb-3">
@@ -310,8 +310,8 @@ export default function PipelinePage() {
                       key={`featured-${featuredStageIdx}`}
                       className="rounded-xl p-4 flo-enter"
                       style={{
-                        background: 'var(--accent-sky-card)',
-                        border: '1px solid color-mix(in srgb, #4e80e6 35%, transparent)',
+                        background: '#FFFFFF',
+                        border: '1.5px solid #0062D1',
                       }}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -362,17 +362,17 @@ export default function PipelinePage() {
           {/* Live Weighted Calculation Strip */}
           <div
             className="mt-5 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center"
-            style={{ background: '#212327', color: '#f8fafc' }}
+            style={{ background: '#090E1A', color: '#f8fafc', border: '1px solid #1E293B' }}
           >
             <div>
-              <div className="text-[11.5px]" style={{ color: '#9ca3af' }}>Selected Deal Stage</div>
+              <div className="text-[11.5px]" style={{ color: '#94A3B8' }}>Selected Deal Stage</div>
               <div className="text-[18px] font-bold mt-0.5" style={{ fontFamily: 'var(--display)' }}>
                 {activeStage.label} ({Math.round(activeStage.prob * 100)}% weighted)
               </div>
             </div>
             <div>
-              <div className="text-[11.5px]" style={{ color: '#9ca3af' }}>Weighted Forecast Contribution</div>
-              <div className="text-[22px] font-bold mono mt-0.5" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
+              <div className="text-[11.5px]" style={{ color: '#94A3B8' }}>Weighted Forecast Contribution</div>
+              <div className="text-[22px] font-bold mono mt-0.5" style={{ color: '#38BDF8', fontFamily: 'var(--display)' }}>
                 {inr(weightedValue)}
               </div>
             </div>
@@ -380,7 +380,7 @@ export default function PipelinePage() {
               <Link
                 to={me ? '/opportunities' : '/register'}
                 className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
-                style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
+                style={{ background: '#0062D1', color: '#ffffff', borderColor: '#0062D1' }}
               >
                 Drag Real Deals in Live CRM <ArrowRight size={14} />
               </Link>
@@ -409,7 +409,7 @@ export default function PipelinePage() {
                     onClick={() => setQuarter(q)}
                     className="px-2.5 py-1 rounded-lg text-[12px] font-semibold transition-colors"
                     style={{
-                      background: quarter === q ? '#212327' : 'transparent',
+                      background: quarter === q ? '#0062D1' : 'transparent',
                       color: quarter === q ? '#ffffff' : 'var(--ink-soft)',
                     }}
                   >
@@ -428,7 +428,7 @@ export default function PipelinePage() {
                       className="w-full rounded-lg flo-bar-grow"
                       style={{
                         height: `${val}%`,
-                        background: idx >= 4 ? '#b9e458' : '#8ab4f8',
+                        background: idx >= 4 ? '#0062D1' : '#38BDF8',
                         animationDelay: `${idx * 45}ms`,
                       }}
                     />
@@ -478,10 +478,10 @@ export default function PipelinePage() {
                       {MATRIX_VALUES[hIdx].map((level, dIdx) => {
                         const isSel = selectedCell.dayIdx === dIdx && selectedCell.hourIdx === hIdx;
                         const bg =
-                          level === 5 ? '#4e80e6' :
-                          level === 4 ? '#b9e458' :
-                          level === 3 ? '#8ab4f8' :
-                          level === 2 ? '#dce8fd' : '#ecece8';
+                          level === 5 ? '#0062D1' :
+                          level === 4 ? '#10B981' :
+                          level === 3 ? '#38BDF8' :
+                          level === 2 ? '#DBEAFE' : '#F1F5F9';
                         return (
                           <button
                             key={dIdx}
@@ -491,7 +491,7 @@ export default function PipelinePage() {
                             className="h-7 rounded-md transition-transform duration-150 hover:scale-105"
                             style={{
                               background: bg,
-                              outline: isSel ? '2px solid #212327' : 'none',
+                              outline: isSel ? '2px solid #090E1A' : 'none',
                               outlineOffset: '1px',
                             }}
                           />

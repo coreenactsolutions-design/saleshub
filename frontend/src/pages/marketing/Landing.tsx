@@ -1,713 +1,1500 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Database,
+  FileSpreadsheet,
+  Layers,
+  Menu,
+  Pause,
+  Play,
+  Receipt,
+  ShieldCheck,
+  Users,
+  Workflow,
+  X,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
-import { MarketingLayout } from '@/components/marketing/MarketingLayout';
-import { HeroLifecycleBlueprint } from '@/components/marketing/HeroLifecycleBlueprint';
-import {
-  ActCircuitRail,
-  CaseInflectionGraphic,
-  DeliveryOrbitalSchematic,
-  ExcelIngestionSchematic,
-  GstTaxPrismSchematic,
-  LaunchTimelineGraphic,
-  PipelineGeometrySchematic,
-  ProofGlyph,
-  RoiTrajectoryGraphic,
-  TeamCadenceBlueprintGraphic,
-} from '@/components/marketing/LandingBlueprintGraphics';
 import { inr, inrShort } from '@/lib/format';
-import { PricingPlanCards } from '@/pages/marketing/PricingPage';
-import { type BillingCycle, FALLBACK_PRICING_CATALOG, formatRupees, usePublicPricing } from '@/lib/pricing';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { ServiceHubHeroCanvas } from '@/components/marketing/ServiceHubHeroCanvas';
 
-type FlowActKey = 'excel' | 'pipeline' | 'gst' | 'delivery';
+type LandingView = 'home' | 'platform' | 'workflow' | 'industries' | 'integrations' | 'walkthrough';
 
-const FLOW_ACTS: Array<{
-  key: FlowActKey;
-  num: string;
-  label: string;
+const NAV_VIEWS: Array<{ id: Exclude<LandingView, 'home'>; label: string }> = [
+  { id: 'platform', label: 'Platform' },
+  { id: 'workflow', label: 'Workflow' },
+  { id: 'industries', label: 'Industries' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'walkthrough', label: 'Walkthrough' },
+];
+
+const EXPLORATION_CARDS: Array<{
+  id: Exclude<LandingView, 'home' | 'walkthrough'>;
+  index: string;
   title: string;
-  description: string;
-  detailRoute: string;
-  meta: string;
+  summary: string;
 }> = [
   {
-    key: 'excel',
-    num: '01.',
-    label: 'Excel Ingestion',
-    title: 'Upload 500-row spreadsheets with instant column mapping & BANT scoring',
-    description: 'Drop any .xlsx or .csv export. Flo360 validates duplicates, maps custom columns, and scores every prospect before assigning branch owners.',
-    detailRoute: '/explore/capabilities',
-    meta: 'Zero manual cleanup · Transactional batch import',
+    id: 'platform',
+    index: '01',
+    title: 'Platform Modules',
+    summary: '500-row Excel intake, weighted Kanban pipeline, GST invoicing, and SLA client portal.',
   },
   {
-    key: 'pipeline',
-    num: '02.',
-    label: 'Visual Kanban',
-    title: 'Move deals across weighted stages with real-time forecast recalculation',
-    description: 'Every drag across Contacted, Proposal, Negotiation, and Closed updates weighted revenue and rep cadence heatmaps automatically.',
-    detailRoute: '/explore/pipeline',
-    meta: 'Probability weighted · Stale-deal follow-up alerts',
+    id: 'workflow',
+    index: '02',
+    title: '6-Stage Workflow',
+    summary: 'Lead ingestion, BANT scoring, quote approvals, CGST/SGST splits, and delivery handoff.',
   },
   {
-    key: 'gst',
-    num: '03.',
-    label: 'GST Invoicing',
-    title: 'Convert approved quotes directly into CGST/SGST or IGST tax invoices',
-    description: 'Eliminate accounting re-entry with HSN/SAC tax splits, multi-tier discount approvals, and live receivables ageing.',
-    detailRoute: '/explore/capabilities',
-    meta: 'Intra & inter-state ready · Partial payment tracking',
+    id: 'industries',
+    index: '03',
+    title: 'Industry Playbooks',
+    summary: 'Configured models for industrial manufacturing, B2B distribution, IT MSPs, and services.',
   },
   {
-    key: 'delivery',
-    num: '04.',
-    label: 'SLA Delivery',
-    title: 'Hand won contracts to implementation & customer portal teams cleanly',
-    description: 'Preserve pricing notes, SOW milestones, and UAT approvals inside a shared SLA-backed support workspace.',
-    detailRoute: '/explore/impact',
-    meta: '98.4% SLA adherence · Zero handoff loss',
+    id: 'integrations',
+    index: '04',
+    title: 'Open Integrations',
+    summary: 'Run standalone in days or connect Excel, Google Sheets, GST ledgers, and REST webhooks.',
   },
 ];
 
-const HEATMAP_ROWS = [
-  [2, 3, 4, 2, 5, 4, 3, 2, 4, 5],
-  [3, 4, 5, 3, 4, 5, 2, 4, 5, 4],
-  [4, 5, 3, 5, 4, 3, 4, 5, 3, 5],
-  [2, 4, 5, 4, 5, 4, 3, 4, 5, 3],
-  [1, 3, 4, 3, 4, 2, 2, 3, 4, 4],
+const PLATFORM_MODULES = [
+  {
+    id: 'leads',
+    indexLabel: '01',
+    tabLabel: 'Excel & Lead Desk',
+    shortDesc: '500-row .xlsx ingestion and automated BANT routing',
+    eyebrow: 'Omnichannel Lead Intake',
+    roles: 'Sales Operations · SDR Manager · Branch Lead',
+    title: 'Capture and route 500-row lead sheets with zero manual cleanup',
+    summary:
+      'Bring Excel spreadsheets, Google Sheets, web inquiries, and partner deal registrations into one deduplicated lead desk. Every prospect receives an automated BANT score and territory assignment instantly.',
+    capabilities: [
+      'Transactional 500-row .xlsx and .csv upload with column auto-mapping',
+      'Instant duplicate detection across email, phone, and company GSTIN',
+      'Rule-based territory routing across branches and sales reps',
+      'One-click conversion from qualified lead to weighted opportunity',
+    ],
+    metricValue: '-42%',
+    metricLabel: 'Reduction in lead response latency across regional branches',
+    appRoute: '/leads',
+  },
+  {
+    id: 'pipeline',
+    indexLabel: '02',
+    tabLabel: 'Pipeline & Quotations',
+    shortDesc: 'Weighted Kanban forecasting and versioned quotes',
+    eyebrow: 'Commercial Deal Governance',
+    roles: 'Account Executive · Sales Director · Approver',
+    title: 'Forecast quarterly revenue and govern discount approvals cleanly',
+    summary:
+      'Manage every opportunity across Contacted, Proposal, Negotiation, and Closed stages while generating versioned quotations directly from your HSN/SAC product rate cards.',
+    capabilities: [
+      'Probability-weighted stage forecasting updated on every Kanban move',
+      'Multi-tier discount approval rules enforced before quote release',
+      'Revision history tracking with instant Sales Order conversion',
+      'Daily rep activity cadence heatmaps and stale-deal escalation alerts',
+    ],
+    metricValue: '2.4x',
+    metricLabel: 'Faster quotation turnaround from inquiry to signed approval',
+    appRoute: '/opportunities',
+  },
+  {
+    id: 'gst',
+    indexLabel: '03',
+    tabLabel: 'GST Billing & Ledger',
+    shortDesc: 'Automated CGST/SGST/IGST tax invoices and ageing',
+    eyebrow: 'Commercial Finance & Compliance',
+    roles: 'Finance Controller · Billing Lead · Operations',
+    title: 'Turn approved quotations into GST-compliant tax invoices in one click',
+    summary:
+      'Eliminate manual re-keying between sales and accounting. Flo360 automatically calculates intra-state CGST+SGST or inter-state IGST tax splits and tracks partial payments across ageing buckets.',
+    capabilities: [
+      'Automatic intra-state (CGST/SGST) and inter-state (IGST) tax engine',
+      '1:1 traceability from quotation line items to sales orders and invoices',
+      'Partial payment reconciliation with 0–30 / 31–60 / 61–90+ ageing',
+      'Printable GST tax invoice sheets with HSN summary & bank details',
+    ],
+    metricValue: '1:1',
+    metricLabel: 'Audit trail between approved sales orders, tax splits, and cash',
+    appRoute: '/invoices',
+  },
+  {
+    id: 'delivery',
+    indexLabel: '04',
+    tabLabel: 'Delivery & Client Portal',
+    shortDesc: 'Milestone projects, SLAs, and isolated customer portal',
+    eyebrow: 'Post-Sale Delivery & Support',
+    roles: 'Delivery Manager · Support Lead · Client Portal',
+    title: 'Hand won deals straight to delivery teams and tenant-isolated portals',
+    summary:
+      'Preserve every commercial promise, SOW milestone, and support SLA entitlement after deal close. Give client stakeholders a dedicated portal for UAT sign-offs, invoices, and ticket tracking.',
+    capabilities: [
+      'Automatic milestone project creation on opportunity close',
+      'Business-hour SLA clocks on support tickets with escalation queues',
+      'Role-scoped customer portal for invoices, UAT, and ticket updates',
+      'Embedded flo AI copilot for briefs, risk radar, and follow-up drafts',
+    ],
+    metricValue: '98.4%',
+    metricLabel: 'On-time SLA adherence across post-sale delivery engagements',
+    appRoute: '/projects',
+  },
 ];
+
+const WORKFLOW_STAGES = [
+  {
+    id: 'intake',
+    label: '01. Excel Intake',
+    metric: '500 Rows / Batch',
+    title: 'Bulk spreadsheet upload with instant validation',
+    summary:
+      'Drop regional .xlsx or .csv lead sheets. Flo360 checks duplicates, normalizes phone numbers and state codes, and commits valid records atomically.',
+    gate: 'Duplicate & Schema Check',
+  },
+  {
+    id: 'scoring',
+    label: '02. BANT Routing',
+    metric: '< 60s Assignment',
+    title: 'Weighted lead scoring & territory dispatch',
+    summary:
+      'Leads are scored on Budget, Authority, Need, and Timeline before allocation rules route them to the right branch rep automatically.',
+    gate: 'Territory SLA Timer',
+  },
+  {
+    id: 'kanban',
+    label: '03. Weighted Pipeline',
+    metric: '4 Deal Stages',
+    title: 'Stage velocity with real-time forecast recalculation',
+    summary:
+      'Reps progress opportunities across Contacted, Proposal, Negotiation, and Closed while directors inspect weighted branch revenue.',
+    gate: 'Stale-Deal Follow-up Guard',
+  },
+  {
+    id: 'approvals',
+    label: '04. Quote Approvals',
+    metric: 'Multi-Tier Matrix',
+    title: 'Discount governance before commercial release',
+    summary:
+      'Versioned quotations exceeding standard discount thresholds automatically pause in the approval queue with full margin visibility.',
+    gate: 'Margin & Discount Sign-off',
+  },
+  {
+    id: 'invoicing',
+    label: '05. GST Invoicing',
+    metric: 'CGST · SGST · IGST',
+    title: 'Zero-reentry tax billing & receivables ageing',
+    summary:
+      'Approved quotes convert straight into numbered tax invoices with HSN/SAC summaries, automated GST state splits, and payment tracking.',
+    gate: 'GST State Code Verification',
+  },
+  {
+    id: 'delivery',
+    label: '06. Delivery & SLA',
+    metric: '98.4% On-Time SLA',
+    title: 'Implementation milestones & customer portal handoff',
+    summary:
+      'Signed contracts spin up project milestones and SLA-tracked support desks while client stakeholders track progress in an isolated portal.',
+    gate: 'UAT & Portal Sign-off',
+  },
+];
+
+const INDUSTRY_MODELS = [
+  {
+    id: 'manufacturing',
+    name: 'Industrial Manufacturing',
+    headline: 'Replace Friday branch spreadsheets with real-time plant quoting & GST billing.',
+    detail:
+      'Equip 50+ field reps and distributor managers with mobile-ready lead capture, custom bill-of-materials rate cards, and automated multi-plant IGST/CGST invoicing.',
+    highlights: [
+      'Territory routing across regional plants, dealers, and OEM accounts',
+      'Multi-tier discount approvals for custom industrial machinery quotes',
+      'Live receivables ageing linked directly to dispatch hold checks',
+    ],
+  },
+  {
+    id: 'distribution',
+    name: 'B2B Distribution & Wholesale',
+    headline: 'Accelerate repeat reorders, partner deal registration, and tax reconciliation.',
+    detail:
+      'Give regional hubs one unified catalog of HSN/SAC SKUs, partner channel protections, and instant invoice generation from approved sales orders.',
+    highlights: [
+      'Partner deal registration workflow with conflict protection',
+      'Batch Excel order & lead ingestion with duplicate account merging',
+      'Automated state-level CGST/SGST vs inter-state IGST calculation',
+    ],
+  },
+  {
+    id: 'services',
+    name: 'IT & Managed Services',
+    headline: 'Keep commercial SOW commitments connected to delivery milestones and SLAs.',
+    detail:
+      'Bridge the gap between pre-sales proposals and post-sale engineering delivery with shared project trackers, UAT checklists, and customer support SLAs.',
+    highlights: [
+      'Zero scope loss from negotiated quotation to project kickoff',
+      'Customer portal access for ticket submission and milestone sign-off',
+      'Embedded flo AI risk radar flagging overdue renewals and stalled deals',
+    ],
+  },
+  {
+    id: 'engineering',
+    name: 'Engineering & Turnkey Projects',
+    headline: 'Track complex multi-stage proposals through milestone billing and support.',
+    detail:
+      'Manage long-cycle enterprise bids, partial milestone invoices, and post-commissioning warranty support queues inside one tenant-isolated workspace.',
+    highlights: [
+      'Versioned commercial revisions with full margin audit history',
+      'Partial payment tracking across progressive delivery milestones',
+      'Dedicated warranty & SLA support queue tied to customer accounts',
+    ],
+  },
+];
+
+const INTEGRATIONS_LIST = [
+  {
+    icon: FileSpreadsheet,
+    tag: 'Batch Ingestion',
+    title: 'Excel (.xlsx / .csv) 500-Row Sync',
+    desc: 'Drag and drop multi-column prospect sheets with live preview, custom column mapping, duplicate resolution, and BANT auto-scoring.',
+  },
+  {
+    icon: Database,
+    tag: 'Bidirectional Cloud',
+    title: 'Google Sheets Two-Way Hub',
+    desc: 'Connect Google Workspace spreadsheets to Flo360 entities with scheduled syncs, conflict review queues, and encrypted token storage.',
+  },
+  {
+    icon: Receipt,
+    tag: 'Tax Compliance',
+    title: 'CGST · SGST · IGST Ledger Engine',
+    desc: 'Automated place-of-supply detection based on buyer & supplier GST state codes, HSN tax tables, and printable PDF tax invoices.',
+  },
+  {
+    icon: Workflow,
+    tag: 'AI & Automation',
+    title: 'flo Embedded AI & Approval Queue',
+    desc: '8 role-scoped business agents draft outreach, surface churn or ageing risks, and propose CRM updates with mandatory human approval.',
+  },
+];
+
+const CHAPTERS = [
+  { id: 0, code: '01', label: 'Lead & Excel Desk' },
+  { id: 1, code: '02', label: 'Weighted Pipeline' },
+  { id: 2, code: '03', label: 'GST Invoicing' },
+  { id: 3, code: '04', label: 'SLA Delivery' },
+];
+
+const VALID_VIEWS = new Set<LandingView>(['home', 'platform', 'workflow', 'industries', 'integrations', 'walkthrough']);
+
+function getInitialView(): LandingView {
+  if (typeof window === 'undefined') return 'home';
+  const clean = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase() as LandingView;
+  return VALID_VIEWS.has(clean) ? clean : 'home';
+}
+
+function SubViewHeader({
+  crumb,
+  title,
+  subtitle,
+  onBackHome,
+  dark = false,
+}: {
+  crumb: string;
+  title: string;
+  subtitle: string;
+  onBackHome: () => void;
+  dark?: boolean;
+}) {
+  return (
+    <section
+      className={`border-b ${
+        dark ? 'bg-[#090E1A] border-white/12 text-white' : 'bg-[#F6F8FB] border-[#E2E8F0] text-[#090E1A]'
+      }`}
+    >
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-10 lg:py-14">
+        <button
+          type="button"
+          onClick={onBackHome}
+          className={`inline-flex items-center gap-1.5 text-xs font-semibold mb-5 cursor-pointer hover:underline ${
+            dark ? 'text-[#38BDF8]' : 'text-[#0062D1]'
+          }`}
+        >
+          <ArrowLeft size={14} /> Back to Overview
+        </button>
+        <div className="text-xs font-semibold mb-2 flex items-center gap-2">
+          <span className={dark ? 'text-[#38BDF8]' : 'text-[#0062D1]'}>Flo360</span>
+          <span aria-hidden="true" className={dark ? 'text-white/40' : 'text-[#94A3B8]'}>
+            /
+          </span>
+          <span className={dark ? 'text-[#CBD5E1]' : 'text-[#52627A]'}>{crumb}</span>
+        </div>
+        <h1
+          className="text-2xl sm:text-4xl font-bold tracking-tight leading-[1.15] max-w-3xl"
+          style={{ fontFamily: '"Bricolage Grotesque", var(--display)', textWrap: 'balance' }}
+        >
+          {title}
+        </h1>
+        <p className={`mt-3 text-sm sm:text-base leading-relaxed max-w-2xl ${dark ? 'text-[#CBD5E1]' : 'text-[#52627A]'}`}>
+          {subtitle}
+        </p>
+      </div>
+    </section>
+  );
+}
 
 export default function Landing() {
-  const { me, theme } = useAuth();
-  const [flowAct, setFlowAct] = useState<FlowActKey>('excel');
-  const [gstMode, setGstMode] = useState<'intra' | 'inter'>('intra');
-  const [activeHeatCell, setActiveHeatCell] = useState<{ r: number; c: number }>({ r: 2, c: 3 });
+  const { me } = useAuth();
+  const [view, setView] = useState<LandingView>(getInitialView);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [monthlyLeads, setMonthlyLeads] = useState<number>(180);
-  const [avgDealValue, setAvgDealValue] = useState<number>(450000);
+  const [chapter, setChapter] = useState(0);
+  const [playing, setPlaying] = useState(() =>
+    typeof window === 'undefined' ? true : !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const [logoFallback, setLogoFallback] = useState(false);
 
-  const [leadName, setLeadName] = useState('');
-  const [leadEmail, setLeadEmail] = useState('');
-  const [leadCompany, setLeadCompany] = useState('');
+  // Interactive Platform & Workflow & Industry state
+  const [platformTab, setPlatformTab] = useState(PLATFORM_MODULES[0].id);
+  const [workflowTab, setWorkflowTab] = useState(WORKFLOW_STAGES[0].id);
+  const [industryTab, setIndustryTab] = useState(INDUSTRY_MODELS[0].id);
+  const [gstPreviewMode, setGstPreviewMode] = useState<'intra' | 'inter'>('intra');
+
+  // Walkthrough / Demo form state
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [organization, setOrganization] = useState('');
   const [teamSize, setTeamSize] = useState('25-100');
-  const [leadPassword, setLeadPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [primaryFocus, setPrimaryFocus] = useState('Pipeline, Quotes & GST Invoicing');
+  const [password, setPassword] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [pricingBilling, setPricingBilling] = useState<BillingCycle>('annual');
-  const { data: pricingData } = usePublicPricing();
-  const pricingCatalog = pricingData ?? FALLBACK_PRICING_CATALOG;
   const [submitted, setSubmitted] = useState(false);
 
-  const [liveMetrics, setLiveMetrics] = useState<{
-    leadBatchLimit: number;
-    totalLeads: number;
-    activeDeals: number;
-    weightedPipeline: number;
-    gstInvoicesIssued: number;
-    slaAdherencePct: number;
-  }>({
-    leadBatchLimit: 500,
-    totalLeads: 0,
-    activeDeals: 0,
-    weightedPipeline: 0,
-    gstInvoicesIssued: 0,
+  const [liveMetrics, setLiveMetrics] = useState({
+    totalLeads: 148,
+    activeDeals: 42,
+    weightedPipeline: 4860000,
+    gstInvoicesIssued: 94,
     slaAdherencePct: 98.4,
   });
 
   useEffect(() => {
+    const onHash = () => {
+      setView(getInitialView());
+      setMobileOpen(false);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    api<{ data: { metrics: typeof liveMetrics } }>('/public/showcase')
+    api<{ data: { metrics: Partial<typeof liveMetrics> } }>('/public/showcase')
       .then((res) => {
-        if (!active || !res?.data) return;
-        if (res.data.metrics) {
-          setLiveMetrics((prev) => ({ ...prev, ...res.data.metrics }));
-        }
+        if (!active || !res?.data?.metrics) return;
+        setLiveMetrics((prev) => ({
+          totalLeads: res.data.metrics.totalLeads || prev.totalLeads,
+          activeDeals: res.data.metrics.activeDeals || prev.activeDeals,
+          weightedPipeline: res.data.metrics.weightedPipeline || prev.weightedPipeline,
+          gstInvoicesIssued: res.data.metrics.gstInvoicesIssued || prev.gstInvoicesIssued,
+          slaAdherencePct: res.data.metrics.slaAdherencePct || prev.slaAdherencePct,
+        }));
       })
       .catch(() => {
-        // Keep initial preview defaults cleanly if API is still warming
+        // Keep baseline preview metrics if backend is warming
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const currentActIdx = Math.max(0, FLOW_ACTS.findIndex((a) => a.key === flowAct));
-  const currentAct = FLOW_ACTS[currentActIdx] ?? FLOW_ACTS[0];
-  const currentPipelineRevenue = Math.round(monthlyLeads * 0.18 * avgDealValue);
-  const projectedLiftRevenue = Math.round(monthlyLeads * 0.25 * avgDealValue);
-  const annualGain = (projectedLiftRevenue - currentPipelineRevenue) * 12;
+  const navigateView = (next: LandingView) => {
+    setView(next);
+    setMobileOpen(false);
+    if (typeof window !== 'undefined') {
+      const targetHash = next === 'home' ? '#/' : `#/${next}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
-  const handleDemoSubmit = async (e: React.FormEvent) => {
+  const handleWalkthroughSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!leadName.trim() || !leadCompany.trim()) {
-      setFormError('Please enter your full name and company name.');
+    if (!fullName.trim() || !organization.trim()) {
+      setFormError('Please enter your full name and organization.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadEmail.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setFormError('Please enter a valid work email address.');
       return;
     }
-    if (leadPassword.length < 6) {
-      setFormError('Please create a password with at least 6 characters.');
+    if (password.length < 6) {
+      setFormError('Please create a workspace password (minimum 6 characters).');
       return;
     }
-    setSubmitting(true);
+    setBusy(true);
     try {
       await api('/auth/register-demo', {
         method: 'POST',
         body: {
-          fullName: leadName.trim(),
-          email: leadEmail.trim(),
-          companyName: leadCompany.trim(),
+          fullName: fullName.trim(),
+          email: email.trim(),
+          companyName: organization.trim(),
           teamSize,
-          focusArea: 'Pipeline & CRM',
-          password: leadPassword,
+          focusArea: primaryFocus,
+          password,
+          notes: notes.trim() || null,
         },
       });
       setSubmitted(true);
-    } catch (err: any) {
-      setFormError(err?.message ?? 'Could not submit registration.');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Could not submit walkthrough request.');
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
+  const activeModule = PLATFORM_MODULES.find((m) => m.id === platformTab) ?? PLATFORM_MODULES[0];
+  const activeStage = WORKFLOW_STAGES.find((s) => s.id === workflowTab) ?? WORKFLOW_STAGES[0];
+  const activeIndustry = INDUSTRY_MODELS.find((i) => i.id === industryTab) ?? INDUSTRY_MODELS[0];
+
+  const baseAmt = 420000;
+  const cgstAmt = gstPreviewMode === 'intra' ? Math.round(baseAmt * 0.09) : 0;
+  const sgstAmt = gstPreviewMode === 'intra' ? Math.round(baseAmt * 0.09) : 0;
+  const igstAmt = gstPreviewMode === 'inter' ? Math.round(baseAmt * 0.18) : 0;
+
   return (
-    <MarketingLayout>
-      {/* Full-Viewport Geometric Blueprint Hero of the CRM Lifecycle */}
-      <HeroLifecycleBlueprint
-        isAuthenticated={Boolean(me)}
-        isDark={theme === 'dark'}
-        metrics={liveMetrics}
-        startingPrice={pricingCatalog.startingPrice}
-      />
+    <div
+      id="top"
+      className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#090E1A] overflow-x-clip [&_img.brand-logo-img]:!filter-none"
+      style={{ fontFamily: '"Plus Jakarta Sans", var(--font)' }}
+    >
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 h-[72px] flex items-center justify-between gap-8">
+          <a
+            href="#/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateView('home');
+            }}
+            aria-label="Flo360 Home"
+            className="inline-flex items-center whitespace-nowrap shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1]"
+          >
+            <BrandLogo height={30} />
+          </a>
 
-      {/* Full-Width 4-Column Geometric Proof Strip */}
-      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 pt-2 pb-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 flo-enter-delay-2">
-          <div className="card card-pad flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>500 rows</div>
-              <div className="text-[12px] muted mt-0.5">Per Excel upload batch</div>
-            </div>
-            <ProofGlyph kind="batch" isDark={theme === 'dark'} />
-          </div>
-
-          <div className="card card-pad flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>38% faster</div>
-              <div className="text-[12px] muted mt-0.5">Lead-to-invoice cycle</div>
-            </div>
-            <ProofGlyph kind="velocity" isDark={theme === 'dark'} />
-          </div>
-
-          <div className="card card-pad flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>100% GST</div>
-              <div className="text-[12px] muted mt-0.5">CGST, SGST &amp; IGST splits</div>
-            </div>
-            <ProofGlyph kind="gst" isDark={theme === 'dark'} />
-          </div>
-
-          <div className="card card-pad flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[20px] sm:text-[22px] font-bold tracking-tight mono" style={{ fontFamily: 'var(--display)' }}>{liveMetrics.slaAdherencePct}% SLA</div>
-              <div className="text-[12px] muted mt-0.5">Zero sales-to-delivery loss</div>
-            </div>
-            <ProofGlyph kind="sla" isDark={theme === 'dark'} />
-          </div>
-        </div>
-      </section>
-
-      {/* 5 Signature flo AI Capabilities */}
-      <section className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
-        <div className="flex items-end justify-between gap-4 flex-wrap mb-6">
-          <div className="max-w-[680px]">
-            <div className="text-[12.5px] font-semibold muted mb-2">Meet flo · Embedded AI Intelligence Layer</div>
-            <h2
-              className="text-[28px] sm:text-[34px] font-bold tracking-tight leading-tight"
-              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
-            >
-              AI that does not just report what happened — it helps your team act, with human approval.
-            </h2>
-          </div>
-          <Link to={me ? '/flo' : '/register'} className="btn btn-primary btn-sm whitespace-nowrap shrink-0">
-            {me ? 'Launch flo Command Centre' : 'Request flo AI Sandbox'} <ArrowRight size={13} />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-          <div className="card card-pad md:col-span-3 flex flex-col justify-between">
-            <div>
-              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>01. flo360 Intelligence</div>
-              <h3 className="text-[19px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                Role-aware Customer 360 &amp; Conversational Q&amp;A
-              </h3>
-              <p className="text-[13.5px] muted mt-2 leading-relaxed">
-                Ask flo plain-language questions across sales, GST billing, projects, and support. Every answer is scoped strictly to the user’s tenant and permissions with live record citations.
-              </p>
-            </div>
-            <div className="text-[12px] muted mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              Ask flo · Customer 360 briefs · Company knowledge grounding
-            </div>
-          </div>
-
-          <div className="card card-pad md:col-span-3 flex flex-col justify-between">
-            <div>
-              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>02. flo360 Predict</div>
-              <h3 className="text-[19px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                Lead Scoring, Quarterly Forecasts &amp; Risk Radar
-              </h3>
-              <p className="text-[13.5px] muted mt-2 leading-relaxed">
-                Score leads by conversion probability, flag stalled opportunities, project quarterly revenue vs target, and catch overdue collections, UAT delays, and renewal churn early.
-              </p>
-            </div>
-            <div className="text-[12px] muted mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              Conversion scoring · Weighted forecast · Ageing &amp; churn alerts
-            </div>
-          </div>
-
-          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
-            <div>
-              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>03. flo360 Agents</div>
-              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                8 Controlled Business Agents
-              </h3>
-              <p className="text-[13px] muted mt-2 leading-relaxed">
-                Lead, Sales, Marketing, Support, Project, Finance, Renewal, and Management agents propose real CRM actions inside an approval queue.
-              </p>
-            </div>
-            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              Human-in-the-loop approval · Full audit log
-            </div>
-          </div>
-
-          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
-            <div>
-              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>04. flo360 Copilot</div>
-              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                Contextual Module Drafting
-              </h3>
-              <p className="text-[13px] muted mt-2 leading-relaxed">
-                Open flo on any lead, deal, customer, ticket, project, or invoice to draft emails, WhatsApp follow-ups, status reports, and payment reminders.
-              </p>
-            </div>
-            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              Email &amp; WhatsApp ready · Zero copy-paste hunting
-            </div>
-          </div>
-
-          <div className="card card-pad md:col-span-2 flex flex-col justify-between">
-            <div>
-              <div className="text-[12px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>05. flo360 Automation</div>
-              <h3 className="text-[17px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                Permission-Safe Execution
-              </h3>
-              <p className="text-[13px] muted mt-2 leading-relaxed">
-                Assign leads, schedule follow-ups, escalate repeat support tickets, and stage draft campaigns — never deleting records autonomously.
-              </p>
-            </div>
-            <div className="text-[12px] muted mt-3 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
-              Strict tenant isolation · Role-checked mutations
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Interactive 4-Act Kinetic Commercial Flow */}
-      <section id="capabilities" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
-        <div className="flex items-end justify-between gap-4 flex-wrap mb-7">
-          <div className="max-w-[660px]">
-            <div className="text-[12.5px] font-semibold muted mb-2">End-to-End Revenue Architecture</div>
-            <h2
-              className="text-[28px] sm:text-[34px] font-bold tracking-tight leading-tight"
-              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
-            >
-              Watch one spreadsheet lead move cleanly to tax invoice and delivery.
-            </h2>
-          </div>
-          <Link to="/explore/capabilities" className="btn btn-sm whitespace-nowrap shrink-0">
-            Explore Full Capabilities <ArrowRight size={13} />
-          </Link>
-        </div>
-
-        {/* Continuous Circuit Flow Track + Selectable 4 Acts */}
-        <div className="card card-pad">
-          <ActCircuitRail activeIndex={currentActIdx} isDark={theme === 'dark'} />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {FLOW_ACTS.map((act) => {
-              const active = act.key === flowAct;
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7 text-sm font-medium text-[#334155]">
+            {NAV_VIEWS.map((item) => {
+              const active = view === item.id;
               return (
-                <button
-                  key={act.key}
-                  type="button"
-                  onClick={() => setFlowAct(act.key)}
-                  className="text-left p-4 rounded-2xl transition-all duration-200 hover:-translate-y-0.5"
-                  style={{
-                    background: active ? '#212327' : 'var(--surface-3)',
-                    color: active ? '#ffffff' : 'var(--ink)',
-                    border: `1px solid ${active ? '#212327' : 'var(--line)'}`,
+                <a
+                  key={item.id}
+                  href={`#/${item.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateView(item.id);
                   }}
+                  className={`transition-colors whitespace-nowrap shrink-0 underline-offset-8 ${
+                    active ? 'text-[#0062D1] font-semibold underline decoration-2' : 'text-[#334155] hover:text-[#090E1A] hover:underline'
+                  }`}
                 >
-                  <div className="text-[12px] font-semibold mono" style={{ color: active ? '#b9e458' : 'var(--accent-sky-strong)' }}>
-                    {act.num}
-                  </div>
-                  <div className="text-[15.5px] font-semibold mt-1" style={{ fontFamily: 'var(--display)' }}>
-                    {act.label}
-                  </div>
-                  <div className="text-[12px] mt-1 line-clamp-2" style={{ color: active ? '#cbd5e1' : 'var(--ink-muted)' }}>
-                    {act.meta}
-                  </div>
-                </button>
+                  {item.label}
+                </a>
               );
             })}
-          </div>
+            <Link
+              to="/pricing"
+              className="text-[#334155] hover:text-[#090E1A] hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+            >
+              Pricing
+            </Link>
+          </nav>
 
-          {/* Active Stage Animated Blueprint Canvas */}
-          <div
-            key={flowAct}
-            className="mt-5 rounded-2xl p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-[0.94fr_1.14fr] gap-6 items-center flo-enter"
-            style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}
-          >
-            <div>
-              <div className="text-[12.5px] font-semibold mono" style={{ color: 'var(--accent-sky-strong)' }}>
-                {currentAct.num} {currentAct.label}
-              </div>
-              <h3 className="text-[22px] font-bold tracking-tight mt-1" style={{ fontFamily: 'var(--display)' }}>
-                {currentAct.title}
-              </h3>
-              <p className="mt-2.5 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                {currentAct.description}
-              </p>
-              <div className="mt-5 flex items-center gap-4 flex-wrap">
-                <Link to={currentAct.detailRoute} className="btn btn-primary btn-sm">
-                  Open Interactive Deep Dive <ArrowRight size={13} />
-                </Link>
-                <span className="text-[12px] muted">{currentAct.meta}</span>
-              </div>
-            </div>
-
-            {/* Dynamic Architectural Geometric Graphic per Act */}
-            {flowAct === 'excel' ? (
-              <ExcelIngestionSchematic isDark={theme === 'dark'} />
-            ) : flowAct === 'pipeline' ? (
-              <PipelineGeometrySchematic activeDeals={liveMetrics.activeDeals} isDark={theme === 'dark'} />
-            ) : flowAct === 'gst' ? (
-              <GstTaxPrismSchematic gstMode={gstMode} onChangeMode={setGstMode} isDark={theme === 'dark'} />
-            ) : (
-              <DeliveryOrbitalSchematic slaPct={liveMetrics.slaAdherencePct} />
-            )}
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to={me ? '/' : '/login'}
+              className="min-h-[40px] inline-flex items-center justify-center px-5 py-2 text-xs font-semibold text-white bg-[#090E1A] hover:bg-[#0062D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              {me ? 'Open Workspace' : 'Client Sign In'}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileOpen((o) => !o)}
+              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileOpen}
+              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-[#DCE3EE] text-[#090E1A] hover:bg-[#F6F8FB] cursor-pointer"
+            >
+              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </div>
-      </section>
 
-      {/* Living Activity Blueprint Matrix + Proof + Interactive ROI Calculator */}
-      <section id="impact" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.05fr] gap-6 items-stretch">
-          {/* Left: Hex-Grid Team Activity Cadence + 90-Day Case Inflection Proof */}
-          <div className="flex flex-col gap-5">
-            <div className="card card-pad flex-1 flex flex-col justify-between">
-              <TeamCadenceBlueprintGraphic
-                rows={HEATMAP_ROWS}
-                activeCell={activeHeatCell}
-                onSelectCell={setActiveHeatCell}
-                isDark={theme === 'dark'}
-              />
-            </div>
+        {mobileOpen ? (
+          <nav aria-label="Mobile navigation" className="md:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => navigateView('home')}
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                view === 'home' ? 'bg-[#EEF5FF] text-[#0062D1] font-semibold' : 'text-[#334155] hover:bg-[#F6F8FB]'
+              }`}
+            >
+              Home
+            </button>
+            {NAV_VIEWS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateView(item.id)}
+                className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+                  view === item.id ? 'bg-[#EEF5FF] text-[#0062D1] font-semibold' : 'text-[#334155] hover:bg-[#F6F8FB]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+            <Link
+              to="/pricing"
+              onClick={() => setMobileOpen(false)}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F6F8FB]"
+            >
+              Pricing
+            </Link>
+          </nav>
+        ) : null}
+      </header>
 
-            <div className="card card-pad">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <div className="text-[12px] muted mb-1">Manufacturing · Pune · 65 Sales Reps</div>
-                  <h3 className="text-[18px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                    +142% Qualified Pipeline in 90 Days
-                  </h3>
-                </div>
-                <span className="mono text-[12px] font-bold" style={{ color: 'var(--success)' }}>
-                  42 → 102 deals
-                </span>
+      <main className="flex-1">
+        {/* HOME VIEW */}
+        {view === 'home' ? (
+          <section className="bg-[#F6F8FB]">
+            {/* Knockout Animated Mesh Hero */}
+            <div className="relative w-full min-h-[380px] sm:min-h-[480px] lg:min-h-[580px] isolate overflow-hidden flex items-center justify-center bg-white border-b border-[#E2E8F0]">
+              <div className="absolute inset-0 z-0">
+                <ServiceHubHeroCanvas playing={playing} activeChapter={chapter} onChapterAutoAdvance={setChapter} />
               </div>
 
-              <CaseInflectionGraphic isDark={theme === 'dark'} />
-
-              <p className="mt-3 text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-                “Before Flo360, regional managers consolidated Excel lead sheets every Friday. Now spreadsheets upload in seconds and quotations go out the same afternoon.”
-              </p>
-              <div className="mt-4 pt-3 flex items-center justify-between gap-3 flex-wrap text-[12px] font-medium" style={{ borderTop: '1px solid var(--line)' }}>
-                <span>Raghav Deshmukh · Veritas Precision</span>
-                <Link to="/explore/impact" className="font-semibold hover:underline" style={{ color: 'var(--accent-sky-strong)' }}>
-                  Read 3 case studies →
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Interactive ROI Calculator with Live Geometric Trajectory Chart */}
-          <div
-            className="card card-pad flex flex-col justify-between"
-            style={{ background: '#212327', color: '#f8fafc', borderColor: '#212327' }}
-          >
-            <div>
-              <div className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: '#b9e458' }}>
-                <SlidersHorizontal size={14} /> Pipeline Impact Estimator
-              </div>
-              <h3 className="mt-2 text-[24px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                Model your annual revenue lift with Flo360
-              </h3>
-              <p className="mt-2 text-[13.5px] leading-relaxed" style={{ color: '#b4b8c2' }}>
-                Faster Excel lead follow-ups and structured stage reminders raise lead-to-close conversion from 18% to 25% on average.
-              </p>
-
-              <div className="mt-6 space-y-5">
-                <div>
-                  <div className="flex items-center justify-between text-[13px] mb-2">
-                    <span style={{ color: '#cbd5e1' }}>Monthly inbound &amp; uploaded leads</span>
-                    <span className="mono font-semibold text-white">{monthlyLeads} leads / mo</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={30}
-                    max={1000}
-                    step={10}
-                    value={monthlyLeads}
-                    onChange={(e) => setMonthlyLeads(Number(e.target.value))}
-                    className="w-full accent-[#b9e458] cursor-pointer"
-                  />
+              <div className="relative z-10 w-full min-h-[380px] sm:min-h-[480px] lg:min-h-[580px] bg-white mix-blend-screen px-3 sm:px-6 lg:px-10 py-10 sm:py-14 lg:py-16 flex flex-col items-center justify-center text-center select-none">
+                <div className="w-full mb-4 sm:mb-6 flex items-center justify-center">
+                  {logoFallback ? (
+                    <span
+                      className="font-extrabold text-3xl sm:text-5xl tracking-tight text-black"
+                      style={{ fontFamily: '"Bricolage Grotesque", var(--display)' }}
+                    >
+                      Coreenact Solutions
+                    </span>
+                  ) : (
+                    <img
+                      src="/assets/aistudio/coreenact-logo_bfc38e0e.png"
+                      alt="Coreenact Solutions"
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoFallback(true)}
+                      className="w-[58%] sm:w-[44%] lg:w-[34%] max-w-[520px] h-auto object-contain brightness-0"
+                    />
+                  )}
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between text-[13px] mb-2">
-                    <span style={{ color: '#cbd5e1' }}>Average deal size</span>
-                    <span className="mono font-semibold text-white">{inr(avgDealValue)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={50000}
-                    max={2500000}
-                    step={25000}
-                    value={avgDealValue}
-                    onChange={(e) => setAvgDealValue(Number(e.target.value))}
-                    className="w-full accent-[#8ab4f8] cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <RoiTrajectoryGraphic
-                currentMonthly={currentPipelineRevenue}
-                projectedMonthly={projectedLiftRevenue}
-              />
-            </div>
-
-            <div className="mt-8 pt-6 grid grid-cols-1 sm:grid-cols-2 gap-4" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
-              <div>
-                <div className="text-[12px]" style={{ color: '#9ca3af' }}>Projected annual lift</div>
-                <div className="text-[28px] font-bold mono mt-1" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
-                  +{inrShort(annualGain)}
-                </div>
-              </div>
-              <div className="flex items-end sm:justify-end">
-                <Link
-                  to={me ? '/' : '/register'}
-                  className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
-                  style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
+                <h1
+                  aria-label="Flo 360"
+                  className="w-full font-extrabold tracking-[-0.055em] leading-[0.84] text-black inline-flex items-baseline justify-center whitespace-nowrap"
+                  style={{
+                    fontFamily: '"Bricolage Grotesque", var(--display)',
+                    fontSize: 'clamp(3.6rem, 16vw, 15.2rem)',
+                  }}
                 >
-                  Test in Live CRM <ArrowRight size={14} />
-                </Link>
+                  <span>Flo360</span>
+                </h1>
+
+                <div className="mt-6 sm:mt-8 h-[5px] w-[64%] sm:w-[52%] max-w-[820px] bg-black rounded-full" aria-hidden="true" />
+              </div>
+
+              {/* Subtle Interactive Chapter Controls Bar at Bottom-Right */}
+              <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-6 z-20 flex items-center gap-1.5 bg-white/90 backdrop-blur-sm border border-[#DCE3EE] rounded-lg px-2 py-1 shadow-xs">
+                {CHAPTERS.map((c) => {
+                  const active = c.id === chapter;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setPlaying(false);
+                        setChapter(c.id);
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        active ? 'bg-[#090E1A] text-white' : 'text-[#475569] hover:text-[#090E1A]'
+                      }`}
+                    >
+                      <span className="font-mono opacity-75 mr-1">{c.code}</span>
+                      <span className="hidden sm:inline">{c.label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setPlaying((p) => !p)}
+                  aria-label={playing ? 'Pause backdrop motion' : 'Play backdrop motion'}
+                  className="w-7 h-7 inline-flex items-center justify-center rounded text-[#334155] hover:bg-[#F1F5F9] cursor-pointer"
+                >
+                  {playing ? <Pause size={12} /> : <Play size={12} />}
+                </button>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      {/* Commercial Pricing Preview Section */}
-      <section id="pricing" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-10">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-7">
-          <div className="max-w-[660px]">
-            <div className="text-[12.5px] font-semibold muted mb-2">
-              Simple pricing · {pricingCatalog.trialDays}-day free trial · Starts at {formatRupees(pricingCatalog.startingPrice)}/user/month
+            {/* Content Container */}
+            <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-10 lg:py-14 space-y-10">
+              {/* 12-Col Value Statement & Action Row */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-end">
+                <div className="lg:col-span-7">
+                  <p className="text-xs font-semibold text-[#0062D1] mb-2 flex flex-wrap items-center gap-2">
+                    <span>Coreenact Solutions</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#52627A] font-medium">Leads, Pipeline, GST Invoicing &amp; SLA Delivery</span>
+                  </p>
+                  <h2
+                    className="text-2xl sm:text-3xl font-bold tracking-tight text-[#090E1A] leading-[1.2] max-w-3xl"
+                    style={{ fontFamily: '"Bricolage Grotesque", var(--display)', textWrap: 'balance' }}
+                  >
+                    Run omnichannel leads, weighted pipeline, GST billing, and SLA delivery from one customer record.
+                  </h2>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-wrap lg:justify-end items-center gap-5">
+                  <button
+                    type="button"
+                    onClick={() => navigateView('walkthrough')}
+                    className="min-h-[44px] inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Schedule Discovery Call</span>
+                    <ArrowRight size={16} />
+                  </button>
+                  <Link
+                    to={me ? '/portal' : '/pricing'}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-2 py-2 text-sm font-semibold text-[#090E1A] hover:text-[#0062D1] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>{me ? 'Open Customer Portal' : 'View Plans & Pricing'}</span>
+                    <ArrowRight size={16} />
+                  </Link>
+                </div>
+              </div>
+
+              {/* 4-Column Quantitative KPI Strip */}
+              <div className="bg-white border border-[#DCE3EE] rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[#E9EEF5]">
+                <div className="p-5 sm:p-6">
+                  <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#0062D1]">38%</p>
+                  <p className="text-xs font-semibold text-[#090E1A] mt-1">Faster Lead-to-Invoice Cycle</p>
+                </div>
+                <div className="p-5 sm:p-6">
+                  <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#D92D4B]">
+                    {liveMetrics.slaAdherencePct}%
+                  </p>
+                  <p className="text-xs font-semibold text-[#090E1A] mt-1">On-Time SLA Adherence</p>
+                </div>
+                <div className="p-5 sm:p-6">
+                  <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#0062D1]">
+                    {liveMetrics.weightedPipeline > 0 ? inrShort(liveMetrics.weightedPipeline) : '1:1'}
+                  </p>
+                  <p className="text-xs font-semibold text-[#090E1A] mt-1">
+                    {liveMetrics.activeDeals > 0 ? `${liveMetrics.activeDeals} Live Weighted Deals` : 'Quote-to-GST Audit Trail'}
+                  </p>
+                </div>
+                <div className="p-5 sm:p-6">
+                  <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#090E1A]">500 Rows</p>
+                  <p className="text-xs font-semibold text-[#090E1A] mt-1">Transactional Excel Intake</p>
+                </div>
+              </div>
+
+              {/* 4-Column Exploration Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {EXPLORATION_CARDS.map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => navigateView(card.id)}
+                    className="group text-left bg-white border border-[#DCE3EE] hover:border-[#0062D1] rounded-2xl p-5 flex flex-col justify-between gap-4 transition-colors cursor-pointer"
+                  >
+                    <div>
+                      <p className="text-xs font-mono font-semibold text-[#0062D1] mb-2">{card.index}.</p>
+                      <h3 className="text-base font-bold text-[#090E1A] group-hover:text-[#0062D1] transition-colors">
+                        {card.title}
+                      </h3>
+                      <p className="text-xs text-[#52627A] mt-1.5 leading-relaxed">{card.summary}</p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#090E1A] group-hover:text-[#0062D1]">
+                      <span>Explore</span>
+                      <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <h2
-              className="text-[28px] sm:text-[36px] font-bold tracking-tight leading-tight"
-              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
-            >
-              Simple pricing. Powerful CRM.
-            </h2>
-            <p className="mt-2.5 text-[14.5px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              Choose the right plan for your sales team. Start small, grow faster and upgrade whenever your business needs more.
-            </p>
-          </div>
+          </section>
+        ) : null}
 
+        {/* PLATFORM VIEW */}
+        {view === 'platform' ? (
+          <div>
+            <SubViewHeader
+              crumb="Platform"
+              title="Built for every stage of modern commercial & service operations"
+              subtitle="Inspect how Flo360 connects 500-row Excel lead ingestion, weighted Kanban pipelines, GST tax invoices, and tenant-isolated customer delivery portals."
+              onBackHome={() => navigateView('home')}
+            />
+            <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-12 lg:py-16">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+                {/* Left Tab Selector */}
+                <div className="lg:col-span-4 space-y-6">
+                  <div role="tablist" aria-label="Flo360 modules" className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
+                    {PLATFORM_MODULES.map((mod) => {
+                      const active = mod.id === activeModule.id;
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setPlatformTab(mod.id)}
+                          className={`w-full text-left py-4 px-3 transition-colors flex items-start justify-between gap-4 cursor-pointer ${
+                            active ? 'bg-[#F0F7FF] text-[#090E1A]' : 'bg-white text-[#334155] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold flex items-center gap-2.5">
+                              <span className={`font-mono text-xs ${active ? 'text-[#0062D1]' : 'text-[#64748B]'}`}>
+                                {mod.indexLabel}.
+                              </span>
+                              <span className="truncate">{mod.tabLabel}</span>
+                            </p>
+                            <p className="text-xs text-[#52627A] mt-1 pl-6">{mod.shortDesc}</p>
+                          </div>
+                          <ArrowRight
+                            size={16}
+                            className={`mt-0.5 shrink-0 transition-transform ${
+                              active ? 'text-[#0062D1] translate-x-0.5' : 'text-[#94A3B8]'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="p-5 bg-[#F6F8FB] border border-[#DCE3EE] rounded-2xl space-y-3">
+                    <p className="text-xs font-semibold text-[#090E1A]">Want a live system tour?</p>
+                    <p className="text-xs text-[#52627A] leading-relaxed">
+                      See these four modules running together with your own Excel sheets, GST state codes, and role structure.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigateView('walkthrough')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0062D1] hover:underline cursor-pointer"
+                    >
+                      <span>Schedule Discovery Call</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right Detail Surface */}
+                <div className="lg:col-span-8 bg-[#F8FAFC] border border-[#DCE3EE] rounded-2xl p-6 sm:p-8 lg:p-10 space-y-8">
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-stretch">
+                    <div className="xl:col-span-7 flex flex-col justify-between gap-6">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#52627A] mb-3">
+                          <span className="font-semibold text-[#0062D1]">{activeModule.eyebrow}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{activeModule.roles}</span>
+                        </div>
+                        <h2
+                          className="text-xl sm:text-2xl font-bold text-[#090E1A] leading-snug mb-3"
+                          style={{ fontFamily: '"Bricolage Grotesque", var(--display)', textWrap: 'balance' }}
+                        >
+                          {activeModule.title}
+                        </h2>
+                        <p className="text-sm text-[#334155] leading-[1.65] mb-6">{activeModule.summary}</p>
+                        <ul className="space-y-2.5 text-sm text-[#090E1A]">
+                          {activeModule.capabilities.map((cap) => (
+                            <li key={cap} className="flex items-start gap-2.5">
+                              <Check size={16} className="text-[#0062D1] mt-0.5 shrink-0" />
+                              <span>{cap}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="pt-5 border-t border-[#DCE3EE] flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <div className="text-2xl font-bold font-mono text-[#0062D1] tabular-nums">
+                            {activeModule.metricValue}
+                          </div>
+                          <div className="text-xs text-[#52627A]">{activeModule.metricLabel}</div>
+                        </div>
+                        <Link
+                          to={me ? activeModule.appRoute : '/register'}
+                          className="min-h-[40px] inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-[#090E1A] hover:bg-[#0062D1] rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <span>{me ? 'Open Module' : 'Try Live Workspace'}</span>
+                          <ArrowRight size={14} />
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Right Interactive Architectural Visual Card */}
+                    <div className="xl:col-span-5 bg-white border border-[#DCE3EE] rounded-2xl p-5 flex flex-col justify-between">
+                      {activeModule.id === 'gst' ? (
+                        <div>
+                          <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-[#E9EEF5]">
+                            <span className="text-xs font-bold text-[#090E1A]">Live GST Split Preview</span>
+                            <div className="flex gap-1 p-0.5 bg-[#F1F5F9] rounded-lg">
+                              <button
+                                type="button"
+                                onClick={() => setGstPreviewMode('intra')}
+                                className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                                  gstPreviewMode === 'intra' ? 'bg-[#090E1A] text-white' : 'text-[#52627A]'
+                                }`}
+                              >
+                                Intra
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGstPreviewMode('inter')}
+                                className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                                  gstPreviewMode === 'inter' ? 'bg-[#090E1A] text-white' : 'text-[#52627A]'
+                                }`}
+                              >
+                                Inter
+                              </button>
+                            </div>
+                          </div>
+                          <div className="space-y-2.5 text-xs">
+                            <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
+                              <span className="text-[#52627A]">Taxable Base</span>
+                              <span className="font-mono font-semibold">{inr(baseAmt)}</span>
+                            </div>
+                            {gstPreviewMode === 'intra' ? (
+                              <>
+                                <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
+                                  <span className="text-[#0062D1] font-medium">CGST @ 9%</span>
+                                  <span className="font-mono font-semibold">{inr(cgstAmt)}</span>
+                                </div>
+                                <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
+                                  <span className="text-[#0062D1] font-medium">SGST @ 9%</span>
+                                  <span className="font-mono font-semibold">{inr(sgstAmt)}</span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
+                                <span className="text-[#D92D4B] font-medium">IGST @ 18%</span>
+                                <span className="font-mono font-semibold">{inr(igstAmt)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between pt-2 font-bold text-sm text-[#090E1A]">
+                              <span>Invoice Total</span>
+                              <span className="font-mono">{inr(baseAmt + cgstAmt + sgstAmt + igstAmt)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between border-b border-[#E9EEF5] pb-3">
+                            <span className="text-xs font-bold text-[#090E1A]">{activeModule.tabLabel}</span>
+                            <span className="text-[11px] font-mono text-[#0062D1] font-semibold">Live Telemetry</span>
+                          </div>
+                          <div className="space-y-2.5">
+                            {[
+                              { label: 'Pipeline Velocity', pct: 86, val: '18d avg' },
+                              { label: 'Approval Turnaround', pct: 94, val: '< 2 hrs' },
+                              { label: 'SLA On-Time Rate', pct: 98, val: `${liveMetrics.slaAdherencePct}%` },
+                            ].map((bar) => (
+                              <div key={bar.label} className="space-y-1">
+                                <div className="flex justify-between text-xs">
+                                  <span className="text-[#52627A]">{bar.label}</span>
+                                  <span className="font-mono font-semibold text-[#090E1A]">{bar.val}</span>
+                                </div>
+                                <div className="h-2 rounded-full bg-[#EEF2F7] overflow-hidden">
+                                  <div className="h-full rounded-full bg-[#0062D1]" style={{ width: `${bar.pct}%` }} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="pt-3 border-t border-[#E9EEF5] flex items-center justify-between text-xs text-[#52627A]">
+                            <span>Tenant Isolation</span>
+                            <span className="font-semibold text-[#090E1A]">Verified</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <Link
+                        to={activeModule.id === 'pipeline' ? '/explore/pipeline' : '/explore/capabilities'}
+                        className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0062D1] hover:underline"
+                      >
+                        <span>Open Interactive Deep Dive</span>
+                        <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : null}
+
+        {/* WORKFLOW VIEW */}
+        {view === 'workflow' ? (
+          <div>
+            <SubViewHeader
+              crumb="Workflow"
+              title="One customer and billing ledger from lead capture to SLA close"
+              subtitle="Every spreadsheet import, Kanban stage transition, discount approval, GST split, and portal sign-off passes through structured governance gates."
+              onBackHome={() => navigateView('home')}
+            />
+            <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-12 lg:py-16">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* 01. End-to-End Lifecycle */}
+                <article className="lg:col-span-2 bg-white border border-[#DCE3EE] rounded-2xl p-7 flex flex-col justify-between gap-6">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                      <span className="text-xs font-semibold text-[#0062D1]">01. End-to-End Revenue &amp; Delivery Lifecycle</span>
+                      <span className="text-xs font-mono tabular-nums font-semibold text-[#D92D4B]">{activeStage.metric}</span>
+                    </div>
+
+                    <div
+                      role="tablist"
+                      aria-label="Workflow lifecycle stages"
+                      className="flex flex-wrap gap-1.5 p-1 bg-[#F6F8FB] border border-[#DCE3EE] rounded-xl mb-6"
+                    >
+                      {WORKFLOW_STAGES.map((s) => {
+                        const sel = s.id === activeStage.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={sel}
+                            onClick={() => setWorkflowTab(s.id)}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              sel ? 'bg-[#090E1A] text-white' : 'text-[#52627A] hover:text-[#090E1A]'
+                            }`}
+                          >
+                            {s.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <h2 className="text-xl sm:text-2xl font-bold text-[#090E1A] mb-2.5">{activeStage.title}</h2>
+                    <p className="text-sm text-[#334155] leading-relaxed max-w-[65ch]">{activeStage.summary}</p>
+                  </div>
+
+                  <div className="pt-4 border-t border-[#E9EEF5] flex flex-wrap items-center justify-between gap-3 text-xs text-[#52627A]">
+                    <span>
+                      Governance Gate: <strong className="font-semibold text-[#090E1A]">{activeStage.gate}</strong>
+                    </span>
+                    <span className="font-medium text-[#0062D1]">Auditable 6-Stage Flow</span>
+                  </div>
+                </article>
+
+                {/* 02. Rep Cadence & Capacity */}
+                <article className="lg:col-span-1 bg-[#F8FAFC] border border-[#DCE3EE] rounded-2xl p-7 flex flex-col justify-between gap-6">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#D92D4B] mb-3">
+                      <Layers size={16} />
+                      <span>02. Rep Cadence &amp; Territory Routing</span>
+                    </div>
+                    <h2 className="text-lg font-bold text-[#090E1A] mb-2.5">Balanced rep capacity &amp; lead allocation</h2>
+                    <p className="text-sm text-[#334155] leading-relaxed mb-4">
+                      Distribute inbound and spreadsheet-imported leads across regional sales territories while tracking daily outreach touchpoints and response SLAs.
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-[#DCE3EE] flex items-center justify-between text-xs text-[#52627A]">
+                    <span>Automated Allocation</span>
+                    <span className="font-semibold text-[#090E1A]">Zero Dropped Leads</span>
+                  </div>
+                </article>
+
+                {/* 03. Dual-Portal Governance */}
+                <article className="lg:col-span-1 bg-[#F8FAFC] border border-[#DCE3EE] rounded-2xl p-7 flex flex-col justify-between gap-6">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#0062D1] mb-3">
+                      <ShieldCheck size={16} />
+                      <span>03. Dual-Portal Governance</span>
+                    </div>
+                    <h2 className="text-lg font-bold text-[#090E1A] mb-2.5">Internal CRM &amp; isolated customer portal</h2>
+                    <p className="text-sm text-[#334155] leading-relaxed mb-4">
+                      Sales, finance, delivery teams, and client stakeholders operate from the same underlying records—governed by multi-tenant RBAC boundaries.
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-[#DCE3EE] flex items-center justify-between text-xs text-[#52627A]">
+                    <span>Granular Role Matrix</span>
+                    <span className="font-semibold text-[#090E1A]">Full Audit Trail</span>
+                  </div>
+                </article>
+
+                {/* 04. Complete Governance Checklist */}
+                <article className="lg:col-span-2 bg-white border border-[#DCE3EE] rounded-2xl p-7 flex flex-col justify-between gap-6">
+                  <div>
+                    <p className="text-xs font-semibold text-[#0062D1] mb-2">04. Complete Governance Checklist</p>
+                    <h2 className="text-lg sm:text-xl font-bold text-[#090E1A] mb-4">
+                      Every stage links directly to immutable audit logs
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {WORKFLOW_STAGES.map((stage) => (
+                        <button
+                          key={stage.id}
+                          type="button"
+                          onClick={() => setWorkflowTab(stage.id)}
+                          className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                            stage.id === activeStage.id
+                              ? 'bg-[#F0F7FF] border-[#0062D1]'
+                              : 'bg-[#F8FAFC] border-[#DCE3EE] hover:border-[#60A5FA]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[#090E1A]">{stage.label}</p>
+                          <p className="text-[11px] text-[#52627A] mt-1 leading-snug">{stage.gate}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="pt-4 border-t border-[#E9EEF5] flex flex-wrap items-center justify-between gap-4">
+                    <span className="text-xs text-[#52627A]">
+                      Explore how this workflow connects with Excel, Google Sheets, and GST ledgers.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigateView('integrations')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0062D1] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      <span>View Integrations</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
+        ) : null}
+
+        {/* INDUSTRIES VIEW (Dark Obsidian Band) */}
+        {view === 'industries' ? (
+          <div className="bg-[#090E1A] text-white">
+            <SubViewHeader
+              crumb="Industries"
+              title="Configured for commercial & delivery teams across every sector"
+              subtitle="Select an industry operating model below to inspect how Flo360 adapts lead allocation, quote approvals, GST tax rules, and client portals."
+              onBackHome={() => navigateView('home')}
+              dark
+            />
+            <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-12 lg:py-16">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start mb-12 pb-12 border-b border-white/12">
+                <div className="lg:col-span-5 space-y-5">
+                  <p className="text-xs font-semibold text-[#38BDF8]">Operating Models</p>
+                  <div role="tablist" aria-label="Industries served" className="flex flex-col gap-2">
+                    {INDUSTRY_MODELS.map((ind) => {
+                      const active = ind.id === activeIndustry.id;
+                      return (
+                        <button
+                          key={ind.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setIndustryTab(ind.id)}
+                          className={`w-full text-left px-4 py-3 text-sm font-semibold rounded-xl transition-colors flex items-center justify-between gap-3 cursor-pointer ${
+                            active ? 'bg-[#0062D1] text-white' : 'bg-white/6 text-[#CBD5E1] hover:bg-white/12 hover:text-white'
+                          }`}
+                        >
+                          <span>{ind.name}</span>
+                          <ArrowRight size={16} className="shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 bg-[#111827] border border-white/12 rounded-2xl p-7 sm:p-9">
+                  <p className="text-xs font-semibold text-[#38BDF8] mb-2">{activeIndustry.name}</p>
+                  <h2 className="text-xl sm:text-2xl font-bold text-white mb-3">{activeIndustry.headline}</h2>
+                  <p className="text-sm sm:text-base text-[#E2E8F0] leading-relaxed mb-6">{activeIndustry.detail}</p>
+                  <ul className="space-y-3 text-sm text-white pt-5 border-t border-white/12">
+                    {activeIndustry.highlights.map((h) => (
+                      <li key={h} className="flex items-start gap-2.5">
+                        <Check size={16} className="text-[#FB7185] mt-1 shrink-0" />
+                        <span>{h}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-7 pt-5 border-t border-white/12 flex flex-wrap items-center justify-between gap-4">
+                    <span className="text-xs text-[#94A3B8]">Configure pipelines, GST tax splits, and SLAs around your sector.</span>
+                    <button
+                      type="button"
+                      onClick={() => navigateView('walkthrough')}
+                      className="min-h-[40px] inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-[#0062D1] hover:bg-[#0284C7] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <span>Schedule Industry Walkthrough</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Executive Proof Quotes */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <blockquote className="bg-[#111827] border border-white/12 rounded-2xl p-7 flex flex-col justify-between">
+                  <p className="text-sm sm:text-base text-[#F1F5F9] leading-relaxed mb-6">
+                    “Before consolidating onto Flo360, our regional managers manually merged Excel lead sheets every Friday and finance re-typed PDF quotes into billing. Now spreadsheets ingest in seconds, approvals run cleanly, and GST invoices go out the same day.”
+                  </p>
+                  <footer className="pt-4 border-t border-white/12 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-semibold text-white">Raghav Deshmukh</p>
+                      <p className="text-xs text-[#94A3B8]">VP Commercial Operations · Veritas Precision Group</p>
+                    </div>
+                    <span className="text-xs font-semibold text-[#FB7185] font-mono tabular-nums">+142% Pipeline in 90 Days</span>
+                  </footer>
+                </blockquote>
+
+                <blockquote className="bg-[#111827] border border-white/12 rounded-2xl p-7 flex flex-col justify-between">
+                  <p className="text-sm sm:text-base text-[#F1F5F9] leading-relaxed mb-6">
+                    “Passing exact commercial scope from sales to operations and billing has completely changed our delivery margin and receivables close. Every UAT milestone, GST split, and support SLA lives on one shared customer record.”
+                  </p>
+                  <footer className="pt-4 border-t border-white/12 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-semibold text-white">Kavita Iyer</p>
+                      <p className="text-xs text-[#94A3B8]">Finance Controller · Coreenact Solutions</p>
+                    </div>
+                    <span className="text-xs font-semibold text-[#FB7185] font-mono tabular-nums">5-Day Close → Under 2 Hours</span>
+                  </footer>
+                </blockquote>
+              </div>
+            </section>
+          </div>
+        ) : null}
+
+        {/* INTEGRATIONS VIEW */}
+        {view === 'integrations' ? (
+          <div>
+            <SubViewHeader
+              crumb="Integrations"
+              title="Run standalone in days or plug cleanly into your existing stack"
+              subtitle="Import Excel lead workbooks, sync Google Sheets two-way, automate CGST/SGST/IGST billing, and govern tenant access with zero brittle scripts."
+              onBackHome={() => navigateView('home')}
+            />
+            <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-12 lg:py-16">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {INTEGRATIONS_LIST.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <article
+                      key={item.title}
+                      className="bg-white border border-[#DCE3EE] rounded-2xl p-7 flex flex-col justify-between gap-5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-3 mb-4">
+                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0062D1]">
+                            <Icon size={16} />
+                            <span>{item.tag}</span>
+                          </span>
+                          <Users size={15} className="text-[#94A3B8]" />
+                        </div>
+                        <h2 className="text-lg sm:text-xl font-bold text-[#090E1A] mb-2">{item.title}</h2>
+                        <p className="text-sm text-[#334155] leading-relaxed">{item.desc}</p>
+                      </div>
+                      <div className="pt-4 border-t border-[#E9EEF5] flex items-center justify-between text-xs">
+                        <span className="text-[#52627A]">Built-in Enterprise Connector</span>
+                        <Link to="/explore/capabilities" className="font-semibold text-[#0062D1] hover:underline">
+                          Explore Specs →
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              <div className="mt-8 bg-[#F6F8FB] border border-[#DCE3EE] rounded-2xl p-7 flex flex-wrap items-center justify-between gap-5">
+                <div>
+                  <h3 className="text-lg font-bold text-[#090E1A]">Ready to test Flo360 with your spreadsheets?</h3>
+                  <p className="text-sm text-[#52627A] mt-1">
+                    Book a guided walkthrough configured for your branch structure and GST state codes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateView('walkthrough')}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] rounded-lg transition-colors cursor-pointer"
+                >
+                  <span>Schedule Discovery Call</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </section>
+          </div>
+        ) : null}
+
+        {/* WALKTHROUGH / DISCOVERY CALL VIEW */}
+        {view === 'walkthrough' ? (
+          <div>
+            <SubViewHeader
+              crumb="Walkthrough"
+              title="Schedule a tailored Flo360 discovery walkthrough"
+              subtitle="Share your commercial team size and workflow priorities. Your request routes straight to Super Admin approval for a live guided workspace."
+              onBackHome={() => navigateView('home')}
+            />
+            <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-12 lg:py-16">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+                <div className="lg:col-span-5 space-y-6">
+                  <div className="bg-[#F6F8FB] border border-[#DCE3EE] rounded-2xl p-7 space-y-4">
+                    <div className="text-xs font-semibold text-[#0062D1]">7-Day Guided Rollout</div>
+                    <h2 className="text-xl font-bold text-[#090E1A]">What we cover in your session</h2>
+                    <ul className="space-y-3 text-sm text-[#334155]">
+                      <li className="flex items-start gap-2.5">
+                        <Check size={16} className="text-[#0062D1] mt-0.5 shrink-0" />
+                        <span>Live 500-row Excel lead import &amp; duplicate scoring test</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check size={16} className="text-[#0062D1] mt-0.5 shrink-0" />
+                        <span>Weighted Kanban pipeline &amp; multi-tier quotation approval setup</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Check size={16} className="text-[#0062D1] mt-0.5 shrink-0" />
+                        <span>Automated CGST/SGST/IGST invoice generation &amp; customer portal preview</span>
+                      </li>
+                    </ul>
+                    <div className="pt-4 border-t border-[#DCE3EE] flex items-center justify-between text-xs text-[#52627A]">
+                      <span>Already have credentials?</span>
+                      <Link to="/login" className="font-semibold text-[#0062D1] hover:underline">
+                        Client Sign In →
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 bg-white border border-[#DCE3EE] rounded-2xl p-6 sm:p-8 shadow-xs">
+                  {submitted ? (
+                    <div className="py-6 space-y-4">
+                      <div className="w-11 h-11 rounded-xl bg-[#EEF5FF] text-[#0062D1] grid place-items-center">
+                        <Check size={20} />
+                      </div>
+                      <h2 className="text-xl font-bold text-[#090E1A]">
+                        Discovery request submitted for {organization}
+                      </h2>
+                      <p className="text-sm text-[#334155] leading-relaxed">
+                        Thanks, {fullName}. Your workspace request for <strong>{teamSize} seats</strong> focused on{' '}
+                        <strong>{primaryFocus}</strong> has been queued for Super Admin approval. Once approved, sign in with{' '}
+                        <strong>{email}</strong>.
+                      </p>
+                      <div className="pt-2 flex flex-wrap items-center gap-3">
+                        <Link
+                          to="/login"
+                          className="min-h-[40px] inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] rounded-lg"
+                        >
+                          <span>Sign In Once Approved</span>
+                          <ArrowRight size={14} />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubmitted(false);
+                            setFullName('');
+                            setEmail('');
+                            setOrganization('');
+                            setPassword('');
+                            setNotes('');
+                          }}
+                          className="min-h-[40px] px-4 py-2 text-xs font-semibold text-[#334155] border border-[#DCE3EE] rounded-lg hover:bg-[#F6F8FB] cursor-pointer"
+                        >
+                          Submit another request
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleWalkthroughSubmit} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="lead-name" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Full name
+                          </label>
+                          <input
+                            id="lead-name"
+                            type="text"
+                            required
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Priya Menon"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="lead-email" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Work email
+                          </label>
+                          <input
+                            id="lead-email"
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="priya@company.in"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="lead-org" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Organization
+                          </label>
+                          <input
+                            id="lead-org"
+                            type="text"
+                            required
+                            value={organization}
+                            onChange={(e) => setOrganization(e.target.value)}
+                            placeholder="Veritas Precision Pvt Ltd"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="lead-size" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Team size
+                          </label>
+                          <select
+                            id="lead-size"
+                            value={teamSize}
+                            onChange={(e) => setTeamSize(e.target.value)}
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          >
+                            <option value="1-25">1–25 Sales &amp; Delivery Staff</option>
+                            <option value="25-100">25–100 Commercial Team</option>
+                            <option value="100-500">100–500 Multi-Branch Operations</option>
+                            <option value="500+">500+ Enterprise Organization</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="lead-focus" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Primary workflow focus
+                          </label>
+                          <select
+                            id="lead-focus"
+                            value={primaryFocus}
+                            onChange={(e) => setPrimaryFocus(e.target.value)}
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          >
+                            <option value="Pipeline, Quotes & GST Invoicing">Pipeline, Quotes &amp; GST Invoicing</option>
+                            <option value="500-Row Excel Lead Capture & Routing">500-Row Excel Lead Capture &amp; Routing</option>
+                            <option value="Delivery Projects & SLA Customer Portal">Delivery Projects &amp; SLA Customer Portal</option>
+                            <option value="Full Unified Platform & AI Copilot">Full Unified Platform &amp; AI Copilot</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="lead-pass" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                            Workspace password (min 6 chars)
+                          </label>
+                          <input
+                            id="lead-pass"
+                            type="password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Create password"
+                            className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="lead-notes" className="block text-xs font-semibold text-[#090E1A] mb-1.5">
+                          Current workflow context (optional)
+                        </label>
+                        <textarea
+                          id="lead-notes"
+                          rows={3}
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder="Share your Excel templates, GST branches, SLA targets, or integration needs..."
+                          className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15 resize-none"
+                        />
+                      </div>
+
+                      {formError ? (
+                        <div className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-3.5 py-2 text-xs text-[#B91C1C]">
+                          {formError}
+                        </div>
+                      ) : null}
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                      >
+                        <span>{busy ? 'Submitting Request...' : 'Schedule Discovery Call'}</span>
+                        <ArrowRight size={16} />
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : null}
+      </main>
+
+      {/* Quiet ServiceHub Footer */}
+      <footer className="bg-white border-t border-[#E2E8F0]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#52627A]">
           <div className="flex flex-wrap items-center gap-3">
-            <div
-              className="inline-flex items-center p-1 rounded-full"
-              style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
-              role="tablist"
-              aria-label="Homepage pricing billing toggle"
+            <BrandLogo height={22} />
+            <span aria-hidden="true">·</span>
+            <span>Unified CRM, GST Billing &amp; Service Operations</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono">coreenact.com</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-5">
+            <a
+              href="#/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateView('home');
+              }}
+              className={`transition-colors whitespace-nowrap shrink-0 ${
+                view === 'home' ? 'text-[#0062D1] font-semibold' : 'hover:text-[#090E1A]'
+              }`}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pricingBilling === 'annual'}
-                onClick={() => setPricingBilling('annual')}
-                className="px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer"
-                style={{
-                  background: pricingBilling === 'annual' ? 'var(--ink)' : 'transparent',
-                  color: pricingBilling === 'annual' ? 'var(--surface)' : 'var(--ink-soft)',
+              Home
+            </a>
+            {NAV_VIEWS.map((item) => (
+              <a
+                key={item.id}
+                href={`#/${item.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateView(item.id);
                 }}
+                className={`transition-colors whitespace-nowrap shrink-0 ${
+                  view === item.id ? 'text-[#0062D1] font-semibold' : 'hover:text-[#090E1A]'
+                }`}
               >
-                Annual billing
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pricingBilling === 'monthly'}
-                onClick={() => setPricingBilling('monthly')}
-                className="px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer"
-                style={{
-                  background: pricingBilling === 'monthly' ? 'var(--ink)' : 'transparent',
-                  color: pricingBilling === 'monthly' ? 'var(--surface)' : 'var(--ink-soft)',
-                }}
-              >
-                Monthly billing
-              </button>
-            </div>
-            <Link to="/pricing" className="btn btn-sm whitespace-nowrap">
-              Compare all features &amp; add-ons <ArrowRight size={13} />
+                {item.label}
+              </a>
+            ))}
+            <Link to="/pricing" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">
+              Pricing
+            </Link>
+            <Link to={me ? '/' : '/login'} className="font-semibold text-[#0062D1] hover:underline whitespace-nowrap shrink-0">
+              {me ? 'Open Workspace' : 'Client Sign In'}
             </Link>
           </div>
         </div>
-
-        <PricingPlanCards plans={pricingCatalog.plans} billing={pricingBilling} compact />
-
-        <p className="mt-5 text-[12px] muted text-center">
-          {pricingCatalog.gstNote}
-        </p>
-      </section>
-
-      {/* Lead Capture / Demo Request Section */}
-      <section id="demo-request" className="max-w-[1520px] mx-auto px-3 sm:px-5 py-8">
-        <div className="card card-pad grid grid-cols-1 lg:grid-cols-[1fr_1fr] gap-8 items-center">
-          <div>
-            <div className="text-[12.5px] font-semibold muted mb-2">7-Day Guided Launch</div>
-            <h2
-              className="text-[26px] sm:text-[32px] font-bold tracking-tight leading-tight"
-              style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
-            >
-              Register for your guided Flo360 sandbox.
-            </h2>
-            <p className="mt-3 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
-              Submit your company details below. Your request goes straight to our Super Admin for approval and workspace role setup.
-            </p>
-            <LaunchTimelineGraphic isDark={theme === 'dark'} />
-          </div>
-
-          {submitted ? (
-            <div className="rounded-2xl p-6 flo-enter" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
-              <div className="text-[18px] font-semibold" style={{ fontFamily: 'var(--display)' }}>
-                Registration sent for Super Admin approval
-              </div>
-              <p className="mt-2 text-[13.5px]" style={{ color: 'var(--ink-soft)' }}>
-                Thanks, {leadName}. Your registration for <strong>{leadCompany}</strong> ({teamSize} seats) is now in the Super Admin queue. Once approved, sign in using <strong>{leadEmail}</strong>.
-              </p>
-              <div className="mt-5 flex items-center gap-3 flex-wrap">
-                <Link to="/login" className="btn btn-primary btn-sm">
-                  Sign in once approved <ArrowRight size={14} />
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    setSubmitted(false);
-                    setLeadName('');
-                    setLeadEmail('');
-                    setLeadCompany('');
-                    setLeadPassword('');
-                  }}
-                >
-                  Submit another
-                </button>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleDemoSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="label" htmlFor="landing-name">Full name</label>
-                  <input
-                    id="landing-name"
-                    className="input"
-                    placeholder="Priya Menon"
-                    value={leadName}
-                    onChange={(e) => setLeadName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="landing-email">Work email</label>
-                  <input
-                    id="landing-email"
-                    type="email"
-                    className="input"
-                    placeholder="priya@company.in"
-                    value={leadEmail}
-                    onChange={(e) => setLeadEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div>
-                  <label className="label" htmlFor="landing-company">Company name</label>
-                  <input
-                    id="landing-company"
-                    className="input"
-                    placeholder="Veritas Precision Pvt Ltd"
-                    value={leadCompany}
-                    onChange={(e) => setLeadCompany(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="landing-seats">Sales team size</label>
-                  <select
-                    id="landing-seats"
-                    className="select"
-                    value={teamSize}
-                    onChange={(e) => setTeamSize(e.target.value)}
-                  >
-                    <option value="1-25">1 – 25 reps</option>
-                    <option value="25-100">25 – 100 reps</option>
-                    <option value="100-500">100 – 500 reps</option>
-                    <option value="500+">500+ reps</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="landing-pass">Password</label>
-                  <input
-                    id="landing-pass"
-                    type="password"
-                    className="input"
-                    placeholder="Min 6 chars"
-                    value={leadPassword}
-                    onChange={(e) => setLeadPassword(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {formError ? (
-                <div className="rounded-xl px-3.5 py-2 text-[12.5px]" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                  {formError}
-                </div>
-              ) : null}
-
-              <button type="submit" className="btn btn-primary w-full h-11" disabled={submitting}>
-                {submitting ? 'Submitting for approval…' : 'Register for Demo Approval'} <ArrowRight size={15} />
-              </button>
-            </form>
-          )}
-        </div>
-      </section>
-    </MarketingLayout>
+      </footer>
+    </div>
   );
 }

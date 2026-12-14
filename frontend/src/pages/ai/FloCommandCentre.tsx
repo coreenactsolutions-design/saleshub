@@ -426,7 +426,7 @@ export default function FloCommandCentre() {
                 <div className="flex items-center gap-2.5">
                   <span
                     className="grid place-items-center rounded-xl shrink-0"
-                    style={{ width: 30, height: 30, background: '#212327', color: '#b9e458' }}
+                    style={{ width: 30, height: 30, background: '#090E1A', color: '#38BDF8' }}
                   >
                     <Sparkles size={15} />
                   </span>
@@ -505,7 +505,7 @@ export default function FloCommandCentre() {
                         className="rounded-2xl px-4 py-3 text-[13.5px] leading-relaxed max-w-[92%]"
                         style={
                           t.role === 'user'
-                            ? { background: '#212327', color: '#ffffff' }
+                            ? { background: '#0062D1', color: '#ffffff' }
                             : { background: 'var(--surface-3)', border: '1px solid var(--line)', color: 'var(--ink)' }
                         }
                       >

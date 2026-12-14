@@ -236,7 +236,7 @@ export default function AdminPricing() {
               className="text-left rounded-2xl p-4 transition-all cursor-pointer"
               style={{
                 background: active ? 'var(--surface)' : 'var(--surface-2)',
-                border: active ? '2px solid var(--ink)' : '1px solid var(--line)',
+                border: active ? '2px solid var(--brand)' : '1px solid var(--line)',
               }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -246,7 +246,7 @@ export default function AdminPricing() {
                 {p.isPopular ? (
                   <span
                     className="text-[10px] font-bold uppercase px-2 py-0.5 rounded"
-                    style={{ background: '#b9e458', color: '#1a2d08' }}
+                    style={{ background: '#EEF5FF', color: '#0062D1', border: '1px solid #C6DFFA' }}
                   >
                     Popular
                   </span>
@@ -529,9 +529,9 @@ export default function AdminPricing() {
                     onClick={() => toggleModule(mod.key)}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer"
                     style={{
-                      background: enabled ? 'var(--ink)' : 'var(--surface-2)',
-                      color: enabled ? 'var(--surface)' : 'var(--ink-soft)',
-                      border: '1px solid var(--line)',
+                      background: enabled ? 'var(--brand)' : 'var(--surface-2)',
+                      color: enabled ? '#ffffff' : 'var(--ink-soft)',
+                      border: enabled ? '1px solid var(--brand)' : '1px solid var(--line)',
                     }}
                   >
                     {enabled ? '✓ ' : '+ '}

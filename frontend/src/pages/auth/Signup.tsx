@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Check, CheckCircle2, Lock, Mail, Sparkles, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Lock, Mail, Sparkles, User } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { ServiceHubHeroCanvas } from '@/components/marketing/ServiceHubHeroCanvas';
 import {
   type BillingCycle,
   FALLBACK_PRICING_CATALOG,
@@ -61,207 +62,264 @@ export default function Signup() {
   };
 
   return (
-    <div className="login-wrap">
-      <div className="login-art">
-        <div className="grid-lines" />
-        <div className="relative">
-          <Link to="/welcome" className="inline-flex flex-col items-start gap-1 text-white no-underline">
+    <div
+      className="min-h-screen bg-[#FFFFFF] text-[#090E1A] grid grid-cols-1 lg:grid-cols-12"
+      style={{ fontFamily: '"Plus Jakarta Sans", var(--font)' }}
+    >
+      {/* Left Architectural Brand Column */}
+      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between bg-[#090E1A] text-white p-10 xl:p-12">
+        <div className="absolute inset-0 opacity-75">
+          <ServiceHubHeroCanvas playing activeChapter={1} />
+        </div>
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ background: 'linear-gradient(160deg, rgba(9,14,26,0.88) 0%, rgba(9,14,26,0.74) 55%, rgba(9,14,26,0.92) 100%)' }}
+        />
+
+        <div className="relative z-10">
+          <Link to="/welcome" className="inline-flex flex-col items-start gap-2 text-white no-underline">
             <BrandLogo height={34} inverted />
-            <div className="text-[11.5px] pl-0.5" style={{ color: '#94a3b8' }}>by Coreenact Solutions</div>
+            <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#38BDF8]">
+              by Coreenact Solutions
+            </span>
           </Link>
         </div>
 
-        <div className="relative max-w-[440px]">
-          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium mb-4" style={{ color: '#b9e458' }}>
+        <div className="relative z-10 max-w-md space-y-5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#38BDF8]">
             <Sparkles size={13} /> {catalog.trialDays}-day free trial · Starts at {formatRupees(catalog.startingPrice)}/user/mo
           </div>
-          <h1 className="serif text-[40px] leading-[1.08] text-white">
+          <h2
+            className="text-3xl xl:text-4xl leading-[1.1] font-bold text-white"
+            style={{ fontFamily: '"Bricolage Grotesque", var(--display)', textWrap: 'balance' }}
+          >
             Launch your isolated workspace in seconds.
-          </h1>
-          <p className="mt-4 text-[14px] leading-relaxed" style={{ color: '#cbd5e1' }}>
+          </h2>
+          <p className="text-sm leading-relaxed text-[#CBD5E1]">
             Multi-tenant CRM with GST billing, Google Sheets two-way sync, and embedded flo AI — no credit card required during your 14-day free trial.
           </p>
+          <ul className="space-y-2.5 text-sm text-[#E2E8F0]">
+            {[
+              'Tenant-isolated PostgreSQL & RBAC permission boundaries',
+              'Full Professional capabilities active throughout trial',
+              'Switch plans or upgrade seamlessly anytime',
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2.5">
+                <CheckCircle2 size={16} className="text-[#38BDF8] shrink-0 mt-0.5" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="relative text-[11.5px]" style={{ color: '#64748b' }}>
-          Multi-tenant SaaS · Isolated data boundary · Prices exclude applicable GST
+        <div className="relative z-10 pt-6 border-t border-white/15 flex items-center justify-between text-xs text-[#94A3B8]">
+          <span>Multi-tenant SaaS · Isolated data boundary</span>
+          <span>Prices exclude GST</span>
         </div>
-      </div>
+      </aside>
 
-      <div className="flex items-center justify-center px-6 py-10" style={{ background: 'var(--surface)' }}>
-        <div className="w-full max-w-[460px]">
-          <div className="lg:hidden mb-5">
-            <BrandLogo height={30} />
+      {/* Right Trial Application Column */}
+      <div className="lg:col-span-7 flex flex-col justify-between bg-[#FFFFFF] px-5 sm:px-10 lg:px-14 py-6 sm:py-8">
+        <header className="flex items-center justify-between gap-4">
+          <Link
+            to="/welcome"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52627A] hover:text-[#0062D1] transition-colors"
+          >
+            <ArrowLeft size={14} /> Back to Overview
+          </Link>
+          <div className="flex items-center gap-4 text-xs font-semibold">
+            <Link to="/pricing" className="text-[#52627A] hover:text-[#090E1A]">Compare Plans</Link>
+            <Link to="/login" className="text-[#0062D1] hover:underline">Sign In</Link>
           </div>
-          <ApiBanner />
+        </header>
 
-          {submitted ? (
-            <div className="card card-pad space-y-3" style={{ background: 'var(--surface-2)' }}>
-              <div className="flex items-center gap-2" style={{ color: 'var(--success)' }}>
-                <CheckCircle2 size={20} />
-                <span className="text-[16px] font-semibold">14-day trial request submitted</span>
-              </div>
-              <p className="text-[13.5px] leading-relaxed muted">
-                Your 14-day <strong>{activePlan?.name}</strong> ({billingCycle}) trial request for{' '}
-                <strong>{workspaceName}</strong> has been sent to our Super Admin for approval.
-              </p>
-              <p className="text-[13px] muted">
-                Once approved, you will receive a confirmation email at <strong>{email}</strong> and can sign in immediately.
-              </p>
-              <div className="pt-2">
-                <Link to="/login" className="btn btn-primary w-full justify-center">
-                  Go to Sign in <ArrowRight size={15} />
-                </Link>
-              </div>
+        <main className="my-auto py-8 flex items-center justify-center">
+          <div className="w-full max-w-[470px] [&_img.brand-logo-img]:!filter-none">
+            <div className="lg:hidden mb-5">
+              <BrandLogo height={30} />
             </div>
-          ) : (
-            <>
-              <h2 className="text-[24px] font-semibold tracking-[-0.02em]">Start your 14-day free trial</h2>
-              <p className="text-[13px] muted mt-1">
-                Includes Professional features during your 14-day trial. No credit card required.
-              </p>
+            <ApiBanner />
 
-              <form onSubmit={submit} className="mt-5 space-y-3.5">
-                <div>
-                  <label className="label">Company / Workspace name</label>
-                  <input
-                    className="input"
-                    value={workspaceName}
-                    onChange={(e) => setWorkspaceName(e.target.value)}
-                    placeholder="Acme Industries Pvt Ltd"
-                    required
-                  />
+            {submitted ? (
+              <div className="rounded-2xl bg-[#F6F8FB] border border-[#DCE3EE] p-6 space-y-3">
+                <div className="flex items-center gap-2 text-[#047857]">
+                  <CheckCircle2 size={20} />
+                  <span className="text-base font-bold">14-day trial request submitted</span>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">Your full name</label>
-                    <div className="relative">
-                      <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
-                      <input
-                        className="input pl-9"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Priya Menon"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="label">Work email</label>
-                    <div className="relative">
-                      <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
-                      <input
-                        className="input pl-9"
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@company.in"
-                        required
-                      />
-                    </div>
-                  </div>
+                <p className="text-sm leading-relaxed text-[#334155]">
+                  Your 14-day <strong>{activePlan?.name}</strong> ({billingCycle}) trial request for{' '}
+                  <strong>{workspaceName}</strong> has been sent to our Super Admin for approval.
+                </p>
+                <p className="text-xs text-[#52627A]">
+                  Once approved, you will receive a confirmation email at <strong>{email}</strong> and can sign in immediately.
+                </p>
+                <div className="pt-2">
+                  <Link
+                    to="/login"
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] rounded-lg transition-colors"
+                  >
+                    Go to Sign in <ArrowRight size={15} />
+                  </Link>
                 </div>
+              </div>
+            ) : (
+              <>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0062D1]">
+                  14-Day Free Trial
+                </div>
+                <h1
+                  className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-[#090E1A]"
+                  style={{ fontFamily: '"Bricolage Grotesque", var(--display)' }}
+                >
+                  Start your workspace trial
+                </h1>
+                <p className="text-sm text-[#52627A] mt-1">
+                  Includes Professional features during your 14-day trial. No credit card required.
+                </p>
 
-                <div>
-                  <label className="label">Password</label>
-                  <div className="relative">
-                    <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ink-muted)' }} />
+                <form onSubmit={submit} className="mt-5 space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#334155] mb-1.5">Company / Workspace name</label>
                     <input
-                      className="input pl-9"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      minLength={8}
+                      className="w-full h-10 px-3.5 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                      value={workspaceName}
+                      onChange={(e) => setWorkspaceName(e.target.value)}
+                      placeholder="Acme Industries Pvt Ltd"
                       required
                     />
                   </div>
-                </div>
 
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label className="label mb-0">Select plan (free for 14 days)</label>
-                    <div
-                      className="inline-flex items-center p-0.5 rounded-full text-[11px]"
-                      style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setBillingCycle('annual')}
-                        className="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer"
-                        style={{
-                          background: billingCycle === 'annual' ? 'var(--ink)' : 'transparent',
-                          color: billingCycle === 'annual' ? 'var(--surface)' : 'var(--ink-soft)',
-                        }}
-                      >
-                        Annual
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBillingCycle('monthly')}
-                        className="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer"
-                        style={{
-                          background: billingCycle === 'monthly' ? 'var(--ink)' : 'transparent',
-                          color: billingCycle === 'monthly' ? 'var(--surface)' : 'var(--ink-soft)',
-                        }}
-                      >
-                        Monthly
-                      </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#334155] mb-1.5">Your full name</label>
+                      <div className="relative">
+                        <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
+                        <input
+                          className="w-full h-10 pl-9 pr-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Priya Menon"
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#334155] mb-1.5">Work email</label>
+                      <div className="relative">
+                        <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
+                        <input
+                          className="w-full h-10 pl-9 pr-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="you@company.in"
+                          required
+                        />
+                      </div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {catalog.plans.map((p) => {
-                      const active = plan === p.code;
-                      const unitPrice = billingCycle === 'annual' ? p.annualPricePerUser : p.monthlyPricePerUser;
-                      return (
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#334155] mb-1.5">Password</label>
+                    <div className="relative">
+                      <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
+                      <input
+                        className="w-full h-10 pl-9 pr-3 text-sm bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg text-[#090E1A] placeholder:text-[#64748B] focus:outline-none focus:bg-white focus:border-[#0062D1] focus:ring-2 focus:ring-[#0062D1]/15"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        minLength={8}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-semibold text-[#334155]">Select plan (free for 14 days)</label>
+                      <div className="inline-flex items-center p-0.5 rounded-full text-[11px] bg-[#F1F5F9] border border-[#DCE3EE]">
                         <button
                           type="button"
-                          key={p.code}
-                          onClick={() => setPlan(p.code)}
-                          className="text-left rounded-lg p-2.5 transition-all cursor-pointer"
-                          style={{
-                            border: active ? '1.5px solid var(--brand)' : '1px solid var(--line)',
-                            background: active ? 'var(--brand-soft)' : 'var(--surface-2)',
-                          }}
+                          onClick={() => setBillingCycle('annual')}
+                          className={`px-2.5 py-0.5 rounded-full font-semibold cursor-pointer transition-colors ${
+                            billingCycle === 'annual' ? 'bg-[#090E1A] text-white' : 'text-[#52627A]'
+                          }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[12.5px] font-semibold">{p.shortName}</span>
-                            {active ? <Check size={13} style={{ color: 'var(--brand)' }} /> : null}
-                          </div>
-                          <div className="text-[12px] font-semibold mt-0.5 tabular-nums">
-                            {p.isCustom ? 'Custom pricing' : `${formatRupees(unitPrice)} /user/mo`}
-                          </div>
-                          <div className="text-[10.5px] muted">
-                            {p.isPopular ? 'Most popular' : `Up to ${p.maxUsers} users`}
-                          </div>
+                          Annual
                         </button>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          onClick={() => setBillingCycle('monthly')}
+                          className={`px-2.5 py-0.5 rounded-full font-semibold cursor-pointer transition-colors ${
+                            billingCycle === 'monthly' ? 'bg-[#090E1A] text-white' : 'text-[#52627A]'
+                          }`}
+                        >
+                          Monthly
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {catalog.plans.map((p) => {
+                        const active = plan === p.code;
+                        const unitPrice = billingCycle === 'annual' ? p.annualPricePerUser : p.monthlyPricePerUser;
+                        return (
+                          <button
+                            type="button"
+                            key={p.code}
+                            onClick={() => setPlan(p.code)}
+                            className={`text-left rounded-lg p-2.5 transition-all cursor-pointer border ${
+                              active
+                                ? 'bg-[#EEF5FF] border-[#0062D1] ring-1 ring-[#0062D1]/20'
+                                : 'bg-[#F8FAFC] border-[#DCE3EE] hover:border-[#CBD5E1]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[12.5px] font-semibold text-[#090E1A]">{p.shortName}</span>
+                              {active ? <Check size={13} className="text-[#0062D1]" /> : null}
+                            </div>
+                            <div className="text-[12px] font-semibold mt-0.5 tabular-nums text-[#090E1A]">
+                              {p.isCustom ? 'Custom pricing' : `${formatRupees(unitPrice)} /user/mo`}
+                            </div>
+                            <div className="text-[10.5px] text-[#52627A]">
+                              {p.isPopular ? 'Most popular' : `Up to ${p.maxUsers} users`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-[11.5px] text-[#64748B] mt-1">{activePlan?.tagline}</div>
                   </div>
-                  <div className="hint mt-1">{activePlan?.tagline}</div>
-                </div>
 
-                {error ? (
-                  <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
-                    {error}
-                  </div>
-                ) : null}
+                  {error ? (
+                    <div className="rounded-lg bg-[#FFF1F3] border border-[#FECDD6] px-3 py-2 text-xs font-medium text-[#9F1239]">
+                      {error}
+                    </div>
+                  ) : null}
 
-                <button className="btn btn-primary w-full" disabled={busy}>
-                  {busy ? 'Submitting request…' : `Start 14-day free trial`} <ArrowRight size={15} />
-                </button>
-              </form>
-            </>
-          )}
+                  <button
+                    disabled={busy}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0062D1] hover:bg-[#00479E] rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Submitting request…' : 'Start 14-day free trial'} <ArrowRight size={15} />
+                  </button>
+                </form>
+              </>
+            )}
 
-          <div className="mt-4 pt-3 text-[12.5px] flex items-center justify-between" style={{ borderTop: '1px solid var(--line)' }}>
-            <span className="muted">Already have a workspace?</span>
-            <Link to="/login" className="font-semibold hover:underline" style={{ color: 'var(--accent-sky-strong)' }}>
-              Sign in →
-            </Link>
+            <div className="mt-5 pt-4 border-t border-[#E2E8F0] text-xs flex items-center justify-between">
+              <span className="text-[#52627A]">Already have a workspace?</span>
+              <Link to="/login" className="font-semibold text-[#0062D1] hover:underline">
+                Sign in →
+              </Link>
+            </div>
           </div>
-        </div>
+        </main>
+
+        <footer className="text-xs text-[#64748B] flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[#F1F5F9]">
+          <span>Multi-tenant SaaS · Isolated Data Boundary</span>
+          <span className="font-mono">coreenact.com</span>
+        </footer>
       </div>
     </div>
   );

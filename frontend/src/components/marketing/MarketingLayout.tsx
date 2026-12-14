@@ -23,106 +23,123 @@ export function MarketingLayout({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}>
-      {/* Top Bar Contract: 3 zones — Wordmark | 4 concise single-line nav links | 1 primary CTA */}
-      <div className="sticky top-0 z-40 px-2.5 sm:px-5 pt-2 w-full">
-        <header
-          className="w-full min-w-0 max-w-[1520px] mx-auto flex items-center justify-between gap-2 sm:gap-6 lg:gap-8 px-2.5 sm:px-5 h-14 sm:h-16 rounded-2xl"
-          style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-sm)' }}
-        >
+    <div
+      className="min-h-screen flex flex-col bg-[#F6F8FB] text-[#090E1A] overflow-x-clip [&_img.brand-logo-img]:!filter-none"
+      style={{ fontFamily: '"Plus Jakarta Sans", var(--font)' }}
+    >
+      {/* ServiceHub Sticky Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 h-[72px] flex items-center justify-between gap-8">
           <Link
             to="/welcome"
-            className="flex items-center min-w-0 shrink"
+            className="inline-flex items-center whitespace-nowrap shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1]"
             aria-label="Flo360 home"
           >
-            <BrandLogo height={24} className="sm:hidden max-w-full" />
-            <BrandLogo height={30} className="hidden sm:block" />
+            <BrandLogo height={30} />
           </Link>
 
           <nav
             aria-label="Primary marketing navigation"
-            className="hidden md:flex items-center gap-6 lg:gap-7 text-[13.5px] font-medium"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#334155]"
           >
+            <Link
+              to="/welcome"
+              className="text-[#334155] hover:text-[#090E1A] hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+            >
+              Overview
+            </Link>
             {NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
-                className="transition-colors whitespace-nowrap shrink-0 hover:underline underline-offset-4"
-                style={({ isActive }) => ({
-                  color: isActive ? 'var(--ink)' : 'var(--ink-soft)',
-                  fontWeight: isActive ? 650 : 500,
-                  textDecorationLine: isActive ? 'underline' : undefined,
-                  textUnderlineOffset: '6px',
-                })}
+                className={({ isActive }) =>
+                  `transition-colors whitespace-nowrap shrink-0 underline-offset-8 ${
+                    isActive
+                      ? 'text-[#0062D1] font-semibold underline decoration-2'
+                      : 'text-[#334155] hover:text-[#090E1A] hover:underline'
+                  }`
+                }
               >
                 {item.label}
               </NavLink>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               to={me ? '/' : '/login'}
-              className="btn btn-primary btn-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3"
+              className="min-h-[40px] inline-flex items-center justify-center px-5 py-2 text-xs font-semibold text-white bg-[#090E1A] hover:bg-[#0062D1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0062D1] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <span className="hidden sm:inline">{me ? 'Open Workspace' : 'Launch Workspace'}</span>
-              <span className="sm:hidden">{me ? 'Workspace' : 'Launch'}</span>
+              <span className="hidden sm:inline">{me ? 'Open Workspace' : 'Client Sign In'}</span>
+              <span className="sm:hidden">{me ? 'Workspace' : 'Sign In'}</span>
             </Link>
             <button
               type="button"
-              className="btn btn-ghost btn-icon btn-sm md:hidden shrink-0"
               onClick={() => setMenuOpen((o) => !o)}
-              aria-label="Toggle navigation menu"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
+              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-[#DCE3EE] text-[#090E1A] hover:bg-[#F6F8FB] cursor-pointer"
             >
               {menuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
           </div>
-        </header>
+        </div>
 
         {menuOpen ? (
           <nav
             aria-label="Mobile marketing navigation"
-            className="md:hidden max-w-[1520px] mx-auto mt-2 p-2 rounded-2xl flex flex-col gap-1"
-            style={{ background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)' }}
+            className="md:hidden border-t border-[#E2E8F0] bg-white px-4 py-3 flex flex-col gap-1"
           >
+            <Link
+              to="/welcome"
+              onClick={() => setMenuOpen(false)}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#334155] hover:bg-[#F6F8FB]"
+            >
+              Overview
+            </Link>
             {NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 onClick={() => setMenuOpen(false)}
-                className="px-3 py-2.5 rounded-xl text-[13.5px] transition-colors"
-                style={({ isActive }) => ({
-                  background: isActive ? 'var(--surface-3)' : 'transparent',
-                  color: isActive ? 'var(--ink)' : 'var(--ink-soft)',
-                  fontWeight: isActive ? 650 : 500,
-                })}
+                className={({ isActive }) =>
+                  `w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium ${
+                    isActive
+                      ? 'bg-[#EEF5FF] text-[#0062D1] font-semibold'
+                      : 'text-[#334155] hover:bg-[#F6F8FB]'
+                  }`
+                }
               >
                 {item.label}
               </NavLink>
             ))}
           </nav>
         ) : null}
-      </div>
+      </header>
 
       <main className="flex-1">{children}</main>
 
-      {/* Quiet Footer */}
-      <footer className="max-w-[1520px] w-full mx-auto px-3 sm:px-5 py-6 mt-4" style={{ borderTop: '1px solid var(--line)' }}>
-        <div className="flex items-center justify-between gap-4 flex-wrap text-[12.5px]" style={{ color: 'var(--ink-muted)' }}>
-          <Link to="/welcome" className="flex items-center gap-2.5 font-semibold" style={{ color: 'var(--ink)', fontFamily: 'var(--display)' }}>
+      {/* Quiet ServiceHub Footer */}
+      <footer className="bg-white border-t border-[#E2E8F0]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#52627A]">
+          <Link to="/welcome" className="flex flex-wrap items-center gap-3 text-[#090E1A]">
             <BrandLogo height={22} />
-            <span className="muted font-normal">· Enterprise Sales &amp; Commercial Operations</span>
+            <span aria-hidden="true" className="text-[#94A3B8]">·</span>
+            <span className="text-[#52627A]">Unified CRM, GST Billing &amp; Service Operations</span>
+            <span aria-hidden="true" className="text-[#94A3B8]">·</span>
+            <span className="font-mono text-[#52627A]">coreenact.com</span>
           </Link>
-          <div className="flex items-center gap-6 flex-wrap">
-            <Link to="/explore/pipeline" className="hover:underline">Pipeline</Link>
-            <Link to="/explore/capabilities" className="hover:underline">Capabilities</Link>
-            <Link to="/pricing" className="hover:underline">Pricing</Link>
-            <Link to="/explore/impact" className="hover:underline">Impact</Link>
-            <Link to="/explore/demo" className="hover:underline">Request Demo</Link>
-            <Link to="/login" className="hover:underline">Sign in</Link>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link to="/welcome" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Overview</Link>
+            <Link to="/explore/pipeline" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Pipeline</Link>
+            <Link to="/explore/capabilities" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Capabilities</Link>
+            <Link to="/pricing" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Pricing</Link>
+            <Link to="/explore/impact" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Impact</Link>
+            <Link to="/explore/demo" className="hover:text-[#090E1A] whitespace-nowrap shrink-0">Request Demo</Link>
+            <Link to={me ? '/' : '/login'} className="font-semibold text-[#0062D1] hover:underline whitespace-nowrap shrink-0">
+              {me ? 'Open Workspace' : 'Client Sign In'}
+            </Link>
           </div>
-          <div>© {new Date().getFullYear()} Flo360. All rights reserved.</div>
         </div>
       </footer>
     </div>

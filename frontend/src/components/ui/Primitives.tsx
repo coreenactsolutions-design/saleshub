@@ -63,7 +63,7 @@ export function KpiCard({
   icon?: React.ReactNode; tone?: 'brand' | 'success' | 'warning' | 'danger' | 'info'; onClick?: () => void;
 }) {
   const toneMap: Record<string, { bg: string; fg: string }> = {
-    brand: { bg: 'var(--surface-3)', fg: 'var(--ink)' },
+    brand: { bg: 'var(--brand-soft)', fg: 'var(--brand)' },
     success: { bg: 'var(--success-soft)', fg: 'var(--success)' },
     warning: { bg: 'var(--warning-soft)', fg: 'var(--warning)' },
     danger: { bg: 'var(--danger-soft)', fg: 'var(--danger)' },
@@ -101,7 +101,7 @@ export function KpiCard({
 export function Progress({ value, tone }: { value: number; tone?: 'green' | 'amber' | 'red' | string }) {
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const color =
-    tone === 'red' ? 'var(--danger)' : tone === 'amber' ? 'var(--accent-amber)' : tone === 'green' ? 'var(--accent-lime)' : 'var(--accent-sky-strong)';
+    tone === 'red' ? 'var(--danger)' : tone === 'amber' ? 'var(--accent-amber)' : tone === 'green' ? 'var(--success)' : 'var(--brand)';
   return (
     <div className="flex items-center gap-2 min-w-[110px]">
       <div style={{ height: 6, flex: 1, background: 'var(--surface-3)', borderRadius: 999, overflow: 'hidden' }}>

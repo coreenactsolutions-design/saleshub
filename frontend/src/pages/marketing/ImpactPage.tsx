@@ -151,7 +151,7 @@ export default function ImpactPage() {
                       onClick={() => setCohort(key)}
                       className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0"
                       style={{
-                        background: active ? '#212327' : 'transparent',
+                        background: active ? '#0062D1' : 'transparent',
                         color: active ? '#ffffff' : 'var(--ink-soft)',
                       }}
                     >
@@ -175,7 +175,7 @@ export default function ImpactPage() {
                         title={`Before Flo360: ${data.beforeSeries[idx]}`}
                         style={{
                           height: `${data.beforeSeries[idx]}%`,
-                          background: '#c9cbc4',
+                          background: '#CBD5E1',
                           animationDelay: `${idx * 40}ms`,
                         }}
                       />
@@ -184,7 +184,7 @@ export default function ImpactPage() {
                         title={`With Flo360: ${data.afterSeries[idx]}`}
                         style={{
                           height: `${data.afterSeries[idx]}%`,
-                          background: idx >= 4 ? '#b9e458' : '#4e80e6',
+                          background: idx >= 4 ? '#0062D1' : '#38BDF8',
                           animationDelay: `${80 + idx * 50}ms`,
                         }}
                       />
@@ -196,13 +196,13 @@ export default function ImpactPage() {
 
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] muted">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#c9cbc4' }} /> Prior spreadsheets
+                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#CBD5E1' }} /> Prior spreadsheets
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#4e80e6' }} /> Flo360 rollout
+                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#38BDF8' }} /> Flo360 rollout
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#b9e458' }} /> Mature velocity
+                  <span className="w-3 h-3 rounded-sm inline-block" style={{ background: '#0062D1' }} /> Mature velocity
                 </span>
               </div>
             </div>
@@ -224,15 +224,15 @@ export default function ImpactPage() {
           </div>
 
           {/* Interactive Revenue & Hours Saved Model */}
-          <div className="card card-pad flex flex-col justify-between" style={{ background: '#212327', color: '#f8fafc', borderColor: '#212327' }}>
+          <div className="card card-pad flex flex-col justify-between" style={{ background: '#090E1A', color: '#f8fafc', borderColor: '#1E293B' }}>
             <div>
-              <div className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: '#b9e458' }}>
+              <div className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: '#38BDF8' }}>
                 <SlidersHorizontal size={14} /> Revenue &amp; Capacity Calculator
               </div>
               <h2 className="mt-2 text-[22px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
                 Calculate annual pipeline upside
               </h2>
-              <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: '#b4b8c2' }}>
+              <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: '#94A3B8' }}>
                 Structured Excel lead qualification and instant quote approvals lift average win rate from 18% to 25%.
               </p>
 
@@ -249,7 +249,7 @@ export default function ImpactPage() {
                     step={10}
                     value={monthlyLeads}
                     onChange={(e) => setMonthlyLeads(Number(e.target.value))}
-                    className="w-full accent-[#b9e458] cursor-pointer"
+                    className="w-full accent-[#38BDF8] cursor-pointer"
                   />
                 </div>
                 <div>
@@ -264,7 +264,7 @@ export default function ImpactPage() {
                     step={25000}
                     value={avgDealValue}
                     onChange={(e) => setAvgDealValue(Number(e.target.value))}
-                    className="w-full accent-[#8ab4f8] cursor-pointer"
+                    className="w-full accent-[#0062D1] cursor-pointer"
                   />
                 </div>
               </div>
@@ -272,27 +272,27 @@ export default function ImpactPage() {
               {/* Visual Ratio Bar */}
               <div className="mt-6 space-y-2.5 text-[12px]">
                 <div className="flex justify-between">
-                  <span style={{ color: '#9ca3af' }}>Current monthly close (18%)</span>
+                  <span style={{ color: '#94A3B8' }}>Current monthly close (18%)</span>
                   <span className="mono">{inrShort(currentMonthlyRev)}</span>
                 </div>
                 <div className="h-3 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                  <div className="h-full rounded-full" style={{ width: '72%', background: '#8ab4f8', transition: 'width 200ms ease' }} />
+                  <div className="h-full rounded-full" style={{ width: '72%', background: '#38BDF8', transition: 'width 200ms ease' }} />
                 </div>
 
                 <div className="flex justify-between pt-1">
-                  <span style={{ color: '#b9e458' }}>Projected with Flo360 (25%)</span>
-                  <span className="mono font-semibold" style={{ color: '#b9e458' }}>{inrShort(projectedMonthlyRev)}</span>
+                  <span style={{ color: '#34D399' }}>Projected with Flo360 (25%)</span>
+                  <span className="mono font-semibold" style={{ color: '#34D399' }}>{inrShort(projectedMonthlyRev)}</span>
                 </div>
                 <div className="h-3 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.1)' }}>
-                  <div className="h-full rounded-full" style={{ width: '100%', background: '#b9e458', transition: 'width 200ms ease' }} />
+                  <div className="h-full rounded-full" style={{ width: '100%', background: '#10B981', transition: 'width 200ms ease' }} />
                 </div>
               </div>
             </div>
 
             <div className="mt-6 pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end" style={{ borderTop: '1px solid rgba(255,255,255,0.12)' }}>
               <div>
-                <div className="text-[11.5px]" style={{ color: '#9ca3af' }}>Annual gain · {hoursSavedMonthly} hrs saved/mo</div>
-                <div className="text-[26px] font-bold mono mt-0.5" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
+                <div className="text-[11.5px]" style={{ color: '#94A3B8' }}>Annual gain · {hoursSavedMonthly} hrs saved/mo</div>
+                <div className="text-[26px] font-bold mono mt-0.5" style={{ color: '#38BDF8', fontFamily: 'var(--display)' }}>
                   +{inrShort(annualGain)}
                 </div>
               </div>
@@ -300,7 +300,7 @@ export default function ImpactPage() {
                 <Link
                   to={me ? '/reports' : '/register'}
                   className="btn h-10 px-4 text-[13px] font-semibold whitespace-nowrap"
-                  style={{ background: '#ffffff', color: '#181a1e', borderColor: '#ffffff' }}
+                  style={{ background: '#0062D1', color: '#ffffff', borderColor: '#0062D1' }}
                 >
                   Open Reports Demo <ArrowRight size={14} />
                 </Link>
@@ -332,7 +332,7 @@ export default function ImpactPage() {
                       className="flex-1 rounded-sm flo-bar-grow"
                       style={{
                         height: `${pt}%`,
-                        background: i === cs.points.length - 1 ? '#b9e458' : '#8ab4f8',
+                        background: i === cs.points.length - 1 ? '#0062D1' : '#38BDF8',
                         animationDelay: `${i * 50}ms`,
                       }}
                     />

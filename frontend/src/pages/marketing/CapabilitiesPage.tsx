@@ -118,13 +118,13 @@ export default function CapabilitiesPage() {
                 onClick={() => setActiveTab(mod.key)}
                 className="text-left p-4 rounded-2xl transition-all duration-200 hover:-translate-y-0.5"
                 style={{
-                  background: active ? '#212327' : 'var(--surface)',
-                  color: active ? '#ffffff' : 'var(--ink)',
-                  border: `1px solid ${active ? '#212327' : 'var(--line)'}`,
+                  background: active ? '#090E1A' : '#FFFFFF',
+                  color: active ? '#ffffff' : '#090E1A',
+                  border: `1px solid ${active ? '#0062D1' : '#DCE3EE'}`,
                   boxShadow: active ? 'var(--shadow)' : 'var(--shadow-sm)',
                 }}
               >
-                <div className="text-[12px] font-semibold mono" style={{ color: active ? '#b9e458' : 'var(--accent-sky-strong)' }}>
+                <div className="text-[12px] font-semibold mono" style={{ color: active ? '#38BDF8' : '#0062D1' }}>
                   {mod.num}
                 </div>
                 <div className="text-[14.5px] font-semibold mt-1 whitespace-nowrap truncate" style={{ fontFamily: 'var(--display)' }}>
@@ -206,17 +206,17 @@ export default function CapabilitiesPage() {
 
                 {/* Center: Animated Packet Flow Stream */}
                 <div className="flex lg:flex-col items-center justify-center gap-2 py-2">
-                  <div className="relative w-28 h-12 rounded-xl overflow-hidden flex items-center px-3" style={{ background: '#212327' }}>
+                  <div className="relative w-28 h-12 rounded-xl overflow-hidden flex items-center px-3" style={{ background: '#090E1A' }}>
                     <div className="w-full h-[2px]" style={{ background: 'rgba(255,255,255,0.16)' }} />
                     <span
                       className="flo-packet absolute left-2 w-7 h-5 rounded-md grid place-items-center text-[10px] font-bold mono"
-                      style={{ background: '#b9e458', color: '#1a2d08' }}
+                      style={{ background: '#0062D1', color: '#ffffff' }}
                     >
                       XLS
                     </span>
                     <span
                       className="flo-packet absolute left-2 w-7 h-5 rounded-md grid place-items-center text-[10px] font-bold mono"
-                      style={{ background: '#8ab4f8', color: '#111316', animationDelay: '1.35s' }}
+                      style={{ background: '#38BDF8', color: '#090E1A', animationDelay: '1.35s' }}
                     >
                       BANT
                     </span>
@@ -225,10 +225,10 @@ export default function CapabilitiesPage() {
                 </div>
 
                 {/* Right: Scored Flo360 Lead Cards */}
-                <div className="rounded-2xl p-4" style={{ background: 'var(--accent-sky-card)', border: '1px solid color-mix(in srgb, #4e80e6 25%, transparent)' }}>
-                  <div className="flex items-center justify-between gap-2 pb-3 mb-3" style={{ borderBottom: '1px solid rgba(30,32,36,0.12)' }}>
+                <div className="rounded-2xl p-4" style={{ background: '#EEF5FF', border: '1px solid #C6DFFA' }}>
+                  <div className="flex items-center justify-between gap-2 pb-3 mb-3" style={{ borderBottom: '1px solid rgba(9,14,26,0.1)' }}>
                     <div className="flex items-center gap-2 text-[13px] font-semibold">
-                      <Layers size={16} />
+                      <Layers size={16} style={{ color: '#0062D1' }} />
                       Scored Leads Ready in Flo360
                     </div>
                     <span className="delta-pill">100% mapped</span>
@@ -239,21 +239,21 @@ export default function CapabilitiesPage() {
                         key={row.company}
                         className="rounded-xl p-3 flo-enter"
                         style={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--line)',
+                          background: '#FFFFFF',
+                          border: '1px solid #DCE3EE',
                           animationDelay: `${220 + idx * 110}ms`,
                         }}
                       >
                         <div className="flex items-center justify-between text-[12.5px]">
                           <span className="font-semibold">{row.company}</span>
-                          <span className="mono font-bold" style={{ color: 'var(--success)' }}>Score {row.score}/100</span>
+                          <span className="mono font-bold" style={{ color: '#047857' }}>Score {row.score}/100</span>
                         </div>
-                        <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-3)' }}>
+                        <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ background: '#F1F5F9' }}>
                           <div
                             className="h-full rounded-full flo-bar-grow"
                             style={{
                               width: `${row.score}%`,
-                              background: row.score >= 90 ? '#b9e458' : '#8ab4f8',
+                              background: row.score >= 90 ? '#0062D1' : '#38BDF8',
                               transformOrigin: 'left center',
                               animationDelay: `${300 + idx * 100}ms`,
                             }}
@@ -282,7 +282,7 @@ export default function CapabilitiesPage() {
                         onClick={() => setGstMode('intra')}
                         className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors"
                         style={{
-                          background: gstMode === 'intra' ? '#212327' : 'transparent',
+                          background: gstMode === 'intra' ? '#0062D1' : 'transparent',
                           color: gstMode === 'intra' ? '#ffffff' : 'var(--ink-soft)',
                         }}
                       >
@@ -293,7 +293,7 @@ export default function CapabilitiesPage() {
                         onClick={() => setGstMode('inter')}
                         className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors"
                         style={{
-                          background: gstMode === 'inter' ? '#212327' : 'transparent',
+                          background: gstMode === 'inter' ? '#0062D1' : 'transparent',
                           color: gstMode === 'inter' ? '#ffffff' : 'var(--ink-soft)',
                         }}
                       >
@@ -306,20 +306,20 @@ export default function CapabilitiesPage() {
                   <div key={gstMode} className="mt-6 space-y-3 flo-enter">
                     <div className="text-[12.5px] muted">Tax Composition on {inr(baseAmount)} Taxable Supply (HSN 998314)</div>
                     <div className="h-9 rounded-xl overflow-hidden flex p-1 gap-1" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                      <div className="h-full rounded-lg flex items-center px-3 text-[11.5px] font-semibold text-white" style={{ width: '84.7%', background: '#212327' }}>
+                      <div className="h-full rounded-lg flex items-center px-3 text-[11.5px] font-semibold text-white" style={{ width: '84.7%', background: '#090E1A' }}>
                         Base 84.7%
                       </div>
                       {gstMode === 'intra' ? (
                         <>
-                          <div className="h-full rounded-lg flex items-center justify-center text-[10.5px] font-bold" style={{ width: '7.65%', background: '#8ab4f8', color: '#111316' }}>
+                          <div className="h-full rounded-lg flex items-center justify-center text-[10.5px] font-bold" style={{ width: '7.65%', background: '#0062D1', color: '#ffffff' }}>
                             CGST
                           </div>
-                          <div className="h-full rounded-lg flex items-center justify-center text-[10.5px] font-bold" style={{ width: '7.65%', background: '#b9e458', color: '#1a2d08' }}>
+                          <div className="h-full rounded-lg flex items-center justify-center text-[10.5px] font-bold" style={{ width: '7.65%', background: '#38BDF8', color: '#090E1A' }}>
                             SGST
                           </div>
                         </>
                       ) : (
-                        <div className="h-full rounded-lg flex items-center justify-center text-[11px] font-bold" style={{ width: '15.3%', background: '#f6cc46', color: '#3a2a00' }}>
+                        <div className="h-full rounded-lg flex items-center justify-center text-[11px] font-bold" style={{ width: '15.3%', background: '#D92D4B', color: '#ffffff' }}>
                           IGST 18%
                         </div>
                       )}
@@ -343,9 +343,9 @@ export default function CapabilitiesPage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl p-5 flex flex-col justify-between" style={{ background: '#212327', color: '#f8fafc' }}>
+              <div className="rounded-2xl p-5 flex flex-col justify-between" style={{ background: '#090E1A', color: '#f8fafc', border: '1px solid #1E293B' }}>
                 <div>
-                  <div className="text-[12px] font-semibold" style={{ color: '#b9e458' }}>Automated Ledger Output</div>
+                  <div className="text-[12px] font-semibold" style={{ color: '#38BDF8' }}>Automated Ledger Output</div>
                   <div className="text-[19px] font-bold mt-1" style={{ fontFamily: 'var(--display)' }}>
                     INV-2026-0412 · {gstMode === 'intra' ? 'Intra-State Tax Split' : 'Inter-State Tax Split'}
                   </div>
@@ -357,25 +357,25 @@ export default function CapabilitiesPage() {
                     {gstMode === 'intra' ? (
                       <>
                         <div className="flex justify-between py-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                          <span style={{ color: '#8ab4f8' }}>CGST @ 9.0%</span>
+                          <span style={{ color: '#38BDF8' }}>CGST @ 9.0%</span>
                           <span className="mono font-semibold">{inr(cgst)}</span>
                         </div>
                         <div className="flex justify-between py-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                          <span style={{ color: '#b9e458' }}>SGST @ 9.0%</span>
+                          <span style={{ color: '#60A5FA' }}>SGST @ 9.0%</span>
                           <span className="mono font-semibold">{inr(sgst)}</span>
                         </div>
                       </>
                     ) : (
                       <div className="flex justify-between py-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                        <span style={{ color: '#f6cc46' }}>IGST @ 18.0%</span>
+                        <span style={{ color: '#FB7185' }}>IGST @ 18.0%</span>
                         <span className="mono font-semibold">{inr(igst)}</span>
                       </div>
                     )}
                   </div>
                 </div>
                 <div className="mt-6 flex items-center justify-between pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.14)' }}>
-                  <span className="text-[12.5px]" style={{ color: '#9ca3af' }}>Net Payable Amount</span>
-                  <span className="text-[24px] font-bold mono" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>
+                  <span className="text-[12.5px]" style={{ color: '#94A3B8' }}>Net Payable Amount</span>
+                  <span className="text-[24px] font-bold mono" style={{ color: '#38BDF8', fontFamily: 'var(--display)' }}>
                     {inr(totalAmount)}
                   </span>
                 </div>
@@ -396,8 +396,8 @@ export default function CapabilitiesPage() {
                       onClick={() => setActiveMilestone(m.id)}
                       className="p-4 rounded-2xl text-left transition-transform duration-150 hover:-translate-y-0.5"
                       style={{
-                        background: sel ? 'var(--accent-sky-card)' : 'var(--surface-3)',
-                        border: `1px solid ${sel ? '#4e80e6' : 'var(--line)'}`,
+                        background: sel ? '#EEF5FF' : '#F8FAFC',
+                        border: `1px solid ${sel ? '#0062D1' : '#DCE3EE'}`,
                       }}
                     >
                       <div className="flex items-center justify-between text-[11.5px] mono muted">
@@ -411,9 +411,9 @@ export default function CapabilitiesPage() {
                 })}
               </div>
 
-              <div key={milestoneObj.id} className="rounded-2xl p-5 flex items-center justify-between gap-6 flex-wrap flo-enter" style={{ background: '#212327', color: '#f8fafc' }}>
+              <div key={milestoneObj.id} className="rounded-2xl p-5 flex items-center justify-between gap-6 flex-wrap flo-enter" style={{ background: '#090E1A', color: '#f8fafc', border: '1px solid #1E293B' }}>
                 <div className="max-w-[660px]">
-                  <div className="flex items-center gap-2 text-[12px] font-semibold" style={{ color: '#b9e458' }}>
+                  <div className="flex items-center gap-2 text-[12px] font-semibold" style={{ color: '#38BDF8' }}>
                     <ShieldCheck size={15} /> Milestone {milestoneObj.step} · Target {milestoneObj.sla} · {milestoneObj.health}
                   </div>
                   <div className="text-[20px] font-bold mt-1.5" style={{ fontFamily: 'var(--display)' }}>
@@ -425,8 +425,8 @@ export default function CapabilitiesPage() {
                 </div>
                 <div className="flex items-center gap-4">
                   <div className="text-right">
-                    <div className="text-[11.5px]" style={{ color: '#9ca3af' }}>Portal SLA Compliance</div>
-                    <div className="text-[26px] font-bold mono" style={{ color: '#b9e458', fontFamily: 'var(--display)' }}>98.4%</div>
+                    <div className="text-[11.5px]" style={{ color: '#94A3B8' }}>Portal SLA Compliance</div>
+                    <div className="text-[26px] font-bold mono" style={{ color: '#38BDF8', fontFamily: 'var(--display)' }}>98.4%</div>
                   </div>
                 </div>
               </div>
@@ -448,7 +448,7 @@ export default function CapabilitiesPage() {
                       onClick={() => setActiveTenant(t)}
                       className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap"
                       style={{
-                        background: activeTenant === t ? '#212327' : 'transparent',
+                        background: activeTenant === t ? '#0062D1' : 'transparent',
                         color: activeTenant === t ? '#ffffff' : 'var(--ink-soft)',
                       }}
                     >
@@ -502,7 +502,7 @@ export default function CapabilitiesPage() {
                 <li>Delivery teams blind to promises made during sales negotiation</li>
               </ul>
             </div>
-            <div className="rounded-2xl p-5" style={{ background: 'var(--accent-sky-card)', border: '1px solid color-mix(in srgb, #4e80e6 25%, transparent)' }}>
+            <div className="rounded-2xl p-5" style={{ background: '#EEF5FF', border: '1px solid #C6DFFA' }}>
               <div className="text-[14px] font-semibold mb-3">Flo360 Unified Commercial Flow</div>
               <ul className="space-y-2 text-[13.5px]">
                 <li className="flex items-center gap-2"><Check size={15} style={{ color: 'var(--success)' }} /> 500-row Excel upload with instant mapping &amp; lead scoring</li>

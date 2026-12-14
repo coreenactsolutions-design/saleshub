@@ -6,10 +6,10 @@ import { inrShort } from '@/lib/format';
    ============================================================================ */
 
 export function ProofGlyph({ kind, isDark }: { kind: 'batch' | 'velocity' | 'gst' | 'sla'; isDark: boolean }) {
-  const stroke = isDark ? 'rgba(255,255,255,0.2)' : 'rgba(30,32,36,0.18)';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const amber = isDark ? '#f6cc46' : '#c28b00';
+  const stroke = isDark ? 'rgba(255,255,255,0.2)' : 'rgba(9,14,26,0.16)';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#10B981';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   if (kind === 'batch') {
     return (
@@ -62,10 +62,10 @@ export function ProofGlyph({ kind, isDark }: { kind: 'batch' | 'velocity' | 'gst
    ============================================================================ */
 
 export function ActCircuitRail({ activeIndex, isDark }: { activeIndex: number; isDark: boolean }) {
-  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.13)';
-  const nodeFill = isDark ? '#181b20' : '#ffffff';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#659418';
+  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(9,14,26,0.13)';
+  const nodeFill = isDark ? '#111827' : '#ffffff';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#10B981';
   const xs = [125, 375, 625, 875];
   const activeX = xs[activeIndex] ?? xs[0];
 
@@ -123,15 +123,15 @@ export function ActCircuitRail({ activeIndex, isDark }: { activeIndex: number; i
    ============================================================================ */
 
 export function ExcelIngestionSchematic({ isDark }: { isDark: boolean }) {
-  const bg = isDark ? '#14171c' : '#ffffff';
-  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(30,32,36,0.05)';
-  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(30,32,36,0.14)';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const cardBg = isDark ? '#1c2028' : '#f7f7f4';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const amber = isDark ? '#f6cc46' : '#c28b00';
+  const bg = isDark ? '#090E1A' : '#ffffff';
+  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(9,14,26,0.05)';
+  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(9,14,26,0.14)';
+  const ink = isDark ? '#f1f5f9' : '#090E1A';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const cardBg = isDark ? '#111827' : '#F6F8FB';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#059669';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   const leads = [
     { name: 'Vanguard Infra', city: 'Pune', score: 92, y: 66, color: lime },
@@ -156,12 +156,12 @@ export function ExcelIngestionSchematic({ isDark }: { isDark: boolean }) {
         <g transform="translate(22, 46)">
           <rect x="6" y="6" width="142" height="212" rx="12" fill="none" stroke={stroke} strokeDasharray="4 4" />
           <rect x="0" y="0" width="142" height="212" rx="12" fill={cardBg} stroke={stroke} strokeWidth="1.4" />
-          <rect x="0" y="0" width="142" height="34" rx="12" fill={isDark ? '#242934' : '#212327'} />
-          <rect x="0" y="20" width="142" height="14" fill={isDark ? '#242934' : '#212327'} />
+          <rect x="0" y="0" width="142" height="34" rx="12" fill={isDark ? '#1E293B' : '#090E1A'} />
+          <rect x="0" y="20" width="142" height="14" fill={isDark ? '#1E293B' : '#090E1A'} />
           <text x="14" y="21" fill="#ffffff" fontSize="10.5" fontWeight="600" fontFamily="JetBrains Mono, monospace">
             leads_q2.xlsx
           </text>
-          <text x="128" y="21" textAnchor="end" fill="#b9e458" fontSize="9.5" fontWeight="600" fontFamily="JetBrains Mono, monospace">
+          <text x="128" y="21" textAnchor="end" fill="#38BDF8" fontSize="9.5" fontWeight="600" fontFamily="JetBrains Mono, monospace">
             500r
           </text>
 
@@ -268,20 +268,20 @@ export function ExcelIngestionSchematic({ isDark }: { isDark: boolean }) {
    ============================================================================ */
 
 export function PipelineGeometrySchematic({ activeDeals, isDark }: { activeDeals: number; isDark: boolean }) {
-  const bg = isDark ? '#14171c' : '#ffffff';
-  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(30,32,36,0.05)';
-  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(30,32,36,0.14)';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const amber = isDark ? '#f6cc46' : '#c28b00';
+  const bg = isDark ? '#090E1A' : '#ffffff';
+  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(9,14,26,0.05)';
+  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(9,14,26,0.14)';
+  const ink = isDark ? '#f1f5f9' : '#090E1A';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#059669';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   const cols = [
-    { label: 'Contacted', prob: '20%', pct: 88, x: 46, h: 162, fill: isDark ? '#272c36' : '#e6eefc', border: sky },
-    { label: 'Proposal', prob: '45%', pct: 68, x: 174, h: 128, fill: isDark ? '#1f2e4a' : '#b3cefc', border: sky },
-    { label: 'Negotiate', prob: '75%', pct: 54, x: 302, h: 102, fill: '#212327', border: isDark ? '#8ab4f8' : '#212327', darkText: false },
-    { label: 'Closed', prob: '100%', pct: 42, x: 430, h: 80, fill: '#b9e458', border: lime, darkText: true },
+    { label: 'Contacted', prob: '20%', pct: 88, x: 46, h: 162, fill: isDark ? '#1E293B' : '#EEF5FF', border: sky },
+    { label: 'Proposal', prob: '45%', pct: 68, x: 174, h: 128, fill: isDark ? '#1D3557' : '#C6DFFA', border: sky },
+    { label: 'Negotiate', prob: '75%', pct: 54, x: 302, h: 102, fill: '#090E1A', border: isDark ? '#38BDF8' : '#090E1A', darkText: false },
+    { label: 'Closed', prob: '100%', pct: 42, x: 430, h: 80, fill: '#0062D1', border: sky, darkText: false },
   ];
 
   const baseY = 236;
@@ -339,7 +339,7 @@ export function PipelineGeometrySchematic({ activeDeals, isDark }: { activeDeals
         {/* Stepped Geometric Columns */}
         {cols.map((col, idx) => {
           const topY = baseY - col.h;
-          const textInside = col.label === 'Negotiate' ? '#ffffff' : col.label === 'Closed' ? '#142006' : ink;
+          const textInside = col.label === 'Negotiate' || col.label === 'Closed' ? '#ffffff' : ink;
           return (
             <g key={col.label}>
               {/* Precision top diamond marker */}
@@ -426,15 +426,15 @@ export function GstTaxPrismSchematic({
   onChangeMode: (mode: 'intra' | 'inter') => void;
   isDark: boolean;
 }) {
-  const bg = isDark ? '#14171c' : '#ffffff';
-  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(30,32,36,0.05)';
-  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(30,32,36,0.14)';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const cardBg = isDark ? '#1c2028' : '#f7f7f4';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const amber = isDark ? '#f6cc46' : '#c28b00';
+  const bg = isDark ? '#090E1A' : '#ffffff';
+  const grid = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(9,14,26,0.05)';
+  const stroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(9,14,26,0.14)';
+  const ink = isDark ? '#f1f5f9' : '#090E1A';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const cardBg = isDark ? '#111827' : '#F6F8FB';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#059669';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   return (
     <div
@@ -449,7 +449,7 @@ export function GstTaxPrismSchematic({
             type="button"
             onClick={() => onChangeMode('intra')}
             className="px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors whitespace-nowrap"
-            style={{ background: gstMode === 'intra' ? 'var(--brand)' : 'transparent', color: gstMode === 'intra' ? (isDark ? '#14171c' : '#fff') : 'var(--ink-soft)' }}
+            style={{ background: gstMode === 'intra' ? 'var(--brand)' : 'transparent', color: gstMode === 'intra' ? '#ffffff' : 'var(--ink-soft)' }}
           >
             Intra-State (CGST + SGST)
           </button>
@@ -457,7 +457,7 @@ export function GstTaxPrismSchematic({
             type="button"
             onClick={() => onChangeMode('inter')}
             className="px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors whitespace-nowrap"
-            style={{ background: gstMode === 'inter' ? 'var(--brand)' : 'transparent', color: gstMode === 'inter' ? (isDark ? '#14171c' : '#fff') : 'var(--ink-soft)' }}
+            style={{ background: gstMode === 'inter' ? 'var(--brand)' : 'transparent', color: gstMode === 'inter' ? '#ffffff' : 'var(--ink-soft)' }}
           >
             Inter-State (IGST 18%)
           </button>
@@ -560,9 +560,9 @@ export function GstTaxPrismSchematic({
 
 export function DeliveryOrbitalSchematic({ slaPct }: { slaPct: number }) {
   const milestones = [
-    { num: '01', title: 'Kick-off & Account Handoff', pct: 100, status: 'Done', y: 74, color: '#b9e458' },
-    { num: '02', title: 'Rate Card & UAT Sign-off', pct: 82, status: 'Active', y: 150, color: '#8ab4f8' },
-    { num: '03', title: 'Customer Portal SLA Go-Live', pct: 48, status: 'Queued', y: 226, color: '#f6cc46' },
+    { num: '01', title: 'Kick-off & Account Handoff', pct: 100, status: 'Done', y: 74, color: '#34D399' },
+    { num: '02', title: 'Rate Card & UAT Sign-off', pct: 82, status: 'Active', y: 150, color: '#38BDF8' },
+    { num: '03', title: 'Customer Portal SLA Go-Live', pct: 48, status: 'Queued', y: 226, color: '#FB7185' },
   ];
 
   const r = 56;
@@ -572,7 +572,7 @@ export function DeliveryOrbitalSchematic({ slaPct }: { slaPct: number }) {
   return (
     <div
       className="rounded-2xl overflow-hidden"
-      style={{ background: '#181b20', color: '#f8fafc', border: '1px solid #2a2f3a' }}
+      style={{ background: '#090E1A', color: '#f8fafc', border: '1px solid rgba(56,189,248,0.18)' }}
     >
       <svg viewBox="0 0 560 304" className="w-full h-auto block" role="img" aria-label="Geometric SLA orbital gauge linked to delivery milestones">
         <defs>
@@ -592,7 +592,7 @@ export function DeliveryOrbitalSchematic({ slaPct }: { slaPct: number }) {
             cy="0"
             r={r}
             fill="none"
-            stroke="#b9e458"
+            stroke="#34D399"
             strokeWidth="6"
             strokeDasharray={`${dash} ${circ}`}
             strokeLinecap="round"
@@ -661,12 +661,12 @@ export function TeamCadenceBlueprintGraphic({
   onSelectCell: (cell: { r: number; c: number }) => void;
   isDark: boolean;
 }) {
-  const stroke = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(30,32,36,0.1)';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const lime = isDark ? '#b9e458' : '#78a81c';
-  const amber = isDark ? '#f6cc46' : '#d49a00';
+  const stroke = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(9,14,26,0.1)';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const ink = isDark ? '#f1f5f9' : '#090E1A';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const lime = isDark ? '#34D399' : '#059669';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   const activeVal = rows[activeCell.r]?.[activeCell.c] ?? 3;
   const totalTouchpoints = activeVal * 7;
@@ -675,11 +675,11 @@ export function TeamCadenceBlueprintGraphic({
   const followups = Math.max(1, totalTouchpoints - calls - proposals);
 
   const cellColor = (val: number) => {
-    if (val === 5) return '#4e80e6';
-    if (val === 4) return '#b9e458';
-    if (val === 3) return '#8ab4f8';
-    if (val === 2) return isDark ? '#25334d' : '#d7e5fc';
-    return isDark ? '#22262e' : '#eaeae5';
+    if (val === 5) return '#0062D1';
+    if (val === 4) return '#38BDF8';
+    if (val === 3) return '#10B981';
+    if (val === 2) return isDark ? '#1E3A5F' : '#C6DFFA';
+    return isDark ? '#1E293B' : '#E7EDF6';
   };
 
   const getCx = (r: number, c: number) => 62 + c * 48 + (r % 2 === 1 ? 14 : 0);
@@ -710,7 +710,7 @@ export function TeamCadenceBlueprintGraphic({
       {/* Interactive Architectural Hex-Node Blueprint Canvas */}
       <div
         className="rounded-xl overflow-hidden"
-        style={{ background: isDark ? '#14171c' : '#fafaf8', border: '1px solid var(--line)' }}
+        style={{ background: isDark ? '#090E1A' : '#F6F8FB', border: '1px solid var(--line)' }}
       >
         <svg
           viewBox="0 0 546 218"
@@ -765,12 +765,12 @@ export function TeamCadenceBlueprintGraphic({
                   tabIndex={-1}
                 >
                   {sel ? (
-                    <circle cx={cx} cy={cy} r="21" fill="none" stroke={isDark ? '#f8fafc' : '#212327'} strokeWidth="1.4" strokeDasharray="4 3" />
+                    <circle cx={cx} cy={cy} r="21" fill="none" stroke={isDark ? '#f8fafc' : '#090E1A'} strokeWidth="1.4" strokeDasharray="4 3" />
                   ) : null}
                   <polygon
                     points={pts}
                     fill={fill}
-                    stroke={sel ? (isDark ? '#ffffff' : '#181a1e') : stroke}
+                    stroke={sel ? (isDark ? '#ffffff' : '#090E1A') : stroke}
                     strokeWidth={sel ? '2' : '1'}
                     style={{ transition: 'all 140ms ease' }}
                   />
@@ -779,7 +779,7 @@ export function TeamCadenceBlueprintGraphic({
                       cx={cx}
                       cy={cy}
                       r={sel ? 3 : 2.2}
-                      fill={val === 5 ? '#ffffff' : '#1a2d08'}
+                      fill={val === 5 ? '#ffffff' : '#090E1A'}
                       opacity="0.85"
                     />
                   ) : null}
@@ -840,24 +840,24 @@ export function TeamCadenceBlueprintGraphic({
    ============================================================================ */
 
 export function CaseInflectionGraphic({ isDark }: { isDark: boolean }) {
-  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.12)';
-  const grid = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(30,32,36,0.045)';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
+  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(9,14,26,0.12)';
+  const grid = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(9,14,26,0.045)';
+  const ink = isDark ? '#f1f5f9' : '#090E1A';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const lime = isDark ? '#34D399' : '#047857';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
 
   const milestones = [
-    { x: 48, y: 74, h: 24, label: 'Day 1', val: '42 deals', fill: isDark ? '#262b35' : '#e4e7ee', border: stroke },
-    { x: 174, y: 58, h: 40, label: 'Day 30', val: '68 deals', fill: isDark ? '#1e2f4d' : '#d2e2fc', border: sky },
-    { x: 300, y: 38, h: 60, label: 'Day 60', val: '91 deals', fill: isDark ? '#243c63' : '#9cc0fa', border: sky },
-    { x: 426, y: 20, h: 78, label: 'Day 90', val: '102 deals', fill: '#b9e458', border: lime },
+    { x: 48, y: 74, h: 24, label: 'Day 1', val: '42 deals', fill: isDark ? '#1E293B' : '#E7EDF6', border: stroke },
+    { x: 174, y: 58, h: 40, label: 'Day 30', val: '68 deals', fill: isDark ? '#1D3557' : '#D9E8FC', border: sky },
+    { x: 300, y: 38, h: 60, label: 'Day 60', val: '91 deals', fill: isDark ? '#1E40AF' : '#A9CEF8', border: sky },
+    { x: 426, y: 20, h: 78, label: 'Day 90', val: '102 deals', fill: '#0062D1', border: sky },
   ];
 
   return (
     <div
       className="mt-3.5 rounded-xl overflow-hidden"
-      style={{ background: isDark ? '#14171c' : '#fafaf8', border: '1px solid var(--line)' }}
+      style={{ background: isDark ? '#090E1A' : '#F6F8FB', border: '1px solid var(--line)' }}
     >
       <svg viewBox="0 0 520 120" className="w-full h-auto block" role="img" aria-label="90-day geometric pipeline growth chart from 42 deals to 102 deals">
         <defs>
@@ -909,7 +909,7 @@ export function CaseInflectionGraphic({ isDark }: { isDark: boolean }) {
               x={m.x + 30}
               y={m.y - 7}
               textAnchor="middle"
-              fill={idx === 3 ? (isDark ? '#b9e458' : '#1a531b') : ink}
+              fill={idx === 3 ? sky : ink}
               fontSize="10"
               fontWeight="700"
               fontFamily="JetBrains Mono, monospace"
@@ -993,12 +993,12 @@ export function RoiTrajectoryGraphic({
           Quarterly Cumulative Revenue Architecture
         </span>
         <div className="flex items-center gap-4 mono text-[11px]">
-          <span className="inline-flex items-center gap-1.5" style={{ color: '#8ab4f8' }}>
-            <span className="w-2.5 h-2.5 rounded-[2px] inline-block" style={{ background: 'rgba(138,180,248,0.45)', border: '1px solid #8ab4f8' }} />
+          <span className="inline-flex items-center gap-1.5" style={{ color: '#94A3B8' }}>
+            <span className="w-2.5 h-2.5 rounded-[2px] inline-block" style={{ background: 'rgba(148,163,184,0.35)', border: '1px solid #94A3B8' }} />
             18% {inrShort(currentMonthly * 12)}
           </span>
-          <span className="inline-flex items-center gap-1.5" style={{ color: '#b9e458' }}>
-            <span className="w-2.5 h-2.5 rounded-[2px] inline-block" style={{ background: '#b9e458' }} />
+          <span className="inline-flex items-center gap-1.5" style={{ color: '#38BDF8' }}>
+            <span className="w-2.5 h-2.5 rounded-[2px] inline-block" style={{ background: '#0062D1', border: '1px solid #38BDF8' }} />
             25% {inrShort(projectedMonthly * 12)}
           </span>
         </div>
@@ -1015,12 +1015,12 @@ export function RoiTrajectoryGraphic({
             <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth="1" />
           </pattern>
           <linearGradient id="roiBarLime" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#b9e458" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#8ab4f8" stopOpacity="0.45" />
+            <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#0062D1" stopOpacity="0.7" />
           </linearGradient>
           <linearGradient id="roiRibbon" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#8ab4f8" stopOpacity="0.08" />
-            <stop offset="100%" stopColor="#b9e458" stopOpacity="0.22" />
+            <stop offset="0%" stopColor="#0062D1" stopOpacity="0.08" />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.22" />
           </linearGradient>
         </defs>
 
@@ -1047,8 +1047,8 @@ export function RoiTrajectoryGraphic({
               width="32"
               height={d.baseH}
               rx="6"
-              fill="rgba(138,180,248,0.18)"
-              stroke="#8ab4f8"
+              fill="rgba(148,163,184,0.16)"
+              stroke="#94A3B8"
               strokeWidth="1.25"
               style={{ transition: 'all 220ms cubic-bezier(0.16, 1, 0.3, 1)' }}
             />
@@ -1060,7 +1060,7 @@ export function RoiTrajectoryGraphic({
               height={d.liftH}
               rx="6"
               fill="url(#roiBarLime)"
-              stroke="#b9e458"
+              stroke="#38BDF8"
               strokeWidth="1.35"
               style={{ transition: 'all 220ms cubic-bezier(0.16, 1, 0.3, 1)' }}
             />
@@ -1069,7 +1069,7 @@ export function RoiTrajectoryGraphic({
               x={d.groupX + 54}
               y={baseY - d.liftH - 12}
               textAnchor="middle"
-              fill="#b9e458"
+              fill="#38BDF8"
               fontSize="10"
               fontWeight="700"
               fontFamily="JetBrains Mono, monospace"
@@ -1081,7 +1081,7 @@ export function RoiTrajectoryGraphic({
               x={d.groupX + 35}
               y="196"
               textAnchor="middle"
-              fill="#9ca3af"
+              fill="#94A3B8"
               fontSize="10.5"
               fontWeight="600"
               fontFamily="JetBrains Mono, monospace"
@@ -1092,12 +1092,12 @@ export function RoiTrajectoryGraphic({
         ))}
 
         {/* Trajectory curves across quarter vertices */}
-        <polyline points={baseCurve} fill="none" stroke="#8ab4f8" strokeWidth="1.6" strokeDasharray="4 4" opacity="0.85" />
-        <polyline points={liftCurve} fill="none" stroke="#b9e458" strokeWidth="2.2" strokeLinejoin="round" />
+        <polyline points={baseCurve} fill="none" stroke="#94A3B8" strokeWidth="1.6" strokeDasharray="4 4" opacity="0.85" />
+        <polyline points={liftCurve} fill="none" stroke="#38BDF8" strokeWidth="2.2" strokeLinejoin="round" />
 
         {qData.map((d) => (
           <g key={`pt-${d.label}`} transform={`translate(${d.curveX}, ${d.curveY}) rotate(45)`}>
-            <rect x="-4" y="-4" width="8" height="8" fill="#181b20" stroke="#b9e458" strokeWidth="1.8" />
+            <rect x="-4" y="-4" width="8" height="8" fill="#090E1A" stroke="#38BDF8" strokeWidth="1.8" />
           </g>
         ))}
       </svg>
@@ -1108,16 +1108,16 @@ export function RoiTrajectoryGraphic({
         style={{ borderTop: '1px solid rgba(255,255,255,0.09)' }}
       >
         <div>
-          <div style={{ color: '#9ca3af' }}>Current / mo</div>
+          <div style={{ color: '#94A3B8' }}>Current / mo</div>
           <div className="mono font-semibold text-white mt-0.5">{inrShort(currentMonthly)}</div>
         </div>
         <div>
-          <div style={{ color: '#9ca3af' }}>With Flo360 / mo</div>
-          <div className="mono font-semibold mt-0.5" style={{ color: '#8ab4f8' }}>{inrShort(projectedMonthly)}</div>
+          <div style={{ color: '#94A3B8' }}>With Flo360 / mo</div>
+          <div className="mono font-semibold mt-0.5" style={{ color: '#38BDF8' }}>{inrShort(projectedMonthly)}</div>
         </div>
         <div className="sm:text-right">
-          <div style={{ color: '#9ca3af' }}>Monthly lift</div>
-          <div className="mono font-bold mt-0.5" style={{ color: '#b9e458' }}>+{inrShort(monthlyDelta)}</div>
+          <div style={{ color: '#94A3B8' }}>Monthly lift</div>
+          <div className="mono font-bold mt-0.5" style={{ color: '#34D399' }}>+{inrShort(monthlyDelta)}</div>
         </div>
       </div>
     </div>
@@ -1169,15 +1169,15 @@ export function LaunchTimelineGraphic({
 }) {
   const [activeIdx, setActiveIdx] = useState<number>(2);
 
-  const bg = isDark ? '#14171c' : '#fafaf8';
-  const grid = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(30,32,36,0.048)';
-  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(30,32,36,0.13)';
-  const nodeFill = isDark ? '#1c2028' : '#ffffff';
-  const ink = isDark ? '#f1f3f5' : '#1e2024';
-  const muted = isDark ? '#8b919d' : '#6b707a';
-  const lime = isDark ? '#b9e458' : '#659418';
-  const sky = isDark ? '#8ab4f8' : '#4e80e6';
-  const amber = isDark ? '#f6cc46' : '#c28b00';
+  const bg = isDark ? '#090E1A' : '#F6F8FB';
+  const grid = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(9,14,26,0.048)';
+  const stroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(9,14,26,0.13)';
+  const nodeFill = isDark ? '#111827' : '#ffffff';
+  const ink = isDark ? '#f8fafc' : '#090E1A';
+  const muted = isDark ? '#94A3B8' : '#52627A';
+  const lime = isDark ? '#34D399' : '#10B981';
+  const sky = isDark ? '#38BDF8' : '#0062D1';
+  const amber = isDark ? '#FB7185' : '#D92D4B';
 
   const colors = [lime, sky, amber];
   const nodeXs = [56, 205, 504];
@@ -1410,7 +1410,7 @@ export function LaunchTimelineGraphic({
                   x="0"
                   y="3.5"
                   textAnchor="middle"
-                  fill={isSel ? (isDark ? '#14171c' : '#ffffff') : col}
+                  fill={isSel ? '#ffffff' : col}
                   fontSize="9"
                   fontWeight="700"
                   fontFamily="JetBrains Mono, monospace"

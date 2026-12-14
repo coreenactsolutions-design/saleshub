@@ -143,7 +143,7 @@ export default function DemoPage() {
                       onClick={() => setFocusId(t.id)}
                       className="px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0"
                       style={{
-                        background: active ? '#212327' : 'transparent',
+                        background: active ? '#0062D1' : 'transparent',
                         color: active ? '#ffffff' : 'var(--ink-soft)',
                       }}
                     >
@@ -189,7 +189,7 @@ export default function DemoPage() {
           <div className="card card-pad">
             {submitted ? (
               <div className="py-4 flo-enter">
-                <div className="w-11 h-11 rounded-2xl grid place-items-center mb-4" style={{ background: '#b9e458', color: '#1a2d08' }}>
+                <div className="w-11 h-11 rounded-2xl grid place-items-center mb-4" style={{ background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }}>
                   <Check size={20} />
                 </div>
                 <h2 className="text-[22px] font-bold tracking-tight" style={{ fontFamily: 'var(--display)' }}>

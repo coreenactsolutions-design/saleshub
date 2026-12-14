@@ -11,8 +11,8 @@ const axis = {
 };
 
 const tooltipStyle = {
-  background: '#212327',
-  border: 'none',
+  background: '#090E1A',
+  border: '1px solid #1E293B',
   borderRadius: 12,
   fontSize: 12,
   boxShadow: 'var(--shadow-lg)',
@@ -20,7 +20,7 @@ const tooltipStyle = {
   padding: '10px 12px',
 };
 
-export const CHART_COLORS = ['#6b9df2', '#b9e458', '#f6cc46', '#212327', '#8ab4f8', '#4e80e6', '#a3d63e', '#9ca3af'];
+export const CHART_COLORS = ['#0062D1', '#38BDF8', '#10B981', '#D92D4B', '#090E1A', '#6366F1', '#F59E0B', '#64748B'];
 
 export function PipelineChart({ data }: { data: { stage: string; count: number; value: number }[] }) {
   const order = ['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'];
@@ -37,14 +37,14 @@ export function PipelineChart({ data }: { data: { stage: string; count: number; 
         <Tooltip
           contentStyle={tooltipStyle}
           itemStyle={{ color: '#f8fafc' }}
-          labelStyle={{ color: '#9ca3af', marginBottom: 4 }}
+          labelStyle={{ color: '#94A3B8', marginBottom: 4 }}
           formatter={(v: any, _n, p: any) => [`${inrShort(v)} · ${p.payload.count} deals`, 'Pipeline']}
         />
         <Bar dataKey="value" radius={[8, 8, 0, 0]} isAnimationActive={false}>
           {rows.map((r, i) => (
             <Cell
               key={r.stage}
-              fill={r.stage === 'Won' ? '#b9e458' : r.stage === 'Lost' ? '#e57373' : i % 2 === 0 ? '#6b9df2' : '#8ab4f8'}
+              fill={r.stage === 'Won' ? '#10B981' : r.stage === 'Lost' ? '#D92D4B' : i % 2 === 0 ? '#0062D1' : '#38BDF8'}
             />
           ))}
         </Bar>
@@ -59,12 +59,12 @@ export function RevenueChart({ data }: { data: { label: string; billed: number; 
       <AreaChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
         <defs>
           <linearGradient id="billed" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8ab4f8" stopOpacity={0.65} />
-            <stop offset="100%" stopColor="#8ab4f8" stopOpacity={0.08} />
+            <stop offset="0%" stopColor="#0062D1" stopOpacity={0.55} />
+            <stop offset="100%" stopColor="#0062D1" stopOpacity={0.06} />
           </linearGradient>
           <linearGradient id="collected" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#b9e458" stopOpacity={0.85} />
-            <stop offset="100%" stopColor="#b9e458" stopOpacity={0.12} />
+            <stop offset="0%" stopColor="#10B981" stopOpacity={0.65} />
+            <stop offset="100%" stopColor="#10B981" stopOpacity={0.08} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
@@ -73,12 +73,12 @@ export function RevenueChart({ data }: { data: { label: string; billed: number; 
         <Tooltip
           contentStyle={tooltipStyle}
           itemStyle={{ color: '#f8fafc' }}
-          labelStyle={{ color: '#9ca3af', marginBottom: 4 }}
+          labelStyle={{ color: '#94A3B8', marginBottom: 4 }}
           formatter={(v: any) => inrShort(v)}
         />
         <Legend wrapperStyle={{ fontSize: 11, color: 'var(--ink-muted)' }} />
-        <Area type="monotone" dataKey="billed" name="Billed" stroke="#6b9df2" strokeWidth={2} fill="url(#billed)" isAnimationActive={false} />
-        <Area type="monotone" dataKey="collected" name="Collected" stroke="#97ca2e" strokeWidth={2} fill="url(#collected)" isAnimationActive={false} />
+        <Area type="monotone" dataKey="billed" name="Billed" stroke="#0062D1" strokeWidth={2} fill="url(#billed)" isAnimationActive={false} />
+        <Area type="monotone" dataKey="collected" name="Collected" stroke="#10B981" strokeWidth={2} fill="url(#collected)" isAnimationActive={false} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -94,16 +94,16 @@ export function StackedMomentumChart({
       <AreaChart data={data} margin={{ top: 10, right: 8, left: -24, bottom: 0 }}>
         <defs>
           <linearGradient id="skyBand" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8ab4f8" stopOpacity={0.65} />
-            <stop offset="100%" stopColor="#8ab4f8" stopOpacity={0.28} />
+            <stop offset="0%" stopColor="#38BDF8" stopOpacity={0.6} />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity={0.18} />
           </linearGradient>
           <linearGradient id="limeBand" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#b9e458" stopOpacity={0.92} />
-            <stop offset="100%" stopColor="#b9e458" stopOpacity={0.55} />
+            <stop offset="0%" stopColor="#0062D1" stopOpacity={0.8} />
+            <stop offset="100%" stopColor="#0062D1" stopOpacity={0.28} />
           </linearGradient>
           <linearGradient id="slateBand" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4e80e6" stopOpacity={0.5} />
-            <stop offset="100%" stopColor="#4e80e6" stopOpacity={0.2} />
+            <stop offset="0%" stopColor="#D92D4B" stopOpacity={0.45} />
+            <stop offset="100%" stopColor="#D92D4B" stopOpacity={0.14} />
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
@@ -113,7 +113,7 @@ export function StackedMomentumChart({
           contentStyle={tooltipStyle}
           itemStyle={{ color: '#f8fafc', padding: '1px 0' }}
           labelStyle={{ display: 'none' }}
-          cursor={{ stroke: 'var(--ink)', strokeWidth: 1.5 }}
+          cursor={{ stroke: 'var(--brand)', strokeWidth: 1.5 }}
         />
         <Area type="linear" dataKey="primary" name="Inbound" stroke="none" fill="url(#skyBand)" isAnimationActive={false} />
         <Area type="linear" dataKey="secondary" name="Active deals" stroke="none" fill="url(#limeBand)" isAnimationActive={false} />
@@ -146,8 +146,8 @@ export function ForecastChart({ data }: { data: { month: string; gross: number; 
         <YAxis {...axis} tickFormatter={(v) => inrShort(v)} width={64} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#f8fafc' }} formatter={(v: any) => inrShort(v)} />
         <Legend wrapperStyle={{ fontSize: 11, color: 'var(--ink-muted)' }} />
-        <Line type="monotone" dataKey="gross" name="Pipeline" stroke="#6b9df2" strokeWidth={2.5} dot={false} isAnimationActive={false} />
-        <Line type="monotone" dataKey="weighted" name="Weighted" stroke="#97ca2e" strokeWidth={2.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="gross" name="Pipeline" stroke="#0062D1" strokeWidth={2.5} dot={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="weighted" name="Weighted" stroke="#10B981" strokeWidth={2.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
       </LineChart>
     </ResponsiveContainer>
   );
@@ -161,7 +161,7 @@ export function HorizontalBars({ data, height = 240 }: { data: { label: string; 
         <XAxis type="number" {...axis} tickFormatter={(v) => inrShort(v)} />
         <YAxis type="category" dataKey="label" {...axis} width={120} />
         <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#f8fafc' }} formatter={(v: any) => inrShort(v)} />
-        <Bar dataKey="value" radius={[0, 8, 8, 0]} fill="#6b9df2" isAnimationActive={false} />
+        <Bar dataKey="value" radius={[0, 8, 8, 0]} fill="#0062D1" isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );

@@ -147,7 +147,7 @@ export default function Opportunities() {
               style={{
                 borderRadius: 8, border: 'none', height: 28,
                 background: view === 'list' ? 'var(--brand)' : 'transparent',
-                color: view === 'list' ? 'var(--surface)' : 'var(--ink-soft)',
+                color: view === 'list' ? '#ffffff' : 'var(--ink-soft)',
               }}
               onClick={() => setView('list')}
             >
@@ -159,7 +159,7 @@ export default function Opportunities() {
               style={{
                 borderRadius: 8, border: 'none', height: 28,
                 background: view === 'kanban' ? 'var(--brand)' : 'transparent',
-                color: view === 'kanban' ? 'var(--surface)' : 'var(--ink-soft)',
+                color: view === 'kanban' ? '#ffffff' : 'var(--ink-soft)',
               }}
               onClick={() => setView('kanban')}
             >
@@ -185,7 +185,7 @@ export default function Opportunities() {
                 className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
                 style={{
                   background: mobileStage === 'all' ? 'var(--brand)' : 'var(--surface)',
-                  color: mobileStage === 'all' ? 'var(--surface)' : 'var(--ink-soft)',
+                  color: mobileStage === 'all' ? '#ffffff' : 'var(--ink-soft)',
                   border: '1px solid var(--line)',
                 }}
               >
@@ -199,7 +199,7 @@ export default function Opportunities() {
                   className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
                   style={{
                     background: mobileStage === col.stage ? 'var(--brand)' : 'var(--surface)',
-                    color: mobileStage === col.stage ? 'var(--surface)' : 'var(--ink-soft)',
+                    color: mobileStage === col.stage ? '#ffffff' : 'var(--ink-soft)',
                     border: '1px solid var(--line)',
                   }}
                 >

@@ -43,10 +43,10 @@ export function PricingPlanCards({
             className="rounded-2xl p-6 flex flex-col justify-between transition-all relative"
             style={{
               background: 'var(--surface)',
-              border: isPopular ? '2px solid var(--ink)' : '1px solid var(--line)',
+              border: isPopular ? '2px solid #0062D1' : '1px solid #DCE3EE',
               boxShadow: isPopular
-                ? '0 22px 46px -24px rgba(15, 23, 42, 0.24)'
-                : '0 8px 24px -18px rgba(15, 23, 42, 0.08)',
+                ? '0 22px 46px -24px rgba(0, 98, 209, 0.25)'
+                : '0 8px 24px -18px rgba(9, 14, 26, 0.08)',
             }}
           >
             <div>
@@ -54,14 +54,14 @@ export function PricingPlanCards({
               <div className="flex items-start justify-between gap-2 min-h-[28px]">
                 <h3
                   className="text-[19px] font-bold tracking-tight"
-                  style={{ fontFamily: 'var(--display)', color: 'var(--ink)' }}
+                  style={{ fontFamily: 'var(--display)', color: '#090E1A' }}
                 >
                   {plan.name}
                 </h3>
                 {isPopular ? (
                   <span
                     className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md shrink-0"
-                    style={{ background: '#b9e458', color: '#1a2d08' }}
+                    style={{ background: '#EEF5FF', color: '#0062D1', border: '1px solid #C6DFFA' }}
                   >
                     {plan.badgeText || 'Most popular'}
                   </span>
@@ -156,8 +156,8 @@ export function PricingPlanCards({
                       <span
                         className="w-4 h-4 rounded-full grid place-items-center shrink-0 mt-0.5"
                         style={{
-                          background: isPopular ? 'rgba(185, 228, 88, 0.25)' : 'var(--surface-3)',
-                          color: isPopular ? '#4d7310' : 'var(--ink)',
+                          background: isPopular ? '#EEF5FF' : '#F1F5F9',
+                          color: isPopular ? '#0062D1' : '#090E1A',
                         }}
                       >
                         <Check size={11} strokeWidth={2.5} />
@@ -234,8 +234,8 @@ export default function PricingPage() {
               onClick={() => setBilling('annual')}
               className="px-4 sm:px-5 py-2 rounded-full text-[13px] font-semibold transition-all cursor-pointer"
               style={{
-                background: billing === 'annual' ? 'var(--ink)' : 'transparent',
-                color: billing === 'annual' ? 'var(--surface)' : 'var(--ink-soft)',
+                background: billing === 'annual' ? 'var(--brand)' : 'transparent',
+                color: billing === 'annual' ? '#ffffff' : 'var(--ink-soft)',
               }}
             >
               Annual billing
@@ -247,8 +247,8 @@ export default function PricingPage() {
               onClick={() => setBilling('monthly')}
               className="px-4 sm:px-5 py-2 rounded-full text-[13px] font-semibold transition-all cursor-pointer"
               style={{
-                background: billing === 'monthly' ? 'var(--ink)' : 'transparent',
-                color: billing === 'monthly' ? 'var(--surface)' : 'var(--ink-soft)',
+                background: billing === 'monthly' ? 'var(--brand)' : 'transparent',
+                color: billing === 'monthly' ? '#ffffff' : 'var(--ink-soft)',
               }}
             >
               Monthly billing
@@ -449,9 +449,13 @@ export default function PricingPage() {
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 pb-12">
         <div
           className="rounded-3xl p-8 sm:p-10 text-center"
-          style={{ background: '#17191d', color: '#f8fafc' }}
+          style={{
+            background: 'linear-gradient(135deg, #090E1A 0%, #0E1B38 100%)',
+            color: '#f8fafc',
+            border: '1px solid #1E293B',
+          }}
         >
-          <div className="text-[12.5px] font-medium" style={{ color: '#b9e458' }}>
+          <div className="text-[12.5px] font-semibold" style={{ color: '#38BDF8' }}>
             {catalog.trialDays}-day free trial · Starts at {formatRupees(catalog.startingPrice)}/user/month · No credit card required
           </div>
           <h2
@@ -467,14 +471,14 @@ export default function PricingPage() {
             <Link
               to={`/register?plan=growth&billing=${billing}`}
               className="btn h-11 px-6 font-semibold"
-              style={{ background: '#b9e458', color: '#1a2d08', borderColor: '#b9e458' }}
+              style={{ background: '#0062D1', color: '#ffffff', borderColor: '#0062D1' }}
             >
               Start free trial <ArrowRight size={15} />
             </Link>
             <Link
               to="/explore/demo?plan=enterprise"
               className="btn h-11 px-6 font-semibold"
-              style={{ background: 'rgba(255,255,255,0.08)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.18)' }}
+              style={{ background: 'rgba(255,255,255,0.08)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.22)' }}
             >
               Contact sales
             </Link>
