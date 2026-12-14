@@ -77,7 +77,7 @@ export default function Signup() {
         />
 
         <div className="relative z-10">
-          <Link to="/welcome" className="inline-flex flex-col items-start gap-2 text-white no-underline">
+          <Link to="/login" className="inline-flex flex-col items-start gap-2 text-white no-underline">
             <BrandLogo height={34} inverted />
             <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#38BDF8]">
               by Coreenact Solutions
@@ -122,10 +122,10 @@ export default function Signup() {
       <div className="lg:col-span-7 flex flex-col justify-between bg-[#FFFFFF] px-5 sm:px-10 lg:px-14 py-6 sm:py-8">
         <header className="flex items-center justify-between gap-4">
           <Link
-            to="/welcome"
+            to="/login"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52627A] hover:text-[#0062D1] transition-colors"
           >
-            <ArrowLeft size={14} /> Back to Overview
+            <ArrowLeft size={14} /> Back to Sign In
           </Link>
           <div className="flex items-center gap-4 text-xs font-semibold">
             <Link to="/pricing" className="text-[#52627A] hover:text-[#090E1A]">Compare Plans</Link>

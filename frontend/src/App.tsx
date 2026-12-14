@@ -3,11 +3,6 @@ import { useAuth } from '@/lib/auth';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Primitives';
 
-import Landing from '@/pages/marketing/Landing';
-import PipelinePage from '@/pages/marketing/PipelinePage';
-import CapabilitiesPage from '@/pages/marketing/CapabilitiesPage';
-import ImpactPage from '@/pages/marketing/ImpactPage';
-import DemoPage from '@/pages/marketing/DemoPage';
 import PricingPage from '@/pages/marketing/PricingPage';
 import Login from '@/pages/auth/Login';
 import Register from '@/pages/auth/Register';
@@ -71,7 +66,9 @@ function Protected({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   if (loading) return <div className="p-10"><Spinner label="Loading workspace" /></div>;
   if (!me) {
-    if (location.pathname === '/') return <Landing />;
+    if (location.pathname === '/') {
+      return <Navigate to="/login" replace />;
+    }
     const from = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to="/login" state={{ from }} replace />;
   }
@@ -120,13 +117,9 @@ function Guarded({
 export default function App() {
   return (
     <Routes>
-      <Route path="/welcome" element={<Landing />} />
+      <Route path="/welcome" element={<Navigate to="/login" replace />} />
       <Route path="/pricing" element={<PricingPage />} />
-      <Route path="/explore/pricing" element={<PricingPage />} />
-      <Route path="/explore/pipeline" element={<PipelinePage />} />
-      <Route path="/explore/capabilities" element={<CapabilitiesPage />} />
-      <Route path="/explore/impact" element={<ImpactPage />} />
-      <Route path="/explore/demo" element={<DemoPage />} />
+      <Route path="/explore/*" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/register" element={<Register />} />

@@ -113,7 +113,7 @@ export default function Register() {
         />
 
         <div className="relative z-10">
-          <Link to="/welcome" className="inline-flex flex-col items-start gap-2">
+          <Link to="/login" className="inline-flex flex-col items-start gap-2">
             <BrandLogo height={34} inverted />
             <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#38BDF8]">
               Enterprise Sales CRM
@@ -179,8 +179,8 @@ export default function Register() {
             <Link to="/pricing" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52627A] hover:text-[#0062D1]">
               <ArrowLeft size={13} /> Compare pricing plans
             </Link>
-            <Link to="/welcome" className="text-xs font-semibold text-[#52627A] hover:text-[#090E1A]">
-              Overview
+            <Link to="/login" className="text-xs font-semibold text-[#52627A] hover:text-[#090E1A]">
+              Sign In
             </Link>
           </div>
 
