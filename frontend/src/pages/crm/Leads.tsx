@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight, ArrowRightLeft, Ban, Calendar, Columns3, FileSpreadsheet, History,
@@ -272,6 +272,7 @@ export default function Leads() {
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { id: routeLeadId } = useParams();
   const isMine = searchParams.get('mine') === '1';
 
@@ -292,6 +293,7 @@ export default function Leads() {
       <ResourcePage
         config={RESOURCES.leads}
         initialRecordId={routeLeadId}
+        onCloseDeepLink={() => navigate(isMine ? '/leads?mine=1' : '/leads', { replace: true })}
         title={isMine ? 'My Leads' : undefined}
         subtitle={isMine ? 'Leads assigned to you, prioritised for qualification and follow-up.' : undefined}
         extraQuery={isMine ? { mine: '1' } : undefined}

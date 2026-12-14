@@ -61,6 +61,9 @@ export function mountFrontendAssets(app: Express) {
   app.use(express.static(frontendDist));
 
   app.get('*', (req, res) => {
+    if (req.path.startsWith('/assets/')) {
+      return res.status(404).end();
+    }
     if (fs.existsSync(frontendIndexHtml)) {
       return res.sendFile(frontendIndexHtml);
     }

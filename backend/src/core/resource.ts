@@ -264,7 +264,8 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
 
   router.patch(
     '/:id',
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req, res, next) => {
+      if (!UUID_RE.test(req.params.id)) return next();
       if (!can(req.ctx.permissions, `${cfg.permission}:write`)) {
         throw new ApiError(403, `Missing permission: ${cfg.permission}:write`, 'forbidden');
       }
@@ -312,7 +313,8 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
 
   router.delete(
     '/:id',
-    asyncHandler(async (req, res) => {
+    asyncHandler(async (req, res, next) => {
+      if (!UUID_RE.test(req.params.id)) return next();
       if (!can(req.ctx.permissions, `${cfg.permission}:delete`)) {
         throw new ApiError(403, `Missing permission: ${cfg.permission}:delete`, 'forbidden');
       }

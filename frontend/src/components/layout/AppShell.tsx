@@ -283,12 +283,26 @@ function flattenGroupItems(group: NavGroup): NavItem[] {
   return group.items ?? [];
 }
 
+const LEAD_SUBROUTES = ['/leads/allocation', '/leads/transfer', '/leads/allocation-rules', '/leads/allocation-history'];
+
 function isNavItemActive(itemTo: string, pathname: string, search: string): boolean {
   const currentFull = `${pathname}${search}`;
   if (itemTo.includes('?')) return currentFull === itemTo;
   if (itemTo === '/') return pathname === '/';
-  if (itemTo === '/leads' || itemTo === '/opportunities') {
-    return pathname === itemTo && !search.includes('mine=1');
+  if (itemTo === '/leads') {
+    const isLeadSubroute = LEAD_SUBROUTES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+    return (pathname === '/leads' || (pathname.startsWith('/leads/') && !isLeadSubroute)) && !search.includes('mine=1');
+  }
+  if (itemTo === '/opportunities') {
+    return (pathname === '/opportunities' || pathname.startsWith('/opportunities/')) && !search.includes('mine=1');
+  }
+  if (itemTo === '/partners') {
+    return (
+      pathname === '/partners' ||
+      pathname.startsWith('/partners/') ||
+      pathname === '/deal-registrations' ||
+      pathname.startsWith('/deal-registrations/')
+    );
   }
   if (itemTo === '/tasks' || itemTo === '/activities' || itemTo === '/integrations/google-sheets') {
     return pathname === itemTo;
@@ -730,11 +744,14 @@ export function AppShell() {
   };
 
   const currentFull = `${location.pathname}${location.search}`;
+  const allNavItems = NAV.flatMap((g) => flattenGroupItems(g));
   const pageName = location.pathname.startsWith('/profile')
     ? 'User Profile'
-    : NAV.flatMap((g) => flattenGroupItems(g)).find(
-        (i) => i.to === currentFull || i.to === location.pathname,
-      )?.label ?? 'Flo360';
+    : location.pathname.startsWith('/deal-registrations')
+      ? 'Deal Registrations'
+      : allNavItems.find((i) => i.to === currentFull || i.to === location.pathname)?.label ??
+        allNavItems.find((i) => isNavItemActive(i.to, location.pathname, location.search))?.label ??
+        'Flo360';
 
   const isSidebarCollapsed = !isMobile && collapsed;
 
@@ -885,30 +902,6 @@ export function AppShell() {
             );
           })}
 
-          {team.length > 0 && !isSidebarCollapsed ? (
-            <div className="sidebar-members px-3 pt-4 pb-2">
-              <div className="text-[12px] font-semibold px-2 pb-2" style={{ color: 'var(--ink)' }}>
-                Members
-              </div>
-              <div className="space-y-1">
-                {team.slice(0, 4).map((m) => (
-                  <button
-                    key={m.id}
-                    className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors hover:bg-black/5"
-                    onClick={() => { setMobileNavOpen(false); navigate('/opportunities'); }}
-                    title={`${m.full_name} · ${m.title ?? m.role_name}`}
-                  >
-                    <Avatar name={m.full_name} size={28} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[12.5px] font-medium truncate" style={{ color: 'var(--ink)' }}>
-                        {m.full_name}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
         </nav>
 
         <div className="sidebar-footer space-y-2.5 relative">

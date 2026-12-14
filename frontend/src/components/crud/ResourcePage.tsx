@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import type { Column, ResourceConfig } from '@/lib/resources';
 import { DataTable } from './DataTable';
 import { RecordDrawer } from './RecordDrawer';
+import { useToast } from '@/components/ui/Primitives';
 
 export interface ResourceRenderHelpers {
   loading: boolean;
@@ -33,13 +34,15 @@ interface Props {
   renderRowExtra?: (row: any) => React.ReactNode;
   renderDrawerExtra?: (record: any) => React.ReactNode;
   initialRecordId?: string;
+  onCloseDeepLink?: () => void;
 }
 
 export function ResourcePage({
   config, title, subtitle, actions, columns, hideCreate, onOpenRecord,
-  extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra, initialRecordId,
+  extraQuery, pageSize = 25, toolbarExtra, children, renderRowExtra, renderDrawerExtra, initialRecordId, onCloseDeepLink,
 }: Props) {
   const { can } = useAuth();
+  const { push } = useToast();
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -54,17 +57,27 @@ export function ResourcePage({
   const deepLinkRecord = useQuery({
     queryKey: [config.key, 'detail', initialRecordId],
     enabled: Boolean(initialRecordId),
+    retry: false,
     queryFn: () => api<{ data: any }>(`${config.endpoint}/${initialRecordId}`),
   });
 
   useEffect(() => {
-    if (!initialRecordId) return;
+    if (!initialRecordId) {
+      openedDeepLink.current = null;
+      return;
+    }
+    if (deepLinkRecord.isError) {
+      openedDeepLink.current = initialRecordId;
+      push(`${config.singular} record not found or inaccessible`, 'error');
+      onCloseDeepLink?.();
+      return;
+    }
     if (deepLinkRecord.data?.data && openedDeepLink.current !== initialRecordId) {
       openedDeepLink.current = initialRecordId;
       setSelected(deepLinkRecord.data.data);
       setDrawerOpen(true);
     }
-  }, [initialRecordId, deepLinkRecord.data]);
+  }, [initialRecordId, deepLinkRecord.data, deepLinkRecord.isError, config.singular, onCloseDeepLink, push]);
 
   const params = { q, page, pageSize, sort, dir, ...filters, ...extraQuery };
 
@@ -236,7 +249,10 @@ export function ResourcePage({
         config={config}
         record={selected}
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false);
+          if (initialRecordId) onCloseDeepLink?.();
+        }}
         onSaved={(row) => setSelected(row)}
         extra={renderDrawerExtra ? renderDrawerExtra(selected) : undefined}
       />

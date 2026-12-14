@@ -111,6 +111,12 @@ export default function UserProfile() {
   const activeSection: SectionKey =
     section && VALID_SECTIONS.has(section) ? (section as SectionKey) : 'overview';
 
+  useEffect(() => {
+    if (section && !VALID_SECTIONS.has(section)) {
+      navigate('/profile', { replace: true });
+    }
+  }, [section, navigate]);
+
   const setSection = (next: SectionKey) => {
     navigate(next === 'overview' ? '/profile' : `/profile/${next}`);
   };

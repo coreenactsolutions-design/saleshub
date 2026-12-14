@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Columns3, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
 import { api, qs } from '@/lib/api';
@@ -31,6 +31,7 @@ export default function Opportunities() {
   const { push } = useToast();
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { id: routeOppId } = useParams();
   const isMine = searchParams.get('mine') === '1';
   const openedDeepLink = useRef<string | null>(null);
@@ -48,16 +49,27 @@ export default function Opportunities() {
   const deepLinkOpp = useQuery({
     queryKey: ['opportunities', 'detail', routeOppId],
     enabled: Boolean(routeOppId),
+    retry: false,
     queryFn: () => api<{ data: any }>(`/opportunities/${routeOppId}`),
   });
 
   useEffect(() => {
+    if (!routeOppId) {
+      openedDeepLink.current = null;
+      return;
+    }
+    if (deepLinkOpp.isError) {
+      openedDeepLink.current = routeOppId;
+      push('Opportunity not found or inaccessible', 'error');
+      navigate(isMine ? '/opportunities?mine=1' : '/opportunities', { replace: true });
+      return;
+    }
     if (routeOppId && deepLinkOpp.data?.data && openedDeepLink.current !== routeOppId) {
       openedDeepLink.current = routeOppId;
       setSelected(deepLinkOpp.data.data);
       setDrawerOpen(true);
     }
-  }, [routeOppId, deepLinkOpp.data]);
+  }, [routeOppId, deepLinkOpp.data, deepLinkOpp.isError, isMine, navigate, push]);
 
   const board = useQuery({
     queryKey: ['opportunities', 'board'],
@@ -354,7 +366,11 @@ export default function Opportunities() {
         record={selected}
         open={drawerOpen}
         onSaved={(row) => setSelected(row)}
-        onClose={() => { setDrawerOpen(false); setDrawerTab('stage'); }}
+        onClose={() => {
+          setDrawerOpen(false);
+          setDrawerTab('stage');
+          if (routeOppId) navigate(isMine ? '/opportunities?mine=1' : '/opportunities', { replace: true });
+        }}
         extra={
           selected?.id ? (
             <div className="space-y-3">

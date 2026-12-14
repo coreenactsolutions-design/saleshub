@@ -217,19 +217,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    const currentToken = tokenStore.get();
-    if (currentToken) {
-      void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(() => {
-        tokenStore.clear();
-        setMe(null);
-        location.href = '/login';
-      });
-    } else {
+    const finishLogout = () => {
       tokenStore.clear();
       setMe(null);
-      location.href = '/login';
+      queryClient.clear();
+      navigate('/login', { replace: true });
+    };
+    const currentToken = tokenStore.get();
+    if (currentToken) {
+      void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(finishLogout);
+    } else {
+      finishLogout();
     }
-  }, []);
+  }, [navigate, queryClient]);
 
   const switchTenant = useCallback(async (tenantId: string) => {
     const res = await api<{ data: { token: string } }>('/auth/switch-tenant', {

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Primitives';
@@ -72,7 +72,8 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (loading) return <div className="p-10"><Spinner label="Loading workspace" /></div>;
   if (!me) {
     if (location.pathname === '/') return <Landing />;
-    return <Navigate to="/login" replace />;
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/login" state={{ from }} replace />;
   }
   return <>{children}</>;
 }
@@ -174,11 +175,11 @@ export default function App() {
         <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls-meetings" initialGroup="calls_meetings" /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
-        <Route path="/leads/:id" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
         <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']} module="sales"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />
         <Route path="/leads/transfer" element={<Guarded permission="leads:read" anyPermissions={['leads:transfer', 'leads:bulk_transfer']} module="sales"><LeadAllocationHub key="lead-transfer" initialTab="transfer" /></Guarded>} />
         <Route path="/leads/allocation-rules" element={<Guarded permission="leads:read" anyPermissions={['leads:rules', 'tenants:write']} module="sales"><LeadAllocationHub key="lead-rules" initialTab="rules" /></Guarded>} />
         <Route path="/leads/allocation-history" element={<Guarded permission="leads:read" anyPermissions={['leads:bulk_assign', 'leads:transfer', 'leads:bulk_transfer', 'leads:rules']} module="sales"><LeadAllocationHub key="lead-history" initialTab="batches" /></Guarded>} />
+        <Route path="/leads/:id" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
         <Route path="/accounts" element={<Guarded permission="accounts:read" module="sales"><Accounts /></Guarded>} />
         <Route path="/accounts/:id" element={<Guarded permission="accounts:read" module="sales"><AccountDetail /></Guarded>} />
         <Route path="/contacts" element={<Guarded permission="contacts:read" module="sales"><Contacts /></Guarded>} />
@@ -237,7 +238,27 @@ export default function App() {
         <Route path="/profile" element={<UserProfile />} />
         <Route path="/profile/:section" element={<UserProfile />} />
 
-        <Route path="*" element={<div className="card empty"><div className="serif text-[22px]">Page not found</div></div>} />
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
+        <Route path="/ai" element={<Navigate to="/flo" replace />} />
+        <Route path="/pipeline" element={<Navigate to="/opportunities" replace />} />
+        <Route path="/customers" element={<Navigate to="/accounts" replace />} />
+        <Route path="/support" element={<Navigate to="/tickets" replace />} />
+        <Route path="/users" element={<Navigate to="/admin/users" replace />} />
+        <Route path="/settings" element={<Navigate to="/admin/settings" replace />} />
+        <Route path="/google-sheets" element={<Navigate to="/integrations/google-sheets" replace />} />
+
+        <Route
+          path="*"
+          element={
+            <div className="card empty">
+              <div className="serif text-[22px]">Page not found</div>
+              <div className="text-[13px] muted mt-1">The page you requested does not exist or has moved.</div>
+              <div className="mt-4">
+                <Link to="/" className="btn btn-primary btn-sm">Back to Dashboard</Link>
+              </div>
+            </div>
+          }
+        />
       </Route>
     </Routes>
   );

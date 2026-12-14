@@ -132,7 +132,13 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
   if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/demo-login')) {
     tokenStore.clear();
-    if (!location.pathname.startsWith('/login')) location.href = '/login';
+    const publicPrefixes = ['/welcome', '/pricing', '/login', '/signup', '/register', '/explore'];
+    const onPublicRoute =
+      location.pathname === '/' ||
+      publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
+    if (!path.startsWith('/auth/me') && !onPublicRoute) {
+      location.href = '/login';
+    }
     throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
   }
   if (res.status === 204) return undefined as T;

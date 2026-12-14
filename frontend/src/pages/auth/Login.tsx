@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, Moon, Sun } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -443,6 +443,15 @@ function CrmGeometricBackground({ isDark }: { isDark: boolean }) {
 export default function Login() {
   const { login, me, theme, toggleTheme } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = (location.state as { from?: string } | null)?.from;
+  const redirectTo =
+    rawFrom &&
+    rawFrom.startsWith('/') &&
+    !rawFrom.startsWith('//') &&
+    !['/login', '/signup', '/register'].some((p) => rawFrom === p || rawFrom.startsWith(`${p}?`))
+      ? rawFrom
+      : '/';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -458,7 +467,7 @@ export default function Login() {
   const [forgotErr, setForgotErr] = useState<string | null>(null);
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
 
-  if (me) return <Navigate to="/" replace />;
+  if (me) return <Navigate to={redirectTo} replace />;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -466,7 +475,7 @@ export default function Login() {
     setBusy(true);
     try {
       await login(email.trim(), password);
-      navigate('/');
+      navigate(redirectTo, { replace: true });
     } catch (err: any) {
       setError(err.message ?? 'Could not sign in');
     } finally {
