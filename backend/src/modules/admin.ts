@@ -1214,6 +1214,9 @@ router.post(
   '/registrations/:id/approve',
   asyncHandler(async (req, res) => {
     if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+      throw badRequest('Invalid registration identifier');
+    }
     const { tenantId, roleId, provisionWorkspace, workspaceName } = req.body ?? {};
 
     const result = await withTransaction(async (client) => {
@@ -1384,7 +1387,18 @@ router.post(
   '/registrations/:id/reject',
   asyncHandler(async (req, res) => {
     if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+      throw badRequest('Invalid registration identifier');
+    }
     const { reason } = req.body ?? {};
+    const existing = await one<{ id: string; status: string }>(
+      'SELECT id, status FROM demo_registrations WHERE id = $1',
+      [req.params.id],
+    );
+    if (!existing) throw notFound('Registration not found — please refresh the list and try again.');
+    if (existing.status !== 'pending') {
+      throw conflict(`This registration has already been ${existing.status}.`);
+    }
     const row = await one(
       `UPDATE demo_registrations
           SET status = 'rejected',
@@ -1395,7 +1409,7 @@ router.post(
         RETURNING id, full_name, email, company_name, status, rejection_reason, reviewed_at`,
       [req.params.id, reason ? String(reason).trim() : null, req.ctx.userId],
     );
-    if (!row) throw notFound('Pending registration not found');
+    if (!row) throw conflict('This registration has already been processed.');
     await recordAudit({
       tenantId: req.ctx.tenantId,
       userId: req.ctx.userId,

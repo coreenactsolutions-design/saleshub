@@ -285,9 +285,14 @@ button { font-family: inherit; }
   box-shadow: 0 4px 12px -4px rgba(0, 98, 209, 0.42);
 }
 .nav-item.active svg { color: #ffffff; }
-.nav-item .count {
-  margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px;
-  background: var(--brand-soft); color: var(--brand); font-weight: 600;
+.nav-item .count,
+.nav-group-toggle .count {
+  margin-left: auto; font-size: 11px; line-height: 1.3; padding: 1px 7px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand); font-weight: 600; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px;
+}
+.nav-group-toggle .count + .nav-group-chevron {
+  margin-left: 0;
 }
 .nav-item.active .count {
   background: rgba(255, 255, 255, 0.22); color: #ffffff;

@@ -19,5 +19,7 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Local import data
+# Local import data & embedded PGlite persistence
 data/
+.pglite-data/
+backend/.pglite-data/

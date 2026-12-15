@@ -77,7 +77,14 @@ export default function AdminRegistrations() {
       await refresh();
       push('Registration approved and user access provisioned');
     },
-    onError: (e: any) => push(e.message ?? 'Approval failed', 'error'),
+    onError: (e: any) => {
+      if (e?.status === 404 || e?.status === 409) {
+        setApproveTarget(null);
+        void qc.invalidateQueries({ queryKey: ['admin-registrations'] });
+        void refresh();
+      }
+      push(e.message ?? 'Approval failed', 'error');
+    },
   });
 
   const reject = useMutation({
@@ -93,7 +100,15 @@ export default function AdminRegistrations() {
       await refresh();
       push('Registration declined');
     },
-    onError: (e: any) => push(e.message ?? 'Could not decline registration', 'error'),
+    onError: (e: any) => {
+      if (e?.status === 404 || e?.status === 409) {
+        setRejectTarget(null);
+        setRejectReason('');
+        void qc.invalidateQueries({ queryKey: ['admin-registrations'] });
+        void refresh();
+      }
+      push(e.message ?? 'Could not decline registration', 'error');
+    },
   });
 
   if (isLoading) return <Spinner label="Loading demo registrations" />;

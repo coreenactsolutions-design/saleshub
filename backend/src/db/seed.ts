@@ -1261,10 +1261,11 @@ export async function seedAll(
   if ((existingRegs.rows[0]?.c ?? 0) === 0) {
     await activeDb.query(
       `INSERT INTO demo_registrations
-         (full_name, email, phone, company_name, team_size, focus_area, notes, password_hash, status)
+         (id, full_name, email, phone, company_name, team_size, focus_area, notes, password_hash, status)
        VALUES
-         ($1, $2, $3, $4, $5, $6, $7, $8, 'pending'),
-         ($9, $10, $11, $12, $13, $14, $15, $8, 'pending')`,
+         ('11111111-1111-4111-8111-111111111101', $1, $2, $3, $4, $5, $6, $7, $8, 'pending'),
+         ('11111111-1111-4111-8111-111111111102', $9, $10, $11, $12, $13, $14, $15, $8, 'pending')
+       ON CONFLICT (id) DO NOTHING`,
       [
         'Rohan Deshmukh',
         'rohan.deshmukh@horizonpack.in',

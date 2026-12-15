@@ -149,26 +149,98 @@ async function resolvePgliteOptions(): Promise<Record<string, unknown>> {
   return {};
 }
 
+function resolvePgliteDataDir(): string | undefined {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
+    return undefined;
+  }
+  const explicit = process.env.PGLITE_DATA_DIR?.trim();
+  const candidates = [
+    explicit || null,
+    process.env.VERCEL ? '/tmp/flo360-pglite' : path.resolve(__dirname, '../../.pglite-data'),
+    '/tmp/flo360-pglite',
+  ].filter(Boolean) as string[];
+
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // try next candidate
+    }
+  }
+  return undefined;
+}
+
 async function initPglite(): Promise<void> {
-  console.log('[db] booting embedded PGlite database');
   const PGlite = await loadPgliteCtor();
-  const options = await resolvePgliteOptions();
-  const instance: PGliteLike = new PGlite(options);
-  await instance.waitReady;
+  const baseOptions = await resolvePgliteOptions();
+  const dataDir = resolvePgliteDataDir();
 
-  await instance.exec(loadSchemaSql());
+  let instance: PGliteLike;
+  if (dataDir) {
+    try {
+      console.log(`[db] booting persistent embedded PGlite database at ${dataDir}`);
+      instance = new PGlite({ ...baseOptions, dataDir });
+      await instance.waitReady;
+    } catch (err: any) {
+      console.warn('[db] persistent PGlite directory unavailable, falling back to in-memory PGlite:', err?.message ?? err);
+      instance = new PGlite(baseOptions);
+      await instance.waitReady;
+    }
+  } else {
+    console.log('[db] booting in-memory embedded PGlite database');
+    instance = new PGlite(baseOptions);
+    await instance.waitReady;
+  }
 
-  const { seedAll } = await import('./seed');
-  await instance.transaction(async (tx) => {
-    const client = wrapPgliteRunner(tx);
-    await seedAll(client, { truncate: false });
-    await ensurePricingCatalogSeeded(client);
-  });
+  const pgliteExecRunner = {
+    async query<T extends QueryResultRow = QueryResultRow>(
+      text: string,
+      params?: unknown[],
+    ): Promise<QueryResult<T>> {
+      if (!params || params.length === 0) {
+        const results = (await instance.exec(text)) as Array<{
+          rows: T[];
+          affectedRows?: number;
+          fields?: any[];
+        }>;
+        const last = results[results.length - 1] ?? { rows: [] };
+        return {
+          rows: last.rows ?? [],
+          rowCount: last.affectedRows ?? last.rows?.length ?? 0,
+          command: '',
+          oid: 0,
+          fields: (last.fields ?? []) as any,
+        };
+      }
+      return wrapPgliteRunner(instance).query<T>(text, params);
+    },
+  };
+
+  const check = await instance.query<{ tbl: string | null }>("SELECT to_regclass('public.tenants') AS tbl");
+  if (!check.rows[0]?.tbl) {
+    await instance.exec(loadSchemaSql());
+  } else {
+    await applySchemaUpgrades(pgliteExecRunner);
+  }
+
+  const count = await instance.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
+  if ((count.rows[0]?.c ?? 0) === 0) {
+    const { seedAll } = await import('./seed');
+    await instance.transaction(async (tx) => {
+      const client = wrapPgliteRunner(tx);
+      await seedAll(client, { truncate: false });
+      await ensurePricingCatalogSeeded(client);
+    });
+  } else {
+    await ensurePricingCatalogSeeded(pgliteExecRunner);
+  }
 
   pglite = instance;
   dbMode = 'pglite';
   lastInitError = null;
-  console.log('[db] embedded PGlite ready with demo seed');
+  console.log('[db] embedded PGlite ready');
 }
 
 export function shouldUseSsl(target: string): boolean {
@@ -1481,8 +1553,7 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
   // Idempotently migrate primary platform admin email to shalv@coreenact.com
   await candidate.query(`
     UPDATE users
-       SET email = 'shalv@coreenact.com',
-           updated_at = now()
+       SET email = 'shalv@coreenact.com'
      WHERE lower(email) = 'shalv@coreenact.in'
        AND NOT EXISTS (
          SELECT 1 FROM users WHERE lower(email) = 'shalv@coreenact.com'
