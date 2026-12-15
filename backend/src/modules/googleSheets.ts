@@ -14,6 +14,7 @@ import {
   connectGoogleAccount,
   createOrRegisterSpreadsheet,
   disconnectGoogleAccount,
+  exchangeAndConnectGoogleCode,
   executeExportToSheets,
   executeImportFromSheets,
   executeTwoWaySync,
@@ -104,6 +105,33 @@ router.post(
         avatarUrl: parsed.data.avatar_url,
         scopes: parsed.data.scopes,
         expiresInSec: parsed.data.expires_in,
+        reassignConfigurations: parsed.data.reassign_configurations,
+        replacePrevious: parsed.data.replace_previous,
+      },
+      req.ip,
+    );
+    res.json({ data: conn });
+  }),
+);
+
+router.post(
+  '/exchange-code',
+  requirePermission('integrations:write'),
+  requirePlanFeature('google_sheets_sync'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      code: z.string().min(8),
+      redirect_uri: z.string().max(300).optional(),
+      reassign_configurations: z.boolean().optional(),
+      replace_previous: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) throw badRequest('A valid Google OAuth authorization code is required.', parsed.error.flatten());
+    const conn = await exchangeAndConnectGoogleCode(
+      req.ctx,
+      {
+        code: parsed.data.code,
+        redirectUri: parsed.data.redirect_uri,
         reassignConfigurations: parsed.data.reassign_configurations,
         replacePrevious: parsed.data.replace_previous,
       },

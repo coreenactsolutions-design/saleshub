@@ -357,10 +357,20 @@ describe('FLO360 end-to-end audit workflows', () => {
     const qCheck = await req('GET', `/quotations/${qId}`, nimToken);
     expect(qCheck.body.data.status).toBe('draft');
 
-    // Send -> Reject
+    // Send -> Reject (self-approval/rejection blocked, peer sales_manager succeeds)
     const sendRes = await req('POST', `/quotations/${qId}/send`, nimToken, {});
     expect(sendRes.status).toBe(200);
-    const rejectRes = await req('POST', `/quotations/${qId}/reject`, nimToken, { comments: 'Need 5% discount' });
+    const selfRejectRes = await req('POST', `/quotations/${qId}/reject`, nimToken, { comments: 'Self reject should fail' });
+    expect(selfRejectRes.status).toBe(403);
+
+    const nimSalesLogin = await req('POST', '/auth/login', undefined, {
+      email: 'sales@nimbusretail.in',
+      password: 'NewPassword@2026',
+    });
+    expect(nimSalesLogin.status).toBe(200);
+    const nimSalesToken = nimSalesLogin.body.data.token as string;
+
+    const rejectRes = await req('POST', `/quotations/${qId}/reject`, nimSalesToken, { comments: 'Need 5% discount' });
     expect(rejectRes.status).toBe(200);
     const qAfterReject = await req('GET', `/quotations/${qId}`, nimToken);
     expect(qAfterReject.body.data.status).toBe('rejected');
@@ -371,7 +381,10 @@ describe('FLO360 end-to-end audit workflows', () => {
       items: [{ description: 'License Pack', quantity: 1, unit_price: 50000, gst_rate: 18 }],
     });
     const q2Id = quote2.body.data.id as string;
-    await req('POST', `/quotations/${q2Id}/approve`, nimToken, {});
+    const selfApproveRes = await req('POST', `/quotations/${q2Id}/approve`, nimToken, {});
+    expect(selfApproveRes.status).toBe(403);
+    const peerApproveRes = await req('POST', `/quotations/${q2Id}/approve`, nimSalesToken, {});
+    expect(peerApproveRes.status).toBe(200);
     const soRes = await req('POST', `/quotations/${q2Id}/convert-to-order`, nimToken, {});
     expect(soRes.status).toBe(201);
     const soId = soRes.body.data.id as string;

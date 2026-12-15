@@ -39,6 +39,7 @@ export interface TokenPayload {
   tenantId: string;
   sid?: string;
   tv?: number;
+  purpose?: string;
 }
 
 export function signToken(payload: TokenPayload) {
@@ -204,6 +205,10 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       decoded = jwt.verify(token, config.jwtSecret) as TokenPayload;
     } catch {
       throw unauthorized('Your session has expired. Please sign in again.');
+    }
+
+    if (decoded.purpose === 'mfa_challenge') {
+      throw unauthorized('Complete multi-factor authentication first.');
     }
 
     if (decoded.tv !== undefined) {

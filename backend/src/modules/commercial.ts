@@ -17,6 +17,12 @@ import {
   writeQuotationItems,
 } from '../core/commercialActions';
 import { ensureCustomerAccountForDeal } from '../core/customerLifecycle';
+import {
+  assertNotSelfApproval,
+  evaluateQuotationApprovalRules,
+  getQuotationApprovalPolicy,
+  selectEligibleApprover,
+} from '../core/approvalEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -175,6 +181,51 @@ router.get(
 );
 
 router.get(
+  '/quotations/approval-policy',
+  requirePermission('quotations:read'),
+  asyncHandler(async (req, res) => {
+    const policy = await getQuotationApprovalPolicy(req.ctx.tenantId);
+    res.json({ data: policy });
+  }),
+);
+
+router.put(
+  '/quotations/approval-policy',
+  requirePermission('quotations:approve'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const current = await getQuotationApprovalPolicy(req.ctx.tenantId);
+    const level2MinDiscountPct = Math.max(0, Math.min(100, Number(b.level2MinDiscountPct ?? current.level2MinDiscountPct)));
+    const level2MinTotal = Math.max(0, Number(b.level2MinTotal ?? current.level2MinTotal));
+    const reminderAfterHours = Math.max(1, Math.min(168, Number(b.reminderAfterHours ?? current.reminderAfterHours)));
+    const escalateAfterHours = Math.max(1, Math.min(336, Number(b.escalateAfterHours ?? current.escalateAfterHours)));
+    const nextPolicy = {
+      level2MinDiscountPct,
+      level2MinTotal,
+      reminderAfterHours,
+      escalateAfterHours,
+    };
+    await query(
+      `UPDATE tenants
+          SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{quotation_approval}', $2::jsonb, true),
+              updated_at = now()
+        WHERE id = $1`,
+      [req.ctx.tenantId, JSON.stringify(nextPolicy)],
+    );
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'quotations',
+      action: 'update_approval_policy',
+      summary: `Updated quotation approval rules (Level 2 >= ${level2MinDiscountPct}% discount or ₹${level2MinTotal.toLocaleString('en-IN')}, SLA ${escalateAfterHours}h)`,
+      changes: nextPolicy,
+    });
+    res.json({ data: nextPolicy });
+  }),
+);
+
+router.get(
   '/quotations/:id',
   requirePermission('quotations:read'),
   asyncHandler(async (req, res) => {
@@ -202,10 +253,11 @@ router.get(
         [req.ctx.tenantId],
       ),
       query(
-        `SELECT ap.*, u.full_name AS requested_by_name, a.full_name AS approver_name
+        `SELECT ap.*, u.full_name AS requested_by_name, a.full_name AS approver_name, d.full_name AS delegated_from_name
            FROM approvals ap
            LEFT JOIN users u ON u.id = ap.requested_by
            LEFT JOIN users a ON a.id = ap.approver_id
+           LEFT JOIN users d ON d.id = ap.delegated_from
           WHERE ap.tenant_id = $1 AND ap.entity = 'quotations' AND ap.entity_id = $2 AND ap.status = 'pending'
           ORDER BY ap.created_at DESC`,
         [req.ctx.tenantId, req.params.id],
@@ -391,20 +443,16 @@ router.post(
             ? 'quotations:delete'
             : 'quotations:approve';
 
-      const approverRes = await client.query<{ user_id: string }>(
-        `SELECT tu.user_id
-           FROM tenant_users tu
-           JOIN roles r ON r.id = tu.role_id
-           JOIN users u ON u.id = tu.user_id
-          WHERE tu.tenant_id = $1
-            AND tu.status = 'active'
-            AND u.status = 'active'
-            AND ('*' = ANY(r.permissions) OR 'quotations:*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions) OR $2 = ANY(r.permissions))
-          ORDER BY CASE WHEN tu.user_id <> $3 THEN 0 ELSE 1 END
-          LIMIT 1`,
-        [req.ctx.tenantId, requiredRight, req.ctx.userId],
-      );
-      const approverId = approverRes.rows[0]?.user_id ?? null;
+      const policy = await getQuotationApprovalPolicy(req.ctx.tenantId, client);
+      const selected = await selectEligibleApprover({
+        tenantId: req.ctx.tenantId,
+        permission: requiredRight,
+        excludeUserIds: [req.ctx.userId, q.owner_id],
+        preferredStage: actionType === 'reverse' ? 'director' : 'manager',
+        client,
+      });
+      const approverId = selected.approverId;
+      const escalateAfter = new Date(Date.now() + policy.escalateAfterHours * 3_600_000).toISOString();
 
       let displayAmount = Number(q.total ?? 0);
       if (actionType === 'edit' && Array.isArray(payload?.items)) {
@@ -435,8 +483,9 @@ router.post(
       };
 
       const apRes = await client.query(
-        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload, requested_by, approver_id, stage)
-         VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'manager') RETURNING *`,
+        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload,
+              requested_by, approver_id, stage, level, total_levels, escalate_after, delegated_from, rule_snapshot)
+         VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,1,1,$11,$12,$13::jsonb) RETURNING *`,
         [
           req.ctx.tenantId,
           q.id,
@@ -447,6 +496,10 @@ router.post(
           JSON.stringify(approvalPayload),
           req.ctx.userId,
           approverId,
+          actionType === 'reverse' ? 'director' : 'manager',
+          escalateAfter,
+          selected.delegatedFrom,
+          JSON.stringify({ triggers: [`Direct ${actionType} action request`] }),
         ],
       );
 
@@ -501,30 +554,48 @@ router.post(
         opportunityId: q.opportunity_id,
         trigger: 'quotation_submitted',
       });
-      const approverRes = await client.query<{ user_id: string }>(
-        `SELECT tu.user_id
-           FROM tenant_users tu
-           JOIN roles r ON r.id = tu.role_id
-           JOIN users u ON u.id = tu.user_id
-          WHERE tu.tenant_id = $1
-            AND tu.status = 'active'
-            AND u.status = 'active'
-            AND ('*' = ANY(r.permissions) OR 'quotations:approve' = ANY(r.permissions))
-          LIMIT 1`,
-        [req.ctx.tenantId],
+
+      const ruleEval = await evaluateQuotationApprovalRules(req.ctx.tenantId, q.id, Number(q.total), client);
+      const selected = await selectEligibleApprover({
+        tenantId: req.ctx.tenantId,
+        permission: 'quotations:approve',
+        excludeUserIds: [req.ctx.userId, q.owner_id],
+        preferredStage: 'manager',
+        client,
+      });
+      const escalateAfter = new Date(Date.now() + ruleEval.policy.escalateAfterHours * 3_600_000).toISOString();
+
+      await client.query(
+        `INSERT INTO approvals (
+           tenant_id, entity, entity_id, entity_code, title, amount, requested_by, approver_id,
+           stage, level, total_levels, escalate_after, delegated_from, rule_snapshot
+         )
+         VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7,'manager',1,$8,$9,$10,$11::jsonb)`,
+        [
+          req.ctx.tenantId,
+          q.id,
+          q.code,
+          `Approve quotation ${q.code} - ${q.title}`,
+          q.total,
+          req.ctx.userId,
+          selected.approverId,
+          ruleEval.totalLevels,
+          escalateAfter,
+          selected.delegatedFrom,
+          JSON.stringify({
+            maxDiscountPct: ruleEval.maxDiscountPct,
+            total: ruleEval.total,
+            triggers: ruleEval.triggers,
+          }),
+        ],
       );
-      const approver = approverRes.rows[0];
-      if (approver) {
-        await client.query(
-          `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, title, amount, requested_by, approver_id, stage)
-           VALUES ($1,'quotations',$2,$3,$4,$5,$6,$7,'manager')`,
-          [req.ctx.tenantId, q.id, q.code, `Approve quotation ${q.code} - ${q.title}`, q.total, req.ctx.userId, approver.user_id],
-        );
+
+      if (selected.approverId) {
         await notify(
           req.ctx.tenantId,
-          approver.user_id,
-          'Quotation awaiting approval',
-          `${q.code} for ${Number(q.total).toLocaleString('en-IN')}`,
+          selected.approverId,
+          `Quotation awaiting approval (Level 1/${ruleEval.totalLevels})`,
+          `${q.code} for ₹${Number(q.total).toLocaleString('en-IN')}${selected.delegatedFrom ? ' (delegated while primary approver is OOO)' : ''}`,
           `/quotations/${q.id}`,
           'warning',
           client,
@@ -532,14 +603,28 @@ router.post(
       }
       await recordAudit(
         {
-          tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-          entity: 'quotations', entityId: q.id, action: 'send', summary: `Submitted quotation ${q.code}`,
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotations',
+          entityId: q.id,
+          action: 'send',
+          summary: `Submitted quotation ${q.code} (${ruleEval.totalLevels}-level approval)`,
+          changes: { total_levels: ruleEval.totalLevels, triggers: ruleEval.triggers, delegated_from: selected.delegatedFrom },
         },
         client,
       );
-      return cust;
+      return { cust, totalLevels: ruleEval.totalLevels, triggers: ruleEval.triggers };
     });
-    res.json({ data: { ok: true, customerCreated: result.created, account: result.account } });
+    res.json({
+      data: {
+        ok: true,
+        customerCreated: result.cust.created,
+        account: result.cust.account,
+        total_levels: result.totalLevels,
+        triggers: result.triggers,
+      },
+    });
   }),
 );
 
@@ -552,7 +637,110 @@ router.post(
     ]);
     if (!q) throw notFound();
     if (!['sent', 'draft'].includes(q.status)) throw conflict('This quotation cannot be approved in its current state');
-    const result = await withTransaction(async (client) => {
+    const comments = req.body?.comments ? String(req.body.comments).trim() : null;
+
+    const outcome = await withTransaction(async (client) => {
+      const pendingRes = await client.query<any>(
+        `SELECT * FROM approvals
+          WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2
+            AND action_type = 'approve' AND status = 'pending'
+          ORDER BY level DESC, created_at DESC LIMIT 1 FOR UPDATE`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      const pendingAp = pendingRes.rows[0];
+      assertNotSelfApproval(req.ctx.userId, pendingAp?.requested_by, q.owner_id, 'approve');
+
+      const curLevel = Number(pendingAp?.level ?? 1);
+      const totalLevels = Number(pendingAp?.total_levels ?? 1);
+
+      if (pendingAp && curLevel < totalLevels) {
+        const policy = await getQuotationApprovalPolicy(req.ctx.tenantId, client);
+        const l2 = await selectEligibleApprover({
+          tenantId: req.ctx.tenantId,
+          permission: 'quotations:approve',
+          excludeUserIds: [req.ctx.userId, pendingAp.requested_by, q.owner_id],
+          preferredStage: 'director',
+          client,
+        });
+        const nextEscalateAfter = new Date(Date.now() + policy.escalateAfterHours * 3_600_000).toISOString();
+
+        await client.query(
+          `UPDATE approvals
+              SET status = 'approved', decided_at = now(), approver_id = $2,
+                  comments = COALESCE($3, 'Approved Level 1')
+            WHERE id = $1`,
+          [pendingAp.id, req.ctx.userId, comments],
+        );
+
+        await client.query(
+          `INSERT INTO approvals (
+             tenant_id, entity, entity_id, entity_code, action_type, title, amount,
+             requested_by, approver_id, stage, level, total_levels, escalate_after, delegated_from, rule_snapshot
+           )
+           VALUES ($1,'quotations',$2,$3,'approve',$4,$5,$6,$7,'director',$8,$9,$10,$11,$12::jsonb)`,
+          [
+            req.ctx.tenantId,
+            q.id,
+            q.code,
+            pendingAp.title,
+            q.total,
+            pendingAp.requested_by ?? q.owner_id,
+            l2.approverId,
+            curLevel + 1,
+            totalLevels,
+            nextEscalateAfter,
+            l2.delegatedFrom,
+            JSON.stringify(pendingAp.rule_snapshot ?? {}),
+          ],
+        );
+
+        if (l2.approverId) {
+          await notify(
+            req.ctx.tenantId,
+            l2.approverId,
+            `Level ${curLevel + 1}/${totalLevels} quotation approval needed`,
+            `${q.code} passed Level ${curLevel} and requires executive/director sign-off`,
+            `/quotations/${q.id}`,
+            'warning',
+            client,
+          );
+        }
+        if (q.owner_id && q.owner_id !== req.ctx.userId) {
+          await notify(
+            req.ctx.tenantId,
+            q.owner_id,
+            `${q.code} approved at Level ${curLevel}/${totalLevels}`,
+            l2.approverName
+              ? `Routed to ${l2.approverName} for final Level ${curLevel + 1} approval.`
+              : `Awaiting Level ${curLevel + 1} executive approval.`,
+            `/quotations/${q.id}`,
+            'info',
+            client,
+          );
+        }
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'quotations',
+            entityId: req.params.id,
+            action: `approve_level_${curLevel}`,
+            summary: `Approved Level ${curLevel}/${totalLevels} for quotation ${q.code}; routed to Level ${curLevel + 1}`,
+          },
+          client,
+        );
+
+        return {
+          awaitingNextLevel: true,
+          currentLevel: curLevel + 1,
+          totalLevels,
+          nextApprover: l2.approverName,
+          customerCreated: false,
+          account: null,
+        };
+      }
+
       await client.query(
         `UPDATE quotations SET status = 'approved', approved_by = $3, approved_at = now(), updated_at = now()
           WHERE tenant_id = $1 AND id = $2`,
@@ -564,20 +752,43 @@ router.post(
         trigger: 'quotation_approved',
       });
       await client.query(
-        `UPDATE approvals SET status = 'approved', decided_at = now(), comments = $3
+        `UPDATE approvals SET status = 'approved', decided_at = now(), comments = $3, approver_id = $4
           WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2 AND status = 'pending'`,
-        [req.ctx.tenantId, req.params.id, req.body?.comments ?? null],
+        [req.ctx.tenantId, req.params.id, comments, req.ctx.userId],
       );
       await recordAudit(
-        { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-          entity: 'quotations', entityId: req.params.id, action: 'approve',
-          summary: `Approved quotation ${q.code}` },
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotations',
+          entityId: req.params.id,
+          action: 'approve',
+          summary: `Approved quotation ${q.code}${totalLevels > 1 ? ` (Level ${curLevel}/${totalLevels})` : ''}`,
+        },
         client,
       );
       await notify(req.ctx.tenantId, q.owner_id, 'Quotation approved', `${q.code} is approved and ready to send`, `/quotations/${q.id}`, 'success', client);
-      return cust;
+      return {
+        awaitingNextLevel: false,
+        currentLevel: curLevel,
+        totalLevels,
+        customerCreated: cust.created,
+        account: cust.account,
+      };
     });
-    res.json({ data: { ok: true, customerCreated: result.created, account: result.account } });
+
+    res.json({
+      data: {
+        ok: true,
+        customerCreated: outcome.customerCreated,
+        account: outcome.account,
+        awaiting_next_level: outcome.awaitingNextLevel,
+        current_level: outcome.currentLevel,
+        total_levels: outcome.totalLevels,
+        next_approver: outcome.nextApprover ?? null,
+      },
+    });
   }),
 );
 
@@ -594,15 +805,23 @@ router.post(
       throw conflict('This quotation cannot be rejected in its current state');
     }
     await withTransaction(async (client) => {
+      const pendingRes = await client.query<any>(
+        `SELECT requested_by FROM approvals
+          WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2 AND action_type = 'approve' AND status = 'pending'
+          ORDER BY level DESC LIMIT 1 FOR UPDATE`,
+        [req.ctx.tenantId, req.params.id],
+      );
+      assertNotSelfApproval(req.ctx.userId, pendingRes.rows[0]?.requested_by, q.owner_id, 'reject');
+
       await client.query(
         `UPDATE quotations SET status = 'rejected', updated_at = now()
           WHERE tenant_id = $1 AND id = $2`,
         [req.ctx.tenantId, req.params.id],
       );
       await client.query(
-        `UPDATE approvals SET status = 'rejected', decided_at = now(), comments = $3
+        `UPDATE approvals SET status = 'rejected', decided_at = now(), comments = $3, approver_id = $4
           WHERE tenant_id = $1 AND entity = 'quotations' AND entity_id = $2 AND status = 'pending'`,
-        [req.ctx.tenantId, req.params.id, comments],
+        [req.ctx.tenantId, req.params.id, comments, req.ctx.userId],
       );
       await recordAudit(
         {
@@ -710,7 +929,7 @@ router.post(
       );
       const place = acc.rows[0]?.state_code ?? req.ctx.tenantStateCode;
       const docType = req.body?.doc_type === 'proforma' ? 'proforma' : 'tax_invoice';
-      const code = await nextCode(req.ctx.tenantId, docType === 'proforma' ? 'proforma' : 'invoice', client);
+      const code = await nextCode(req.ctx.tenantId, docType === 'proforma' ? 'proforma' : 'tax_invoice_draft', client);
       const interstate = isInterstate(req.ctx.tenantStateCode, place);
       const terms = Number(acc.rows[0]?.credit_terms_days ?? 30);
 

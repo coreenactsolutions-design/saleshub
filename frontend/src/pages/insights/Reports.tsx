@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Download, Presentation } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, KpiCard, Spinner } from '@/components/ui/Primitives';
 import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
@@ -28,6 +30,20 @@ export default function Reports() {
         subtitle="Board-level view of revenue, pipeline, delivery and service"
         scopeLabel={`${tab} summary`}
         onPrint={() => window.print()}
+        actions={
+          <>
+            <Link to="/presentation" className="btn btn-sm whitespace-nowrap">
+              <Presentation size={14} /> Process deck
+            </Link>
+            <a
+              href="/exports/Flo360_Process_Flows_Presentation.pptx"
+              download="Flo360_Process_Flows_Presentation.pptx"
+              className="btn btn-primary btn-sm whitespace-nowrap"
+            >
+              <Download size={14} /> Export .pptx
+            </a>
+          </>
+        }
       />
 
       <div className="tabs no-print">

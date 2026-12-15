@@ -7,7 +7,7 @@ import {
   ClipboardList, Clock, CreditCard, FileSpreadsheet, FileStack, FileText, FolderKanban, GitCompare, Globe, Handshake,
   Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
   Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
-  PhoneCall, Plug, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
+  PhoneCall, Plug, Plus, Presentation, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
   Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
 import { api, tokenStore } from '@/lib/api';
@@ -266,6 +266,7 @@ const NAV: NavGroup[] = [
     icon: <ShieldCheck size={16} />,
     items: [
       { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={15} />, permission: 'reports:read', module: 'analytics' },
+      { to: '/presentation', label: 'Process Presentation', icon: <Presentation size={15} />, permission: 'dashboard:read' },
       { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
       { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
@@ -1101,6 +1102,12 @@ export function AppShell() {
                         onClick={() => { setUserMenu(false); navigate('/profile/security'); }}
                       >
                         <Shield size={14} /> Security &amp; Sessions
+                      </button>
+                      <button
+                        className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"
+                        onClick={() => { setUserMenu(false); navigate('/presentation'); }}
+                      >
+                        <Presentation size={14} /> Process Presentation &amp; Export
                       </button>
                       <button
                         className="w-full text-left px-3 py-2 rounded-lg text-[13px] flex items-center gap-2 hover:bg-black/5"

@@ -37,6 +37,7 @@ export interface UserPreferencesState {
     ooo_start?: string | null;
     ooo_end?: string | null;
     ooo_message?: string;
+    delegate_user_id?: string | null;
     default_calendar_view?: 'day' | 'week' | 'month';
   };
 }
@@ -78,6 +79,19 @@ export interface Me {
   tenants: TenantSummary[];
 }
 
+export interface MfaChallengePayload {
+  mfa_required: true;
+  mfa_method: string;
+  challenge_token: string;
+  user: { id: string; name: string; email: string };
+  tenant: TenantSummary;
+  tenants: TenantSummary[];
+}
+
+export type LoginResult =
+  | { mfaRequired: false }
+  | ({ mfaRequired: true } & MfaChallengePayload);
+
 export interface SignupInput {
   workspaceName: string;
   fullName: string;
@@ -94,7 +108,8 @@ interface AuthState {
   loading: boolean;
   theme: 'light' | 'dark';
   can: (permission: string) => boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  completeMfaLogin: (challengeToken: string, code: string, tenantId?: string) => Promise<void>;
   signup: (input: SignupInput) => Promise<{ requiresApproval?: boolean; email?: string; company_name?: string }>;
   demoLogin: (email: string) => Promise<void>;
   logout: () => void;
@@ -155,12 +170,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api<{ data: { token: string } }>('/auth/login', {
-      method: 'POST',
-      body: { email, password },
-    });
-    tokenStore.set(res.data.token);
+  const loadSessionFromToken = useCallback(async (token: string) => {
+    tokenStore.set(token);
     setLoading(true);
     try {
       const meRes = await api<{ data: Me }>('/auth/me');
@@ -178,6 +189,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
   }, []);
+
+  const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
+    const res = await api<{ data: ({ token: string } & Partial<MfaChallengePayload>) }>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    if (res.data?.mfa_required && res.data?.challenge_token) {
+      return {
+        mfaRequired: true,
+        mfa_required: true,
+        mfa_method: res.data.mfa_method || 'totp',
+        challenge_token: res.data.challenge_token,
+        user: res.data.user!,
+        tenant: res.data.tenant!,
+        tenants: res.data.tenants ?? [],
+      };
+    }
+    await loadSessionFromToken(res.data.token);
+    return { mfaRequired: false };
+  }, [loadSessionFromToken]);
+
+  const completeMfaLogin = useCallback(async (challengeToken: string, code: string, tenantId?: string) => {
+    const res = await api<{ data: { token: string } }>('/auth/login/mfa', {
+      method: 'POST',
+      body: { challengeToken, code, ...(tenantId ? { tenantId } : {}) },
+    });
+    await loadSessionFromToken(res.data.token);
+  }, [loadSessionFromToken]);
 
   const signup = useCallback(async (input: SignupInput) => {
     const res = await api<{ data: { token?: string; requiresApproval?: boolean; email?: string; company_name?: string } }>('/auth/signup', {
@@ -197,24 +236,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: { email },
     });
-    tokenStore.set(res.data.token);
-    setLoading(true);
-    try {
-      const meRes = await api<{ data: Me }>('/auth/me');
-      setMe(meRes.data);
-      const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        themeStore.set(savedTheme);
-        setTheme(savedTheme);
-      }
-    } catch (err) {
-      tokenStore.clear();
-      setMe(null);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await loadSessionFromToken(res.data.token);
+  }, [loadSessionFromToken]);
 
   const logout = useCallback(() => {
     const finishLogout = () => {
@@ -267,6 +290,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       theme,
       can: (permission: string) => canWith(me?.permissions ?? [], permission),
       login,
+      completeMfaLogin,
       signup,
       demoLogin,
       logout,
@@ -276,7 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toggleTheme,
       applyTheme,
     }),
-    [me, loading, theme, login, signup, demoLogin, logout, switchTenant, directLoginTenant, refresh, toggleTheme, applyTheme],
+    [me, loading, theme, login, completeMfaLogin, signup, demoLogin, logout, switchTenant, directLoginTenant, refresh, toggleTheme, applyTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

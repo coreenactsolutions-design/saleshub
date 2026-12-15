@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useAuth, type MfaChallengePayload } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { Modal } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export default function Login() {
-  const { login, me } = useAuth();
+  const { login, completeMfaLogin, me } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const rawFrom = (location.state as { from?: string } | null)?.from;
@@ -25,6 +25,9 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<MfaChallengePayload | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaTenantId, setMfaTenantId] = useState('');
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
   const [forgotEmail, setForgotEmail] = useState('');
@@ -42,10 +45,31 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      await login(email.trim(), password);
+      const result = await login(email.trim(), password);
+      if (result.mfaRequired) {
+        setMfaChallenge(result);
+        setMfaTenantId(result.tenant?.id ?? '');
+        setMfaCode('');
+        return;
+      }
       navigate(redirectTo, { replace: true });
     } catch (err: any) {
       setError(err.message ?? 'Could not sign in');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await completeMfaLogin(mfaChallenge.challenge_token, mfaCode.trim(), mfaTenantId || undefined);
+      navigate(redirectTo, { replace: true });
+    } catch (err: any) {
+      setError(err.message ?? 'Invalid authentication code');
     } finally {
       setBusy(false);
     }
@@ -160,104 +184,186 @@ export default function Login() {
             <ApiBanner />
           </div>
 
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            <div>
-              <label
-                className="block text-xs font-semibold mb-1.5"
-                style={{ color: 'var(--ink-soft)' }}
-                htmlFor="email"
-              >
-                Work email
-              </label>
-              <div className="relative">
-                <Mail
-                  size={15}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
-                  style={{ color: 'var(--ink-muted)' }}
-                />
-                <input
-                  id="email"
-                  type="email"
-                  className="input !h-11 !pl-10 !pr-3.5 text-sm"
-                  placeholder="name@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="username"
-                  autoFocus
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label
-                  className="block text-xs font-semibold"
-                  style={{ color: 'var(--ink-soft)' }}
-                  htmlFor="password"
-                >
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={openForgot}
-                  className="text-xs font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
-                  style={{ color: 'var(--brand)' }}
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className="relative">
-                <Lock
-                  size={15}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
-                  style={{ color: 'var(--ink-muted)' }}
-                />
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  className="input !h-11 !pl-10 !pr-10 text-sm"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-colors cursor-pointer"
-                  style={{ color: 'var(--ink-muted)' }}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
-
-            {error ? (
+          {mfaChallenge ? (
+            <form onSubmit={submitMfa} className="mt-6 space-y-4">
               <div
-                role="alert"
-                className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
-                style={{
-                  background: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  border: '1px solid color-mix(in srgb, var(--danger) 24%, transparent)',
-                }}
+                className="rounded-xl px-3.5 py-3 text-xs flex items-start gap-2.5"
+                style={{ background: 'var(--brand-soft)', color: 'var(--ink)' }}
               >
-                {error}
+                <ShieldCheck size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                <div className="min-w-0">
+                  <div className="font-semibold">Two-factor verification required</div>
+                  <div className="mt-0.5 truncate" style={{ color: 'var(--ink-soft)' }}>
+                    {mfaChallenge.user.email} · {mfaChallenge.mfa_method.toUpperCase()}
+                  </div>
+                </div>
               </div>
-            ) : null}
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn btn-primary w-full !h-11 text-sm whitespace-nowrap"
-            >
-              <span>{busy ? 'Signing in…' : 'Sign in'}</span>
-              <ArrowRight size={15} />
-            </button>
-          </form>
+              {mfaChallenge.tenants.length > 1 ? (
+                <div>
+                  <label className="label" htmlFor="mfa-tenant">Workspace</label>
+                  <select
+                    id="mfa-tenant"
+                    className="select !h-11 text-sm"
+                    value={mfaTenantId}
+                    onChange={(e) => setMfaTenantId(e.target.value)}
+                  >
+                    {mfaChallenge.tenants.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--ink-soft)' }} htmlFor="mfa-code">
+                  6-digit authenticator code or backup code
+                </label>
+                <input
+                  id="mfa-code"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  className="input mono !h-11 text-center tracking-widest text-sm"
+                  placeholder="000000 or XXXX-XXXX"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  required
+                />
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                  style={{
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    border: '1px solid color-mix(in srgb, var(--danger) 24%, transparent)',
+                  }}
+                >
+                  {error}
+                </div>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={busy || mfaCode.trim().length < 6}
+                className="btn btn-primary w-full !h-11 text-sm whitespace-nowrap"
+              >
+                <span>{busy ? 'Verifying…' : 'Verify & sign in'}</span>
+                <ArrowRight size={15} />
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm w-full"
+                onClick={() => { setMfaChallenge(null); setMfaCode(''); setError(null); }}
+              >
+                <ArrowLeft size={13} /> Use a different email or password
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={submit} className="mt-6 space-y-4">
+              <div>
+                <label
+                  className="block text-xs font-semibold mb-1.5"
+                  style={{ color: 'var(--ink-soft)' }}
+                  htmlFor="email"
+                >
+                  Work email
+                </label>
+                <div className="relative">
+                  <Mail
+                    size={15}
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--ink-muted)' }}
+                  />
+                  <input
+                    id="email"
+                    type="email"
+                    className="input !h-11 !pl-10 !pr-3.5 text-sm"
+                    placeholder="name@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="username"
+                    autoFocus
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    className="block text-xs font-semibold"
+                    style={{ color: 'var(--ink-soft)' }}
+                    htmlFor="password"
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={openForgot}
+                    className="text-xs font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
+                    style={{ color: 'var(--brand)' }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock
+                    size={15}
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--ink-muted)' }}
+                  />
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="input !h-11 !pl-10 !pr-10 text-sm"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-colors cursor-pointer"
+                    style={{ color: 'var(--ink-muted)' }}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                  style={{
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    border: '1px solid color-mix(in srgb, var(--danger) 24%, transparent)',
+                  }}
+                >
+                  {error}
+                </div>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn btn-primary w-full !h-11 text-sm whitespace-nowrap"
+              >
+                <span>{busy ? 'Signing in…' : 'Sign in'}</span>
+                <ArrowRight size={15} />
+              </button>
+            </form>
+          )}
 
           <div
             className="mt-6 pt-5 flex items-center justify-between gap-2 text-xs"

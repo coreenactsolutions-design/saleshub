@@ -103,6 +103,12 @@ export default function InvoiceDetail() {
   const [deleteMode, setDeleteMode] = useState<'direct' | 'request' | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
 
+  // Partial credit note modal
+  const [cnModalOpen, setCnModalOpen] = useState(false);
+  const [cnType, setCnType] = useState<'partial_return' | 'price_adjustment' | 'discount_adjustment'>('partial_return');
+  const [cnReason, setCnReason] = useState('');
+  const [cnItems, setCnItems] = useState<InvoiceItemDraft[]>([]);
+
   // Inline approval rejection modal
   const [apRejectTarget, setApRejectTarget] = useState<any | null>(null);
   const [apRejectReason, setApRejectReason] = useState('');
@@ -147,8 +153,11 @@ export default function InvoiceDetail() {
   };
 
   const issue = useMutation({
-    mutationFn: () => api(`/invoices/${id}/issue`, { method: 'POST' }),
-    onSuccess: () => { refresh(); push('Document issued'); },
+    mutationFn: () => api<{ data: any }>(`/invoices/${id}/issue`, { method: 'POST' }),
+    onSuccess: (res) => {
+      refresh();
+      push(`Issued ${res?.data?.code ?? 'document'}`);
+    },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -250,6 +259,32 @@ export default function InvoiceDetail() {
     onError: (e: any) => push(e.message ?? 'Could not reverse document', 'error'),
   });
 
+  const issuePartialCredit = useMutation({
+    mutationFn: () =>
+      api<{ data: { creditNote: any; invoice: any; excessCredit: number } }>(`/invoices/${id}/credit-note`, {
+        method: 'POST',
+        body: {
+          adjustment_type: cnType,
+          reason: cnReason.trim(),
+          items: cnItems,
+        },
+      }),
+    onSuccess: (res) => {
+      refresh();
+      setCnModalOpen(false);
+      setCnReason('');
+      const cn = res?.data?.creditNote;
+      const excess = Number(res?.data?.excessCredit ?? 0);
+      push(
+        excess > 0
+          ? `Credit note ${cn?.code ?? ''} issued · ${inr(excess)} excess customer credit recorded`
+          : `Credit note ${cn?.code ?? ''} issued`,
+      );
+      if (cn?.id) navigate(`/invoices/${cn.id}`);
+    },
+    onError: (e: any) => push(e.message ?? 'Could not issue partial credit note', 'error'),
+  });
+
   const submitDelete = useMutation({
     mutationFn: () => {
       if (deleteMode === 'request') {
@@ -318,6 +353,11 @@ export default function InvoiceDetail() {
     [editItems, editHeader.place_of_supply, data?.data?.supplier?.state_code],
   );
 
+  const cnTotals = useMemo(
+    () => computeInvoicePreview(cnItems, data?.data?.place_of_supply, data?.data?.supplier?.state_code),
+    [cnItems, data?.data?.place_of_supply, data?.data?.supplier?.state_code],
+  );
+
   if (isLoading) return <Spinner />;
   if (error || !data?.data) {
     return (
@@ -367,6 +407,23 @@ export default function InvoiceDetail() {
     setEditItems(items.map((it) => ({ ...it })));
     setEditReason('');
     setEditModalMode(mode);
+  };
+
+  const openPartialCreditModal = () => {
+    setCnType('partial_return');
+    setCnReason('');
+    setCnItems(
+      inv.items.map((it: any) => ({
+        product_id: it.product_id ?? null,
+        description: it.description ?? '',
+        hsn_sac: it.hsn_sac ?? '',
+        quantity: Number(it.quantity ?? 1),
+        unit_price: Number(it.unit_price ?? 0),
+        discount_pct: Number(it.discount_pct ?? 0),
+        gst_rate: Number(it.gst_rate ?? 18),
+      })),
+    );
+    setCnModalOpen(true);
   };
 
   const updateItem = (idx: number, patch: Partial<InvoiceItemDraft>) => {
@@ -426,6 +483,16 @@ export default function InvoiceDetail() {
           <h1 className="page-title">{inv.code}</h1>
           <p className="page-sub">
             {inv.doc_type === 'proforma' ? 'Proforma invoice' : inv.doc_type === 'credit_note' ? 'Credit note' : 'Tax invoice'} · {inv.account_name ?? 'No account'} · {fmtDate(inv.invoice_date)}
+            {isDraft && inv.doc_type !== 'proforma' ? ' · Provisional draft code until issued' : ''}
+            {inv.parent_invoice_id && inv.parent_invoice_code ? (
+              <>
+                {' · Adjustment for '}
+                <Link to={`/invoices/${inv.parent_invoice_id}`} className="mono font-medium underline">
+                  {inv.parent_invoice_code}
+                </Link>
+                {inv.adjustment_type ? ` (${titleCase(inv.adjustment_type)})` : ''}
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -464,14 +531,25 @@ export default function InvoiceDetail() {
           ) : null}
 
           {canDirectReverse ? (
-            <button
-              type="button"
-              className="btn btn-sm whitespace-nowrap"
-              style={{ color: 'var(--warning)' }}
-              onClick={() => { setReverseReason(''); setReverseMode('direct'); }}
-            >
-              <RotateCcw size={13} /> Reverse
-            </button>
+            <>
+              {inv.doc_type === 'tax_invoice' && !isDraft ? (
+                <button
+                  type="button"
+                  className="btn btn-sm whitespace-nowrap"
+                  onClick={openPartialCreditModal}
+                >
+                  <FileText size={13} /> Partial credit note
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm whitespace-nowrap"
+                style={{ color: 'var(--warning)' }}
+                onClick={() => { setReverseReason(''); setReverseMode('direct'); }}
+              >
+                <RotateCcw size={13} /> Reverse
+              </button>
+            </>
           ) : canRequestReverse ? (
             <button
               type="button"
@@ -567,11 +645,12 @@ export default function InvoiceDetail() {
           style={{ borderColor: 'var(--line-strong)', background: 'var(--surface-3)' }}
         >
           <div>
-            <strong>Reversal credit note issued:</strong>{' '}
+            <strong>Credit note(s) issued:</strong>{' '}
             {inv.creditNotes.map((cn: any, i: number) => (
               <span key={cn.id}>
                 {i > 0 ? ', ' : ''}
-                <Link to={`/invoices/${cn.id}`} className="mono font-semibold underline">{cn.code}</Link> ({inr(cn.total)})
+                <Link to={`/invoices/${cn.id}`} className="mono font-semibold underline">{cn.code}</Link> ({inr(cn.total)}
+                {cn.adjustment_type ? ` · ${titleCase(cn.adjustment_type)}` : ''})
               </span>
             ))}
           </div>
@@ -1138,6 +1217,162 @@ export default function InvoiceDetail() {
             onChange={(e) => setApRejectReason(e.target.value)}
             placeholder="Share reason with requester…"
           />
+        </div>
+      </Modal>
+      {/* Partial Credit Note modal */}
+      <Modal
+        open={cnModalOpen}
+        title={`Issue partial credit note against ${inv.code}`}
+        onClose={() => !issuePartialCredit.isPending && setCnModalOpen(false)}
+        width={760}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={issuePartialCredit.isPending} onClick={() => setCnModalOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={
+                issuePartialCredit.isPending ||
+                cnReason.trim().length < 3 ||
+                cnItems.length === 0 ||
+                cnTotals.total <= 0
+              }
+              onClick={() => issuePartialCredit.mutate()}
+            >
+              {issuePartialCredit.isPending ? 'Issuing…' : `Issue credit note (${inr(cnTotals.total)})`}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+            Enter only the credited quantities, price reductions, or discount amounts. A statutory FY credit note (<span className="mono">CN/*</span>) will be issued and the parent invoice balance recalculated.
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">Adjustment type</label>
+              <select
+                className="select"
+                value={cnType}
+                onChange={(e) => setCnType(e.target.value as any)}
+              >
+                <option value="partial_return">Partial goods / license return</option>
+                <option value="price_adjustment">Post-sale price adjustment</option>
+                <option value="discount_adjustment">Post-sale discount adjustment</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Reason (mandatory)</label>
+              <input
+                className="input"
+                value={cnReason}
+                onChange={(e) => setCnReason(e.target.value)}
+                placeholder="Damaged units returned, rate credit agreed…"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="label mb-0">
+                Credit line items · Total credit <span className="mono">{inr(cnTotals.total)}</span>
+              </label>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  setCnItems((prev) => [
+                    ...prev,
+                    { product_id: null, description: '', hsn_sac: '', quantity: 1, unit_price: 0, discount_pct: 0, gst_rate: 18 },
+                  ])
+                }
+              >
+                <Plus size={12} /> Add line
+              </button>
+            </div>
+            <div className="space-y-2">
+              {cnItems.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-[1.6fr_80px_70px_90px_70px_70px_32px] gap-1.5 items-center">
+                  <input
+                    className="input"
+                    style={{ height: 30, fontSize: 12 }}
+                    value={it.description}
+                    placeholder="Credited item description"
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, description: e.target.value } : row)))
+                    }
+                  />
+                  <input
+                    className="input mono"
+                    style={{ height: 30, fontSize: 12 }}
+                    placeholder="HSN"
+                    value={it.hsn_sac}
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, hsn_sac: e.target.value } : row)))
+                    }
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ height: 30, fontSize: 12 }}
+                    title="Qty"
+                    value={it.quantity}
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, quantity: Number(e.target.value) } : row)))
+                    }
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ height: 30, fontSize: 12 }}
+                    title="Unit rate"
+                    value={it.unit_price}
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, unit_price: Number(e.target.value) } : row)))
+                    }
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    style={{ height: 30, fontSize: 12 }}
+                    title="Disc %"
+                    value={it.discount_pct}
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, discount_pct: Number(e.target.value) } : row)))
+                    }
+                  />
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    style={{ height: 30, fontSize: 12 }}
+                    title="GST %"
+                    value={it.gst_rate}
+                    onChange={(e) =>
+                      setCnItems((prev) => prev.map((row, i) => (i === idx ? { ...row, gst_rate: Number(e.target.value) } : row)))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm btn-icon"
+                    onClick={() => setCnItems((prev) => prev.filter((_, i) => i !== idx))}
+                    title="Remove line"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </Modal>
     </div>

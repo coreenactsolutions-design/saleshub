@@ -7,6 +7,7 @@ import { one, query } from '../db';
 import { authenticate } from '../middleware/auth';
 import { canAny } from '../core/permissions';
 import { notify, recordAudit } from '../core/audit';
+import { generateBase32Secret, hashBackupCode } from '../core/mfa';
 
 const router = Router();
 router.use(authenticate);
@@ -51,6 +52,7 @@ export interface UserPreferences {
     ooo_start: string | null;
     ooo_end: string | null;
     ooo_message: string;
+    delegate_user_id: string | null;
     default_calendar_view: 'day' | 'week' | 'month';
   };
 }
@@ -95,6 +97,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
     ooo_start: null,
     ooo_end: null,
     ooo_message: '',
+    delegate_user_id: null,
     default_calendar_view: 'week',
   },
 };
@@ -153,24 +156,6 @@ function isSafeAvatarUrl(value: string | null | undefined): boolean {
   } catch {
     return false;
   }
-}
-
-function generateBase32Secret(bytesLen = 20): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const buf = crypto.randomBytes(bytesLen);
-  let bits = 0;
-  let value = 0;
-  let output = '';
-  for (let i = 0; i < buf.length; i++) {
-    value = (value << 8) | buf[i];
-    bits += 8;
-    while (bits >= 5) {
-      output += alphabet[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
-  return output;
 }
 
 const APP_CATALOG = [
@@ -588,6 +573,7 @@ router.patch(
           ooo_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
           ooo_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
           ooo_message: z.string().trim().max(300).optional(),
+          delegate_user_id: z.string().uuid().nullable().optional(),
           default_calendar_view: z.enum(['day', 'week', 'month']).optional(),
         })
         .optional(),
@@ -605,6 +591,21 @@ router.patch(
     const nextAvailability = { ...curr.availability, ...(patch.availability ?? {}) };
     if (nextAvailability.ooo_start && nextAvailability.ooo_end && nextAvailability.ooo_end < nextAvailability.ooo_start) {
       throw badRequest('Out-of-office end date cannot be earlier than start date');
+    }
+    if (nextAvailability.delegate_user_id) {
+      if (nextAvailability.delegate_user_id === req.ctx.userId) {
+        throw badRequest('You cannot delegate approvals to yourself');
+      }
+      const delegateMember = await one<{ id: string }>(
+        `SELECT tu.user_id AS id
+           FROM tenant_users tu
+           JOIN users u ON u.id = tu.user_id
+          WHERE tu.tenant_id = $1 AND tu.user_id = $2 AND tu.status = 'active' AND u.status = 'active'`,
+        [req.ctx.tenantId, nextAvailability.delegate_user_id],
+      );
+      if (!delegateMember) {
+        throw badRequest('Selected approval delegate must be an active member of this workspace');
+      }
     }
 
     const next: UserPreferences = {
@@ -709,7 +710,7 @@ router.post(
     const backupCodes = Array.from({ length: 6 }, () =>
       `${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
     );
-    const backupHashes = backupCodes.map((c) => crypto.createHash('sha256').update(c).digest('hex'));
+    const backupHashes = backupCodes.map((c) => hashBackupCode(c));
     const otpauthUri = `otpauth://totp/FLO360:${encodeURIComponent(user.email)}?secret=${secret}&issuer=FLO360`;
 
     await query(

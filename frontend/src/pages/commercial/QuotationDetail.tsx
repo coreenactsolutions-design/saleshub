@@ -75,7 +75,7 @@ export default function QuotationDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { can } = useAuth();
+  const { me, can } = useAuth();
   const { push } = useToast();
   const [items, setItems] = useState<Item[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -282,7 +282,12 @@ export default function QuotationDetail() {
     api<{ data?: any }>(path, { method: 'POST', body: {} })
       .then((res) => {
         invalidateAll();
-        if (res?.data?.customerCreated && res?.data?.account?.legal_name) {
+        if (res?.data?.awaiting_next_level || res?.data?.awaitingNextLevel) {
+          const curLvl = Number(res.data.current_level ?? res.data.currentLevel ?? 2);
+          const totLvl = Number(res.data.total_levels ?? res.data.totalLevels ?? curLvl);
+          const nextApp = (res.data.next_approver ?? res.data.nextApprover) ? ` (${res.data.next_approver ?? res.data.nextApprover})` : '';
+          push(`Level ${curLvl - 1} approved — routed to Level ${curLvl}/${totLvl}${nextApp} for final sign-off`);
+        } else if (res?.data?.customerCreated && res?.data?.account?.legal_name) {
           push(`${message} — customer "${res.data.account.legal_name}" created`);
         } else {
           push(message);
@@ -344,8 +349,15 @@ export default function QuotationDetail() {
   const canDirectDelete = can('quotations:delete') && (!isLocked || can('quotations:approve')) && !hasAnyDownstream;
   const canRequestDelete = can('quotations:write') && !(can('quotations:delete') && (!isLocked || can('quotations:approve'))) && !hasAnyDownstream;
 
+  const isSelfQuotation = Boolean(
+    me?.user?.id &&
+      (q.owner_id === me.user.id ||
+        pendingApprovals.some((ap) => (ap.action_type || 'approve') === 'approve' && ap.requested_by === me.user.id)),
+  );
+
   const canDecideApproval = (ap: any) => {
     if (!can('approvals:approve')) return false;
+    if (me?.user?.id && (ap.requested_by === me.user.id || q.owner_id === me.user.id)) return false;
     const act = ap.action_type || 'approve';
     if (act === 'reverse') return can('quotations:reverse') || can('quotations:approve');
     if (act === 'delete') return can('quotations:delete') || can('quotations:approve');
@@ -475,10 +487,21 @@ export default function QuotationDetail() {
           ) : null}
           {['draft', 'sent'].includes(q.status) && can('quotations:approve') ? (
             <>
-              <button className="btn btn-sm" onClick={() => action(`/quotations/${id}/approve`, 'Quotation approved')}>
+              <button
+                className="btn btn-sm"
+                disabled={isSelfQuotation}
+                title={isSelfQuotation ? 'Self-approval is blocked — another peer approver must sign off' : undefined}
+                onClick={() => action(`/quotations/${id}/approve`, 'Quotation approved')}
+              >
                 <Check size={14} /> Approve
               </button>
-              <button className="btn btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setRejectOpen(true)}>
+              <button
+                className="btn btn-sm"
+                style={{ color: 'var(--danger)' }}
+                disabled={isSelfQuotation}
+                title={isSelfQuotation ? 'Self-decision is blocked — another peer approver must decide' : undefined}
+                onClick={() => setRejectOpen(true)}
+              >
                 <X size={14} /> Decline
               </button>
             </>
@@ -500,6 +523,9 @@ export default function QuotationDetail() {
         <div className="mb-4 space-y-2">
           {pendingApprovals.map((ap) => {
             const payload = ap.payload && typeof ap.payload === 'object' ? ap.payload : {};
+            const ruleSnapshot = ap.rule_snapshot && typeof ap.rule_snapshot === 'object' ? ap.rule_snapshot : {};
+            const triggers: string[] = Array.isArray(ruleSnapshot.triggers) ? ruleSnapshot.triggers : [];
+            const isSelfAp = Boolean(me?.user?.id && (ap.requested_by === me.user.id || q.owner_id === me.user.id));
             return (
               <div
                 key={ap.id}
@@ -511,12 +537,27 @@ export default function QuotationDetail() {
                     <Clock size={14} color="var(--warning)" />
                     <span className="text-[13px] font-semibold">{ap.title}</span>
                     <span className="badge badge-warning">{titleCase(ap.action_type || 'approve')}</span>
+                    <span className="badge badge-info">
+                      Level {ap.level ?? 1}/{ap.total_levels ?? 1}
+                    </span>
+                    {ap.delegated_from_name ? (
+                      <span className="badge badge-brand">Delegated from {ap.delegated_from_name}</span>
+                    ) : null}
+                    {ap.escalated_at ? (
+                      <span className="badge badge-danger">Escalated</span>
+                    ) : null}
                   </div>
                   <div className="text-[12px] muted mt-0.5">
                     Requested by {ap.requested_by_name ?? 'Team member'} · {fmtDateTime(ap.created_at)}
+                    {ap.approver_name ? ` · Assigned to ${ap.approver_name}` : ''}
                     {payload.reason ? ` · Reason: “${payload.reason}”` : ''}
                     {ap.action_type === 'edit' && ap.amount ? ` · Proposed total ${inr(ap.amount)}` : ''}
                   </div>
+                  {triggers.length > 0 ? (
+                    <div className="text-[11.5px] muted mt-1">
+                      Policy rule: {triggers.join(' · ')}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-2">
                   {canDecideApproval(ap) ? (
@@ -539,6 +580,10 @@ export default function QuotationDetail() {
                         <X size={13} /> Reject
                       </button>
                     </>
+                  ) : isSelfAp ? (
+                    <span className="text-[11.5px] font-medium" style={{ color: 'var(--warning)' }}>
+                      Peer approval required
+                    </span>
                   ) : (
                     <Link to="/approvals" className="btn btn-sm">View in Approvals</Link>
                   )}

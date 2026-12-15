@@ -13,6 +13,7 @@ import {
   getGoogleAuthUser,
   googleSignIn,
   initGoogleAuth,
+  requestGoogleOfflineAuthCode,
   SCOPES,
 } from '@/lib/googleAuth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
@@ -129,29 +130,50 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
 
     setConnecting(true);
     try {
-      const auth = await googleSignIn({
-        clientId: resolvedClientId,
-        loginHint: options?.loginHint,
-        switchAccount: options?.switchAccount,
-      });
-      setHasMemoryToken(Boolean(auth.accessToken));
-      const res = await googleSheetsApi.connect({
-        accessToken: auth.accessToken,
-        google_email: auth.user.email ?? undefined,
-        google_name: auth.user.displayName ?? undefined,
-        avatar_url: auth.user.photoURL ?? undefined,
-        scopes: SCOPES,
-        reassign_configurations: options?.reassignConfigurations ?? true,
-        replace_previous: options?.replacePrevious ?? false,
-      });
+      let res: { data: any };
+      let connectedEmail = '';
+
+      if (status?.server_code_exchange_enabled) {
+        const { code } = await requestGoogleOfflineAuthCode({
+          clientId: resolvedClientId,
+          loginHint: options?.loginHint,
+          switchAccount: options?.switchAccount,
+        });
+        res = await googleSheetsApi.exchangeCode({
+          code,
+          redirect_uri: 'postmessage',
+          reassign_configurations: options?.reassignConfigurations ?? true,
+          replace_previous: options?.replacePrevious ?? false,
+        });
+        connectedEmail = res.data?.google_email ?? options?.loginHint ?? '';
+      } else {
+        const auth = await googleSignIn({
+          clientId: resolvedClientId,
+          loginHint: options?.loginHint,
+          switchAccount: options?.switchAccount,
+        });
+        setHasMemoryToken(Boolean(auth.accessToken));
+        res = await googleSheetsApi.connect({
+          accessToken: auth.accessToken,
+          google_email: auth.user.email ?? undefined,
+          google_name: auth.user.displayName ?? undefined,
+          avatar_url: auth.user.photoURL ?? undefined,
+          scopes: SCOPES,
+          reassign_configurations: options?.reassignConfigurations ?? true,
+          replace_previous: options?.replacePrevious ?? false,
+        });
+        connectedEmail = res.data?.google_email ?? auth.user.email ?? '';
+      }
+
       qc.invalidateQueries({ queryKey: ['google-sheets'] });
       setChangeEmailOpen(false);
-      const savedEmail = res.data?.google_email ?? auth.user.email ?? '';
       const reassigned = Number(res.data?.reassigned_configurations ?? 0);
       push(
         reassigned > 0
-          ? `Google Sheets sync email set to ${savedEmail} (${reassigned} sync configuration${reassigned === 1 ? '' : 's'} updated)`
-          : `Connected Google Sheets sync email: ${savedEmail}`,
+          ? `Google Sheets sync email set to ${connectedEmail} (${reassigned} sync configuration${reassigned === 1 ? '' : 's'} updated)`
+          : status?.server_code_exchange_enabled
+            ? `Connected Google Sheets with offline auto-refresh: ${connectedEmail}`
+            : `Connected Google Sheets sync email: ${connectedEmail}`,
       );
     } catch (e: any) {
       push(e?.message ?? 'Could not connect Google account', 'error');
@@ -228,7 +250,12 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
               </h1>
               <Badge value="active" label="Integration Hub" />
               {status?.connected ? (
-                <Badge value="completed" label={`Sync Email · ${activeEmail ?? ''}`} />
+                <>
+                  <Badge value="completed" label={`Sync Email · ${activeEmail ?? ''}`} />
+                  {status?.offline_refresh_ready ? (
+                    <Badge value="active" label="Offline Auto-Refresh Active" />
+                  ) : null}
+                </>
               ) : pendingAuth && activeEmail ? (
                 <Badge value="pending" label={`Configured · ${activeEmail}`} />
               ) : (
@@ -268,7 +295,7 @@ export default function GoogleSheetsHub({ section }: { section: GoogleSheetsSect
               >
                 <Mail size={14} /> Change Sync Email
               </button>
-              {!hasMemoryToken ? (
+              {!hasMemoryToken && !status?.offline_refresh_ready ? (
                 <GoogleSignInButton
                   onClick={() => void handleConnectGoogle({ loginHint: activeEmail ?? undefined })}
                   loading={connecting}

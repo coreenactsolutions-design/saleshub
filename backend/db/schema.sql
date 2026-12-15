@@ -519,14 +519,17 @@ CREATE TABLE IF NOT EXISTS invoices (
   total           numeric(14,2) NOT NULL DEFAULT 0,
   amount_paid     numeric(14,2) NOT NULL DEFAULT 0,
   balance         numeric(14,2) NOT NULL DEFAULT 0,
-  notes           text,
-  created_by      uuid REFERENCES users(id),
-  issued_at       timestamptz,
-  created_at      timestamptz NOT NULL DEFAULT now(),
-  updated_at      timestamptz NOT NULL DEFAULT now(),
+  notes             text,
+  parent_invoice_id uuid REFERENCES invoices(id) ON DELETE SET NULL,
+  adjustment_type   text CHECK (adjustment_type IN ('full_reversal','partial_return','price_adjustment','discount_adjustment')),
+  created_by        uuid REFERENCES users(id),
+  issued_at         timestamptz,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  updated_at        timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, code)
 );
 CREATE INDEX IF NOT EXISTS idx_invoices_account ON invoices(tenant_id, account_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_parent ON invoices(tenant_id, parent_invoice_id);
 
 CREATE TABLE IF NOT EXISTS invoice_items (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -553,7 +556,7 @@ CREATE TABLE IF NOT EXISTS payments (
   mode         text NOT NULL DEFAULT 'neft' CHECK (mode IN ('upi','neft','rtgs','cheque','cash','card','razorpay')),
   reference    text,
   received_on  date NOT NULL DEFAULT CURRENT_DATE,
-  status       text NOT NULL DEFAULT 'received' CHECK (status IN ('received','cleared','bounced')),
+  status       text NOT NULL DEFAULT 'received' CHECK (status IN ('received','cleared','bounced','reversed')),
   notes        text,
   created_by   uuid REFERENCES users(id),
   created_at   timestamptz NOT NULL DEFAULT now(),
@@ -773,6 +776,13 @@ CREATE TABLE IF NOT EXISTS approvals (
   status        text NOT NULL DEFAULT 'pending'
                 CHECK (status IN ('pending','approved','rejected','cancelled')),
   stage         text NOT NULL DEFAULT 'manager',
+  level         int NOT NULL DEFAULT 1,
+  total_levels  int NOT NULL DEFAULT 1,
+  escalate_after timestamptz,
+  reminded_at   timestamptz,
+  escalated_at  timestamptz,
+  delegated_from uuid REFERENCES users(id),
+  rule_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
   comments      text,
   decided_at    timestamptz,
   created_at    timestamptz NOT NULL DEFAULT now()

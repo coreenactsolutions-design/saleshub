@@ -868,7 +868,8 @@ export async function countTenantConnectionsAndStats(tenantId: string) {
     await Promise.all([
       query<any>(
         `SELECT id, google_email, google_name, avatar_url, scopes, status, is_primary,
-                token_expires_at, last_synced_at, last_verified_at, created_at, updated_at
+                token_expires_at, last_synced_at, last_verified_at, created_at, updated_at,
+                (encrypted_refresh_token IS NOT NULL AND encrypted_refresh_token <> '') AS has_refresh_token
            FROM google_connections
           WHERE tenant_id = $1
           ORDER BY is_primary DESC, updated_at DESC`,

@@ -36,4 +36,8 @@ export const config = {
     groqModel: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
     model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
   },
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? process.env.VITE_GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+  },
 };

@@ -3,7 +3,7 @@ import { AuthContext } from '../middleware/auth';
 import { notify, recordAudit } from './audit';
 import { computeTotals, isInterstate } from './gst';
 import { badRequest, conflict, notFound } from './http';
-import { nextCode } from './numbering';
+import { nextCode, nextGstStatutoryCode } from './numbering';
 
 export interface InvoiceItemInput {
   product_id?: string | null;
@@ -278,14 +278,15 @@ export async function reverseInvoice(
   let creditNote: any = null;
 
   if (inv.doc_type === 'tax_invoice' && inv.status !== 'draft') {
-    const cnCode = await nextCode(ctx.tenantId, 'credit_note', client);
+    const { code: cnCode } = await nextGstStatutoryCode(ctx.tenantId, 'credit_note', new Date(), client);
     const cnNotes = `Credit note issued against ${inv.code}: ${cleanReason}`;
     const cnRes = await client.query(
       `INSERT INTO invoices (tenant_id, code, doc_type, account_id, sales_order_id, quotation_id, project_id,
             invoice_date, due_date, place_of_supply, is_interstate, status, subtotal, discount_total,
-            taxable_value, cgst, sgst, igst, round_off, total, amount_paid, balance, notes, created_by, issued_at)
+            taxable_value, cgst, sgst, igst, round_off, total, amount_paid, balance, notes,
+            parent_invoice_id, adjustment_type, created_by, issued_at)
        VALUES ($1,$2,'credit_note',$3,$4,$5,$6,CURRENT_DATE,CURRENT_DATE,$7,$8,'issued',
-               $9,$10,$11,$12,$13,$14,$15,$16,0,0,$17,$18,now())
+               $9,$10,$11,$12,$13,$14,$15,$16,0,0,$17,$18,'full_reversal',$19,now())
        RETURNING *`,
       [
         ctx.tenantId,
@@ -305,6 +306,7 @@ export async function reverseInvoice(
         inv.round_off,
         inv.total,
         cnNotes,
+        inv.id,
         ctx.userId,
       ],
     );
@@ -485,4 +487,183 @@ export async function deleteInvoice(
   );
 
   return { deleted: true, id: invoiceId, code: inv.code };
+}
+
+export async function issuePartialCreditNote(
+  client: PoolClient,
+  ctx: AuthContext,
+  invoiceId: string,
+  input: {
+    adjustmentType: 'partial_return' | 'price_adjustment' | 'discount_adjustment';
+    reason: string;
+    items: InvoiceItemInput[];
+  },
+) {
+  const existingRes = await client.query(
+    'SELECT * FROM invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+    [ctx.tenantId, invoiceId],
+  );
+  const inv = existingRes.rows[0];
+  if (!inv) throw notFound('Invoice not found');
+  if (inv.doc_type !== 'tax_invoice') {
+    throw badRequest('Partial credit notes can only be issued against a statutory tax invoice');
+  }
+  if (!['issued', 'partially_paid', 'paid', 'overdue'].includes(inv.status)) {
+    throw conflict(`Cannot issue a credit note while invoice is in "${inv.status}" status`);
+  }
+
+  const cleanReason = String(input.reason ?? '').trim();
+  if (cleanReason.length < 3) throw badRequest('A credit note reason (minimum 3 characters) is required');
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw badRequest('At least one adjustment line item is required');
+  }
+
+  const creditedRes = await client.query<{ credited: string }>(
+    `SELECT COALESCE(SUM(total), 0)::text AS credited
+       FROM invoices
+      WHERE tenant_id = $1
+        AND doc_type = 'credit_note'
+        AND status NOT IN ('void', 'cancelled')
+        AND (parent_invoice_id = $2 OR (parent_invoice_id IS NULL AND notes ILIKE $3))`,
+    [ctx.tenantId, inv.id, `%${inv.code}%`],
+  );
+  const alreadyCredited = Number(creditedRes.rows[0]?.credited ?? 0);
+
+  const totals = computeTotals(
+    input.items.map((i) => ({
+      quantity: Number(i.quantity ?? 1),
+      unit_price: Number(i.unit_price ?? 0),
+      discount_pct: Number(i.discount_pct ?? 0),
+      gst_rate: Number(i.gst_rate ?? 18),
+    })),
+    Boolean(inv.is_interstate),
+  );
+  if (totals.total <= 0) {
+    throw badRequest('Credit note total must be greater than zero');
+  }
+
+  const remainingCreditable = Math.max(0, Number(inv.total) - alreadyCredited);
+  if (totals.total > remainingCreditable + 0.01) {
+    throw conflict(
+      `Credit note total (${totals.total.toLocaleString('en-IN')}) exceeds remaining creditable invoice amount (${remainingCreditable.toLocaleString('en-IN')})`,
+    );
+  }
+
+  const { code: cnCode } = await nextGstStatutoryCode(ctx.tenantId, 'credit_note', new Date(), client);
+  const label = input.adjustmentType.replace(/_/g, ' ');
+  const cnNotes = `Credit note (${label}) against ${inv.code}: ${cleanReason}`;
+
+  const cnRes = await client.query(
+    `INSERT INTO invoices (tenant_id, code, doc_type, account_id, sales_order_id, quotation_id, project_id,
+          invoice_date, due_date, place_of_supply, is_interstate, status, subtotal, discount_total,
+          taxable_value, cgst, sgst, igst, round_off, total, amount_paid, balance, notes,
+          parent_invoice_id, adjustment_type, created_by, issued_at)
+     VALUES ($1,$2,'credit_note',$3,$4,$5,$6,CURRENT_DATE,CURRENT_DATE,$7,$8,'issued',
+             $9,$10,$11,$12,$13,$14,$15,$16,0,0,$17,$18,$19,$20,now())
+     RETURNING *`,
+    [
+      ctx.tenantId,
+      cnCode,
+      inv.account_id,
+      inv.sales_order_id,
+      inv.quotation_id,
+      inv.project_id,
+      inv.place_of_supply,
+      inv.is_interstate,
+      totals.subtotal,
+      totals.discount_total,
+      totals.taxable_value,
+      totals.cgst,
+      totals.sgst,
+      totals.igst,
+      totals.round_off,
+      totals.total,
+      cnNotes,
+      inv.id,
+      input.adjustmentType,
+      ctx.userId,
+    ],
+  );
+  const creditNote = cnRes.rows[0];
+  await writeInvoiceItems(ctx.tenantId, creditNote.id, input.items, client);
+  await client.query(
+    `UPDATE invoice_items SET line_total = sub.total
+       FROM (SELECT id, ROUND(quantity*unit_price*(1-discount_pct/100)*(1+gst_rate/100),2) AS total
+               FROM invoice_items WHERE tenant_id=$1 AND invoice_id=$2) sub
+      WHERE invoice_items.id = sub.id`,
+    [ctx.tenantId, creditNote.id],
+  );
+
+  // Compute remaining balance after cumulative credit notes + payments
+  const totalCredited = alreadyCredited + totals.total;
+  const effectiveCollectible = Math.max(0, Math.round((Number(inv.total) - totalCredited) * 100) / 100);
+  const amountPaid = Number(inv.amount_paid || 0);
+  const nextBalance = Math.max(0, Math.round((effectiveCollectible - amountPaid) * 100) / 100);
+  const excessCredit = Math.max(0, Math.round((amountPaid - effectiveCollectible) * 100) / 100);
+
+  let nextStatus = inv.status;
+  if (effectiveCollectible <= 0.01 && amountPaid <= 0.01) {
+    nextStatus = 'cancelled';
+  } else if (nextBalance <= 0.01) {
+    nextStatus = 'paid';
+  } else if (amountPaid > 0) {
+    nextStatus = 'partially_paid';
+  } else {
+    nextStatus = inv.due_date && new Date(inv.due_date) < new Date(new Date().toISOString().slice(0, 10))
+      ? 'overdue'
+      : 'issued';
+  }
+
+  const updatedOrig = await client.query(
+    `UPDATE invoices SET balance = $3, status = $4, notes = $5, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+    [
+      ctx.tenantId,
+      inv.id,
+      nextBalance,
+      nextStatus,
+      appendNote(
+        inv.notes,
+        `[Credit Note ${cnCode} (${label}): ₹${totals.total.toLocaleString('en-IN')}${excessCredit > 0 ? `; excess credit ₹${excessCredit.toLocaleString('en-IN')}` : ''} — ${cleanReason}]`,
+      ),
+    ],
+  );
+
+  await recordAudit(
+    {
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      userName: ctx.userName,
+      entity: 'invoices',
+      entityId: creditNote.id,
+      action: 'create',
+      summary: `Issued partial credit note ${cnCode} (${label}) against ${inv.code} for ₹${totals.total.toLocaleString('en-IN')}`,
+      changes: { parent_invoice_id: inv.id, adjustment_type: input.adjustmentType, total: totals.total },
+    },
+    client,
+  );
+  await recordAudit(
+    {
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      userName: ctx.userName,
+      entity: 'invoices',
+      entityId: inv.id,
+      action: 'credit_adjustment',
+      summary: `Adjusted ${inv.code} via credit note ${cnCode} (new balance ₹${nextBalance.toLocaleString('en-IN')})`,
+      changes: { credit_note_id: creditNote.id, credit_note_code: cnCode, next_balance: nextBalance, excess_credit: excessCredit },
+    },
+    client,
+  );
+  await notify(
+    ctx.tenantId,
+    inv.created_by ?? null,
+    `Credit note ${cnCode} issued`,
+    `Partial adjustment against ${inv.code} for ₹${totals.total.toLocaleString('en-IN')} (${cleanReason})`,
+    `/invoices/${inv.id}`,
+    'info',
+    client,
+  );
+
+  return { creditNote, invoice: updatedOrig.rows[0], excessCredit };
 }

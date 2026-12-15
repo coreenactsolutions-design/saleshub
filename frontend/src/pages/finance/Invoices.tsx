@@ -144,7 +144,9 @@ export default function Invoices() {
             <input className="input" placeholder="Leave blank to use the customer's state" value={form.place_of_supply}
                    onChange={(e) => setForm({ ...form, place_of_supply: e.target.value })} />
           </div>
-          <p className="hint">Line items and GST are computed on the document page. Interstate supply uses IGST.</p>
+          <p className="hint">
+            Draft tax invoices receive a provisional code (<span className="mono">DRF-INV-*</span>) until issued, when a gapless FY statutory GST number is assigned. Interstate supply uses IGST.
+          </p>
         </div>
       </Modal>
     </div>

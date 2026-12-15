@@ -6,16 +6,19 @@ import { notify, recordAudit } from '../core/audit';
 import { badRequest, conflict as conflictErr, forbidden, notFound } from '../core/http';
 import { can } from '../core/permissions';
 import type { AuthContext } from '../middleware/auth';
+import { config } from '../config';
 import {
   createGoogleSpreadsheet,
   createGoogleWorksheet,
   decryptToken,
   encryptToken,
+  exchangeGoogleAuthCode,
   getSpreadsheetMetadata,
   GOOGLE_REQUIRED_SCOPES,
   GoogleApiError,
   listDriveSpreadsheets,
   readWorksheetRows,
+  refreshGoogleAccessToken,
   SheetReadResult,
   updateSheetRowValues,
   validateSpreadsheetId,
@@ -223,8 +226,11 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
   const pendingAuth = Boolean(activeConnection && activeConnection.status === 'pending_auth');
 
   const dbClientId = settings.oauth_client_id?.trim() || null;
-  const envClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
+  const envClientId = config.google.clientId || process.env.GOOGLE_CLIENT_ID?.trim() || null;
   const effectiveClientId = dbClientId || envClientId || null;
+  const hasClientSecret = Boolean(config.google.clientSecret);
+  const hasRefreshToken = Boolean(activeConnection?.has_refresh_token);
+  const offlineRefreshReady = Boolean(hasClientSecret && hasRefreshToken);
 
   return {
     connected: Boolean(activeConnection && activeConnection.status === 'connected'),
@@ -235,8 +241,10 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
         (activeConnection.status === 'pending_auth' ||
           activeConnection.status === 'expired' ||
           activeConnection.status === 'revoked' ||
-          tokenExpired),
+          (tokenExpired && !offlineRefreshReady)),
     ),
+    server_code_exchange_enabled: Boolean(effectiveClientId && hasClientSecret),
+    offline_refresh_ready: offlineRefreshReady,
     active_connection: activeConnection,
     connections: stats.connections,
     required_scopes: GOOGLE_REQUIRED_SCOPES,
@@ -256,10 +264,30 @@ export async function getGoogleIntegrationStatus(tenantId: string) {
   };
 }
 
+function encryptRefreshTokenBundle(refreshToken?: string | null): string | null {
+  if (!refreshToken || !refreshToken.trim()) return null;
+  const enc = encryptToken(refreshToken.trim());
+  return JSON.stringify({ v: 1, ...enc });
+}
+
+function decryptRefreshTokenBundle(stored?: string | null): string | null {
+  if (!stored) return null;
+  try {
+    const parsed = JSON.parse(stored);
+    if (parsed?.ciphertext && parsed?.iv && parsed?.tag) {
+      return decryptToken(parsed.ciphertext, parsed.iv, parsed.tag);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function connectGoogleAccount(
   ctx: AuthContext,
   input: {
     accessToken: string;
+    refreshToken?: string;
     googleEmail?: string;
     googleName?: string;
     avatarUrl?: string;
@@ -290,6 +318,7 @@ export async function connectGoogleAccount(
   }
 
   const encrypted = encryptToken(input.accessToken.trim());
+  const encryptedRefresh = encryptRefreshTokenBundle(input.refreshToken);
   const expiresIn = Math.max(300, Number(verified.expiresInSec ?? input.expiresInSec ?? 3500));
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
   const scopes = verified.grantedScopes?.length ? verified.grantedScopes : input.scopes?.length ? input.scopes : GOOGLE_REQUIRED_SCOPES;
@@ -327,9 +356,9 @@ export async function connectGoogleAccount(
     const res = await client.query<any>(
       `INSERT INTO google_connections (
          tenant_id, user_id, google_email, google_name, google_sub, avatar_url, scopes,
-         encrypted_access_token, token_iv, token_tag, token_expires_at,
+         encrypted_access_token, encrypted_refresh_token, token_iv, token_tag, token_expires_at,
          status, is_primary, last_verified_at, metadata
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'connected',true,now(),$12)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'connected',true,now(),$13)
        ON CONFLICT (tenant_id, google_email)
        DO UPDATE SET
          user_id = EXCLUDED.user_id,
@@ -338,6 +367,7 @@ export async function connectGoogleAccount(
          avatar_url = COALESCE(EXCLUDED.avatar_url, google_connections.avatar_url),
          scopes = EXCLUDED.scopes,
          encrypted_access_token = EXCLUDED.encrypted_access_token,
+         encrypted_refresh_token = COALESCE(EXCLUDED.encrypted_refresh_token, google_connections.encrypted_refresh_token),
          token_iv = EXCLUDED.token_iv,
          token_tag = EXCLUDED.token_tag,
          token_expires_at = EXCLUDED.token_expires_at,
@@ -345,7 +375,8 @@ export async function connectGoogleAccount(
          is_primary = true,
          last_verified_at = now(),
          updated_at = now()
-       RETURNING id, google_email, google_name, avatar_url, scopes, status, is_primary, token_expires_at, last_synced_at, last_verified_at, created_at, updated_at`,
+       RETURNING id, google_email, google_name, avatar_url, scopes, status, is_primary, token_expires_at, last_synced_at, last_verified_at, created_at, updated_at,
+                 (encrypted_refresh_token IS NOT NULL AND encrypted_refresh_token <> '') AS has_refresh_token`,
       [
         ctx.tenantId,
         ctx.userId,
@@ -355,6 +386,7 @@ export async function connectGoogleAccount(
         verified.picture ?? input.avatarUrl ?? null,
         scopes,
         encrypted.ciphertext,
+        encryptedRefresh,
         encrypted.iv,
         encrypted.tag,
         expiresAt,
@@ -414,6 +446,47 @@ export async function connectGoogleAccount(
   });
 
   return conn;
+}
+
+export async function exchangeAndConnectGoogleCode(
+  ctx: AuthContext,
+  input: {
+    code: string;
+    redirectUri?: string;
+    reassignConfigurations?: boolean;
+    replacePrevious?: boolean;
+  },
+  ip?: string,
+) {
+  const settings = await getTenantGoogleSettings(ctx.tenantId);
+  const clientId = settings.oauth_client_id?.trim() || config.google.clientId || process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = config.google.clientSecret;
+
+  if (!clientId || !clientSecret) {
+    throw badRequest(
+      'Offline Google OAuth exchange requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in server environment configuration.',
+    );
+  }
+
+  const tokens = await exchangeGoogleAuthCode({
+    code: input.code,
+    clientId,
+    clientSecret,
+    redirectUri: input.redirectUri || 'postmessage',
+  });
+
+  return connectGoogleAccount(
+    ctx,
+    {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresInSec: tokens.expiresInSec,
+      scopes: tokens.scope ? tokens.scope.split(/\s+/).filter(Boolean) : undefined,
+      reassignConfigurations: input.reassignConfigurations,
+      replacePrevious: input.replacePrevious,
+    },
+    ip,
+  );
 }
 
 export async function configureGoogleSyncEmail(
@@ -683,12 +756,12 @@ export async function resolveGoogleAccessToken(
   const normalizedHeaderEmail = headerEmail?.trim().toLowerCase() || null;
   const conn = connectionId
     ? await one<any>(
-        `SELECT id, google_email, encrypted_access_token, token_iv, token_tag, token_expires_at, status
+        `SELECT id, google_email, encrypted_access_token, encrypted_refresh_token, token_iv, token_tag, token_expires_at, status
            FROM google_connections WHERE tenant_id = $1 AND id = $2`,
         [tenantId, connectionId],
       )
     : await one<any>(
-        `SELECT id, google_email, encrypted_access_token, token_iv, token_tag, token_expires_at, status
+        `SELECT id, google_email, encrypted_access_token, encrypted_refresh_token, token_iv, token_tag, token_expires_at, status
            FROM google_connections WHERE tenant_id = $1 AND status = 'connected'
           ORDER BY is_primary DESC, updated_at DESC LIMIT 1`,
         [tenantId],
@@ -704,6 +777,7 @@ export async function resolveGoogleAccessToken(
       await query(
         `UPDATE google_connections
             SET encrypted_access_token = $2, token_iv = $3, token_tag = $4,
+                token_expires_at = now() + interval '55 minutes',
                 status = 'connected', last_verified_at = now(), updated_at = now()
           WHERE id = $1`,
         [conn.id, enc.ciphertext, enc.iv, enc.tag],
@@ -712,10 +786,64 @@ export async function resolveGoogleAccessToken(
     return { accessToken: freshHeader, connectionId: conn?.id ?? null };
   }
 
-  if (conn?.encrypted_access_token && conn.token_iv && conn.token_tag && conn.status === 'connected') {
-    const decrypted = decryptToken(conn.encrypted_access_token, conn.token_iv, conn.token_tag);
-    if (decrypted) {
-      return { accessToken: decrypted, connectionId: conn.id };
+  if (conn && conn.status === 'connected') {
+    const expiresAtMs = conn.token_expires_at ? new Date(conn.token_expires_at).getTime() : null;
+    const isExpiredOrExpiring = expiresAtMs !== null && expiresAtMs <= Date.now() + 120_000;
+
+    if (!isExpiredOrExpiring && conn.encrypted_access_token && conn.token_iv && conn.token_tag) {
+      const decrypted = decryptToken(conn.encrypted_access_token, conn.token_iv, conn.token_tag);
+      if (decrypted) {
+        return { accessToken: decrypted, connectionId: conn.id };
+      }
+    }
+
+    const refreshToken = decryptRefreshTokenBundle(conn.encrypted_refresh_token);
+    const settings = await getTenantGoogleSettings(tenantId);
+    const clientId = settings.oauth_client_id?.trim() || config.google.clientId || process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = config.google.clientSecret;
+
+    if (refreshToken && clientId && clientSecret) {
+      try {
+        const refreshed = await refreshGoogleAccessToken({
+          refreshToken,
+          clientId,
+          clientSecret,
+        });
+        const enc = encryptToken(refreshed.accessToken);
+        const nextExpiresAt = new Date(Date.now() + refreshed.expiresInSec * 1000).toISOString();
+        await query(
+          `UPDATE google_connections
+              SET encrypted_access_token = $2, token_iv = $3, token_tag = $4,
+                  token_expires_at = $5, status = 'connected', last_verified_at = now(), updated_at = now()
+            WHERE id = $1`,
+          [conn.id, enc.ciphertext, enc.iv, enc.tag, nextExpiresAt],
+        );
+        await writeSyncLog(tenantId, {
+          correlationId: crypto.randomUUID(),
+          eventType: 'google_token_refreshed',
+          message: `Refreshed offline Google OAuth token for ${conn.google_email}`,
+        }).catch(() => undefined);
+        return { accessToken: refreshed.accessToken, connectionId: conn.id };
+      } catch (err) {
+        if (err instanceof GoogleApiError && err.category === 'auth') {
+          await query(
+            `UPDATE google_connections SET status = 'expired', updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, conn.id],
+          ).catch(() => undefined);
+        }
+        throw err;
+      }
+    }
+
+    if (isExpiredOrExpiring) {
+      await query(
+        `UPDATE google_connections SET status = 'expired', updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, conn.id],
+      ).catch(() => undefined);
+      throw new GoogleApiError(
+        'Google Workspace access token expired and no offline refresh token is stored. Reconnect your Google account in Integration Hub → Google Sheets.',
+        { status: 401, category: 'auth', code: 'google_token_expired', retryable: false },
+      );
     }
   }
 

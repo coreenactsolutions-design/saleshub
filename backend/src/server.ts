@@ -3,9 +3,11 @@ import { config } from './config';
 import { ensureDbReady } from './db';
 import { reconcileTenantIntelligence } from './ai/recommendationEngine';
 import { startGoogleSyncScheduler, stopGoogleSyncScheduler } from './integrations/googleSyncEngine';
+import { processApprovalEscalations } from './core/approvalEngine';
 
 if (!process.env.VERCEL) {
   let reconcileTimer: NodeJS.Timeout | null = null;
+  let escalationTimer: NodeJS.Timeout | null = null;
 
   ensureDbReady()
     .then(() => {
@@ -14,6 +16,12 @@ if (!process.env.VERCEL) {
         reconcileTenantIntelligence().catch(() => undefined);
       }, 15 * 60 * 1000);
       reconcileTimer.unref?.();
+
+      escalationTimer = setInterval(() => {
+        processApprovalEscalations().catch(() => undefined);
+      }, 5 * 60 * 1000);
+      escalationTimer.unref?.();
+
       startGoogleSyncScheduler();
     })
     .catch((err) => {
@@ -28,6 +36,7 @@ if (!process.env.VERCEL) {
   const shutdown = (signal: string) => {
     console.log(`[flo360] ${signal} received, shutting down`);
     if (reconcileTimer) clearInterval(reconcileTimer);
+    if (escalationTimer) clearInterval(escalationTimer);
     stopGoogleSyncScheduler();
     stopFrontendBuild();
     server.close(() => process.exit(0));

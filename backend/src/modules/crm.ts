@@ -606,6 +606,16 @@ router.use(
     select: `t.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name,
              (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id',
+    beforeUpdate: async (data, existing) => {
+      if (existing.stage === 'won' || existing.stage === 'lost') {
+        const lockedFields = ['stage', 'amount', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
+        const attemptingLocked = Object.keys(data).some((k) => lockedFields.includes(k));
+        if (attemptingLocked) {
+          throw conflict(`Closed (${existing.stage}) opportunities are locked. Use the Reopen Deal workflow first.`);
+        }
+      }
+      return data;
+    },
     afterWrite: async (row, ctx, _action, client) => {
       if (row.stage === 'won') {
         const cust = await ensureCustomerAccountForDeal(client, ctx, {
@@ -633,7 +643,9 @@ router.patch(
       req.ctx.tenantId, req.params.id,
     ]);
     if (!opp) throw notFound();
-    if (opp.stage === 'won') throw conflict('A won opportunity is locked');
+    if (opp.stage === 'won' || opp.stage === 'lost') {
+      throw conflict(`Closed (${opp.stage}) opportunities are locked. Use Reopen Deal to return this deal to the pipeline.`);
+    }
     const updated = await withTransaction(async (client) => {
       const res2 = await client.query(
         `UPDATE opportunities SET stage = $3, probability = $4,
@@ -690,6 +702,200 @@ router.patch(
       actorId: req.ctx.userId,
     });
     res.json({ data: updated });
+  }),
+);
+
+router.post(
+  '/opportunities/:id/reopen',
+  requirePermission('opportunities:reopen'),
+  asyncHandler(async (req, res) => {
+    const cleanReason = String(req.body?.reason ?? '').trim();
+    if (cleanReason.length < 5) {
+      throw badRequest('A detailed reopen reason (minimum 5 characters) is mandatory');
+    }
+    const targetStage = String(req.body?.stage ?? 'negotiation');
+    if (!['qualification', 'discovery', 'proposal', 'negotiation'].includes(targetStage)) {
+      throw badRequest('Reopen stage must be qualification, discovery, proposal, or negotiation');
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const oppRes = await client.query<any>(
+        'SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const opp = oppRes.rows[0];
+      if (!opp) throw notFound('Opportunity not found');
+      if (!['won', 'lost'].includes(opp.stage)) {
+        throw conflict('Only won or lost opportunities can be reopened');
+      }
+
+      const activeSo = await client.query<{ code: string }>(
+        `SELECT code FROM sales_orders
+          WHERE tenant_id = $1 AND opportunity_id = $2 AND status <> 'cancelled' LIMIT 1`,
+        [req.ctx.tenantId, opp.id],
+      );
+      if (activeSo.rows[0]) {
+        throw conflict(`Cannot reopen while active sales order ${activeSo.rows[0].code} exists. Cancel downstream orders first.`);
+      }
+
+      const activeInv = await client.query<{ code: string }>(
+        `SELECT i.code
+           FROM invoices i
+          WHERE i.tenant_id = $1
+            AND i.status NOT IN ('void', 'cancelled')
+            AND (
+              i.sales_order_id IN (SELECT id FROM sales_orders WHERE tenant_id = $1 AND opportunity_id = $2)
+              OR i.quotation_id IN (SELECT id FROM quotations WHERE tenant_id = $1 AND opportunity_id = $2)
+            )
+          LIMIT 1`,
+        [req.ctx.tenantId, opp.id],
+      );
+      if (activeInv.rows[0]) {
+        throw conflict(`Cannot reopen while active invoice ${activeInv.rows[0].code} exists. Reverse or void downstream invoices first.`);
+      }
+
+      const res2 = await client.query(
+        `UPDATE opportunities
+            SET stage = $3,
+                probability = $4,
+                closed_on = NULL,
+                lost_reason = NULL,
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+        [req.ctx.tenantId, opp.id, targetStage, STAGE_PROBABILITY[targetStage]],
+      );
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'opportunities',
+          entityId: opp.id,
+          action: 'reopen',
+          summary: `Reopened ${opp.stage} opportunity ${opp.code} -> ${targetStage}: ${cleanReason}`,
+          changes: { from: opp.stage, to: targetStage, reason: cleanReason },
+        },
+        client,
+      );
+
+      if (opp.owner_id) {
+        await notify(
+          req.ctx.tenantId,
+          opp.owner_id,
+          `Opportunity ${opp.code} reopened`,
+          `Moved from ${opp.stage} back to ${targetStage}: ${cleanReason}`,
+          `/opportunities/${opp.id}`,
+          'warning',
+          client,
+        );
+      }
+
+      return res2.rows[0];
+    });
+
+    emitIntelligenceEvent({
+      tenantId: req.ctx.tenantId,
+      event: `opportunity_reopened`,
+      entityType: 'opportunity',
+      entityId: updated.id,
+      actorId: req.ctx.userId,
+    });
+    res.json({ data: updated });
+  }),
+);
+
+router.post(
+  '/opportunities/:id/create-order',
+  requirePermission('orders:write'),
+  asyncHandler(async (req, res) => {
+    const created = await withTransaction(async (client) => {
+      const oppRes = await client.query<any>(
+        'SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const opp = oppRes.rows[0];
+      if (!opp) throw notFound('Opportunity not found');
+      if (opp.stage !== 'won') {
+        throw conflict('Only won opportunities can be converted directly into a sales order');
+      }
+
+      const quoteRes = await client.query<any>(
+        `SELECT * FROM quotations
+          WHERE tenant_id = $1 AND opportunity_id = $2 AND status IN ('approved', 'accepted')
+          ORDER BY CASE WHEN status = 'approved' THEN 0 ELSE 1 END, created_at DESC LIMIT 1`,
+        [req.ctx.tenantId, opp.id],
+      );
+      const quote = quoteRes.rows[0] ?? null;
+
+      const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+        opportunityId: opp.id,
+        quotationId: quote?.id ?? null,
+        trigger: 'deal_won',
+      });
+      const accountId = cust.accountId ?? quote?.account_id ?? opp.account_id;
+
+      const code = await nextCode(req.ctx.tenantId, 'sales_order', client);
+      const orderAmount = quote ? Number(quote.total ?? 0) : Number(opp.amount ?? 0);
+      const orderNotes = req.body?.notes
+        ? String(req.body.notes).trim()
+        : quote
+          ? `Converted from won opportunity ${opp.code} & quotation ${quote.code}`
+          : `Converted directly from won opportunity ${opp.code}`;
+
+      const soRes = await client.query(
+        `INSERT INTO sales_orders (tenant_id, code, account_id, opportunity_id, quotation_id, owner_id,
+              status, order_date, expected_delivery, amount, billing_plan, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,'confirmed',CURRENT_DATE,$7,$8,$9,$10) RETURNING *`,
+        [
+          req.ctx.tenantId,
+          code,
+          accountId,
+          opp.id,
+          quote?.id ?? null,
+          opp.owner_id ?? req.ctx.userId,
+          req.body?.expected_delivery ?? null,
+          orderAmount,
+          req.body?.billing_plan ?? '100_advance',
+          orderNotes,
+        ],
+      );
+
+      if (quote && quote.status === 'approved') {
+        await client.query(`UPDATE quotations SET status = 'accepted', updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
+          req.ctx.tenantId, quote.id,
+        ]);
+      }
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'sales_orders',
+          entityId: soRes.rows[0].id,
+          action: 'create',
+          summary: `Sales order ${code} created from won deal ${opp.code}${quote ? ` (via ${quote.code})` : ''}`,
+        },
+        client,
+      );
+
+      if (opp.owner_id) {
+        await notify(
+          req.ctx.tenantId,
+          opp.owner_id,
+          `Sales Order ${code} created`,
+          `Created from won opportunity ${opp.code}`,
+          `/sales-orders`,
+          'success',
+          client,
+        );
+      }
+
+      return soRes.rows[0];
+    });
+
+    res.status(201).json({ data: created });
   }),
 );
 

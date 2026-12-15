@@ -401,9 +401,15 @@ export function GoogleConnectionsSection({
               }
             />
           </div>
-          {status?.connected && !hasMemoryToken ? (
+          {status?.connected && status?.offline_refresh_ready ? (
+            <span className="text-[11.5px]" style={{ color: 'var(--success)' }}>
+              Offline OAuth refresh token is stored securely — scheduled syncs refresh automatically without browser sign-in.
+            </span>
+          ) : status?.connected && !hasMemoryToken ? (
             <span className="text-[11.5px]" style={{ color: 'var(--warning)' }}>
-              Reconnect to refresh live browser session token for instant Drive browsing.
+              {status?.server_code_exchange_enabled
+                ? 'Authorize again to store an offline refresh token for unattended scheduled syncs.'
+                : 'Reconnect to refresh live browser session token for instant Drive browsing.'}
             </span>
           ) : status?.pending_authorization && status?.active_connection?.google_email ? (
             <span className="text-[11.5px]" style={{ color: 'var(--warning)' }}>
@@ -480,7 +486,7 @@ export function GoogleConnectionsSection({
                     >
                       <Link2 size={13} /> Authorize with Google
                     </button>
-                  ) : c.status !== 'connected' || (c.is_primary && !hasMemoryToken) ? (
+                  ) : c.status !== 'connected' || (c.is_primary && !hasMemoryToken && !(c.has_refresh_token && status?.offline_refresh_ready)) ? (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -490,7 +496,9 @@ export function GoogleConnectionsSection({
                       <RefreshCw size={13} /> Reconnect
                     </button>
                   ) : c.is_primary ? (
-                    <span className="badge badge-success"><CheckCircle2 size={12} /> Active Session</span>
+                    <span className="badge badge-success">
+                      <CheckCircle2 size={12} /> {c.has_refresh_token && status?.offline_refresh_ready ? 'Auto-Refresh Ready' : 'Active Session'}
+                    </span>
                   ) : null}
                   {c.status === 'connected' ? (
                     <button

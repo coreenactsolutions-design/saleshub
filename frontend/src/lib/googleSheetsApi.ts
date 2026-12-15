@@ -38,6 +38,17 @@ export const googleSheetsApi = {
       },
     }),
 
+  exchangeCode: (payload: {
+    code: string;
+    redirect_uri?: string;
+    reassign_configurations?: boolean;
+    replace_previous?: boolean;
+  }) =>
+    api<{ data: any }>('/integrations/google/exchange-code', {
+      method: 'POST',
+      body: payload,
+    }),
+
   configureSyncEmail: (payload: {
     google_email: string;
     google_name?: string;

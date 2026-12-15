@@ -24,6 +24,17 @@ interface GisTokenClient {
   requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void;
 }
 
+interface GisCodeResponse {
+  code?: string;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisCodeClient {
+  requestCode: () => void;
+}
+
 interface GoogleAccountsOAuth2 {
   initTokenClient: (config: {
     client_id: string;
@@ -33,6 +44,15 @@ interface GoogleAccountsOAuth2 {
     callback: (response: GisTokenResponse) => void;
     error_callback?: (error: { type?: string; message?: string }) => void;
   }) => GisTokenClient;
+  initCodeClient?: (config: {
+    client_id: string;
+    scope: string;
+    ux_mode?: 'popup' | 'redirect';
+    select_account?: boolean;
+    login_hint?: string;
+    callback: (response: GisCodeResponse) => void;
+    error_callback?: (error: { type?: string; message?: string }) => void;
+  }) => GisCodeClient;
   revoke: (token: string, done?: () => void) => void;
 }
 
@@ -212,6 +232,66 @@ export const googleSignIn = async (options?: {
   notifyListeners();
 
   return { user, accessToken: token };
+};
+
+export const requestGoogleOfflineAuthCode = async (options?: {
+  clientId?: string | null;
+  loginHint?: string;
+  switchAccount?: boolean;
+}): Promise<{ code: string }> => {
+  const clientId =
+    options?.clientId?.trim() ||
+    (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ||
+    '';
+
+  if (!clientId) {
+    throw new Error(
+      'Google OAuth Client ID is not configured. Set GOOGLE_CLIENT_ID (or VITE_GOOGLE_CLIENT_ID) in your deployment environment variables.',
+    );
+  }
+
+  const oauth2 = await loadGoogleIdentityServices();
+  if (!oauth2.initCodeClient) {
+    throw new Error('Google Identity Services code client is unavailable.');
+  }
+
+  const trimmedHint = options?.loginHint?.trim();
+  const hint = trimmedHint && trimmedHint.includes('@') ? trimmedHint : undefined;
+
+  const code = await new Promise<string>((resolve, reject) => {
+    const client = oauth2.initCodeClient!({
+      client_id: clientId,
+      scope: OAUTH_REQUEST_SCOPES,
+      ux_mode: 'popup',
+      select_account: Boolean(options?.switchAccount),
+      ...(hint ? { login_hint: hint } : {}),
+      callback: (response) => {
+        if (response.error) {
+          reject(new Error(response.error_description || `Google authorization failed (${response.error}).`));
+          return;
+        }
+        if (!response.code) {
+          reject(new Error('Could not obtain offline authorization code from Google.'));
+          return;
+        }
+        resolve(response.code);
+      },
+      error_callback: (err) => {
+        if (err?.type === 'popup_closed') {
+          reject(new Error('Google sign-in popup was closed before completing authorization.'));
+          return;
+        }
+        if (err?.type === 'popup_failed_to_open') {
+          reject(new Error('Popup was blocked by the browser. Please allow popups for this site and try again.'));
+          return;
+        }
+        reject(new Error(err?.message || 'Google offline authorization could not be completed.'));
+      },
+    });
+    client.requestCode();
+  });
+
+  return { code };
 };
 
 export const getGoogleAccessToken = (): string | null => {

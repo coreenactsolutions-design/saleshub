@@ -249,6 +249,84 @@ export async function verifyGoogleAccessToken(accessToken: string): Promise<Goog
   };
 }
 
+export interface GoogleTokenExchangeResult {
+  accessToken: string;
+  refreshToken?: string;
+  expiresInSec: number;
+  scope?: string;
+}
+
+export async function exchangeGoogleAuthCode(opts: {
+  code: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri?: string;
+}): Promise<GoogleTokenExchangeResult> {
+  const body = new URLSearchParams({
+    code: opts.code.trim(),
+    client_id: opts.clientId,
+    client_secret: opts.clientSecret,
+    redirect_uri: opts.redirectUri?.trim() || 'postmessage',
+    grant_type: 'authorization_code',
+  });
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const payload: any = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.access_token) {
+    throw new GoogleApiError(
+      payload?.error_description || payload?.error || 'Failed to exchange Google authorization code for tokens.',
+      { status: res.status === 400 || res.status === 401 ? 401 : 502, category: 'auth', code: 'google_code_exchange_failed' },
+    );
+  }
+  return {
+    accessToken: String(payload.access_token),
+    refreshToken: payload.refresh_token ? String(payload.refresh_token) : undefined,
+    expiresInSec: Math.max(300, Number(payload.expires_in ?? 3500)),
+    scope: typeof payload.scope === 'string' ? payload.scope : undefined,
+  };
+}
+
+export async function refreshGoogleAccessToken(opts: {
+  refreshToken: string;
+  clientId: string;
+  clientSecret: string;
+}): Promise<{ accessToken: string; expiresInSec: number; scope?: string }> {
+  const body = new URLSearchParams({
+    refresh_token: opts.refreshToken,
+    client_id: opts.clientId,
+    client_secret: opts.clientSecret,
+    grant_type: 'refresh_token',
+  });
+
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const payload: any = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.access_token) {
+    const isRevoked = payload?.error === 'invalid_grant' || res.status === 400 || res.status === 401;
+    throw new GoogleApiError(
+      payload?.error_description || 'Google refresh token expired or was revoked. Please reconnect Google Sheets.',
+      {
+        status: isRevoked ? 401 : res.status,
+        category: isRevoked ? 'auth' : 'network',
+        code: isRevoked ? 'google_refresh_revoked' : 'google_refresh_failed',
+        retryable: !isRevoked,
+      },
+    );
+  }
+  return {
+    accessToken: String(payload.access_token),
+    expiresInSec: Math.max(300, Number(payload.expires_in ?? 3500)),
+    scope: typeof payload.scope === 'string' ? payload.scope : undefined,
+  };
+}
+
 export interface DriveSpreadsheetItem {
   spreadsheet_id: string;
   title: string;

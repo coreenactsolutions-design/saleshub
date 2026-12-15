@@ -153,6 +153,12 @@ export default function UserProfile() {
     queryFn: () => api<{ data: any[] }>('/profile/api-tokens'),
   });
 
+  const teamRes = useQuery({
+    queryKey: ['workspace-team-for-delegate'],
+    enabled: activeSection === 'locale',
+    queryFn: () => api<{ data: any[] }>('/team'),
+  });
+
   /* ----------------------------- local form states ----------------------------- */
   const [personalForm, setPersonalForm] = useState({
     full_name: '',
@@ -1549,12 +1555,35 @@ export default function UserProfile() {
                           }
                         />
                       </div>
-                      <div className="md:col-span-2">
-                        <label className="label">Out-of-Office Note / Delegation</label>
+                      <div>
+                        <label className="label">Approval Delegate (Out-of-Office Backup)</label>
+                        <select
+                          className="select"
+                          value={prefsForm.availability.delegate_user_id ?? ''}
+                          onChange={(e) =>
+                            setPrefsForm((prev: any) => ({
+                              ...prev,
+                              availability: { ...prev.availability, delegate_user_id: e.target.value || null },
+                            }))
+                          }
+                        >
+                          <option value="">Auto-route to next eligible approver</option>
+                          {(teamRes.data?.data ?? [])
+                            .filter((m: any) => m.id !== p.identity.id)
+                            .map((m: any) => (
+                              <option key={m.id} value={m.id}>
+                                {m.full_name} {m.role_name ? `(${m.role_name})` : ''}
+                              </option>
+                            ))}
+                        </select>
+                        <div className="hint">Approvals routed to you will automatically delegate to this colleague while OOO.</div>
+                      </div>
+                      <div>
+                        <label className="label">Out-of-Office Note / Message</label>
                         <input
                           className="input"
                           value={prefsForm.availability.ooo_message ?? ''}
-                          placeholder="e.g. Travelling until Monday; urgent inquiries handled by Priya Menon."
+                          placeholder="e.g. Travelling until Monday; urgent approvals handled by Priya Menon."
                           onChange={(e) =>
                             setPrefsForm((prev: any) => ({
                               ...prev,

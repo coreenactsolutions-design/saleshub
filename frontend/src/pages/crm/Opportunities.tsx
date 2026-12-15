@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Columns3, FileText, LayoutList, MessageSquare, MoreHorizontal, Paperclip, Plus, Sparkles } from 'lucide-react';
+import { Calendar, Columns3, FileText, LayoutList, Lock, MessageSquare, MoreHorizontal, Paperclip, Plus, RotateCcw, ShoppingCart, Sparkles } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
@@ -45,6 +45,12 @@ export default function Opportunities() {
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [lostTarget, setLostTarget] = useState<{ id: string; name?: string } | null>(null);
   const [lostReason, setLostReason] = useState('');
+  const [reopenTarget, setReopenTarget] = useState<any | null>(null);
+  const [reopenStage, setReopenStage] = useState('negotiation');
+  const [reopenReason, setReopenReason] = useState('');
+  const [orderTarget, setOrderTarget] = useState<any | null>(null);
+  const [orderBillingPlan, setOrderBillingPlan] = useState('100_advance');
+  const [orderNotes, setOrderNotes] = useState('');
 
   const deepLinkOpp = useQuery({
     queryKey: ['opportunities', 'detail', routeOppId],
@@ -128,6 +134,41 @@ export default function Opportunities() {
       navigate(`/quotations/${res.data.id}`);
     },
     onError: (e: any) => push(e.message ?? 'Could not create quotation', 'error'),
+  });
+
+  const reopenDeal = useMutation({
+    mutationFn: ({ id, stage, reason }: { id: string; stage: string; reason: string }) =>
+      api<{ data: any }>(`/opportunities/${id}/reopen`, { method: 'POST', body: { stage, reason } }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['opportunities'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      if (res?.data && selected?.id === res.data.id) {
+        setSelected((prev: any) => (prev ? { ...prev, ...res.data } : res.data));
+      }
+      setReopenTarget(null);
+      setReopenReason('');
+      push('Opportunity reopened with audit log');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not reopen opportunity', 'error'),
+  });
+
+  const createSalesOrder = useMutation({
+    mutationFn: ({ id, billing_plan, notes }: { id: string; billing_plan: string; notes?: string }) =>
+      api<{ data: any }>(`/opportunities/${id}/create-order`, {
+        method: 'POST',
+        body: { billing_plan, ...(notes?.trim() ? { notes: notes.trim() } : {}) },
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['sales-orders'] });
+      qc.invalidateQueries({ queryKey: ['quotations'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setOrderTarget(null);
+      setOrderNotes('');
+      push(`Sales order ${res?.data?.code ?? ''} created`);
+      navigate('/sales-orders');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not create sales order', 'error'),
   });
 
   const stages = (board.data?.data?.stages ?? []).map((col) => {
@@ -415,8 +456,33 @@ export default function Opportunities() {
                 </button>
               </div>
 
-              {drawerTab === 'stage' ? (
+              {drawerTab === 'stage' ? (() => {
+                const isClosedDeal = ['won', 'lost'].includes(selected.stage);
+                return (
                 <div className="card card-pad space-y-3" style={{ background: 'var(--surface-3)' }}>
+                  {isClosedDeal ? (
+                    <div
+                      className="rounded-xl px-3 py-2.5 text-[12px] flex items-center justify-between gap-2 flex-wrap"
+                      style={{ background: 'var(--warning-soft)', color: 'var(--ink)' }}
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Lock size={13} /> Closed ({titleCase(selected.stage)}) deals are locked against stage edits.
+                      </span>
+                      {can('opportunities:reopen') ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setReopenTarget(selected);
+                            setReopenStage('negotiation');
+                            setReopenReason('');
+                          }}
+                        >
+                          <RotateCcw size={12} /> Reopen deal
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div>
                     <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
                     <div className="flex flex-wrap gap-1.5">
@@ -424,7 +490,8 @@ export default function Opportunities() {
                         <button
                           key={s}
                           className="btn btn-sm"
-                          disabled={selected.stage === s || !can('opportunities:write')}
+                          disabled={selected.stage === s || isClosedDeal || !can('opportunities:write')}
+                          title={isClosedDeal ? 'Closed deals must be reopened first' : undefined}
                           onClick={() => {
                             if (s === 'lost') {
                               setLostTarget({ id: selected.id, name: selected.name });
@@ -456,19 +523,35 @@ export default function Opportunities() {
                         'Customer account will be created automatically when a quotation is submitted or this deal is marked Won.'
                       )}
                     </div>
-                    {can('quotations:write') ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm whitespace-nowrap"
-                        disabled={createQuotation.isPending}
-                        onClick={() => createQuotation.mutate(selected)}
-                      >
-                        <FileText size={13} /> {createQuotation.isPending ? 'Creating…' : 'Create quotation'}
-                      </button>
-                    ) : null}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selected.stage === 'won' && can('orders:write') ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm whitespace-nowrap"
+                          onClick={() => {
+                            setOrderTarget(selected);
+                            setOrderBillingPlan('100_advance');
+                            setOrderNotes('');
+                          }}
+                        >
+                          <ShoppingCart size={13} /> Create sales order
+                        </button>
+                      ) : null}
+                      {!isClosedDeal && can('quotations:write') ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm whitespace-nowrap"
+                          disabled={createQuotation.isPending}
+                          onClick={() => createQuotation.mutate(selected)}
+                        >
+                          <FileText size={13} /> {createQuotation.isPending ? 'Creating…' : 'Create quotation'}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              ) : null}
+                );
+              })() : null}
 
               {drawerTab === 'intelligence' ? (
                 <EntityIntelligencePanel entityType="opportunity" entityId={selected.id} />
@@ -513,6 +596,112 @@ export default function Opportunities() {
             placeholder="e.g. Budget frozen, went with incumbent vendor, pricing mismatch…"
             autoFocus
           />
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(reopenTarget)}
+        title={`Reopen closed deal: ${reopenTarget?.name ?? ''}`}
+        onClose={() => !reopenDeal.isPending && setReopenTarget(null)}
+        width={440}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={reopenDeal.isPending} onClick={() => setReopenTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={reopenReason.trim().length < 5 || reopenDeal.isPending}
+              onClick={() =>
+                reopenTarget &&
+                reopenDeal.mutate({
+                  id: reopenTarget.id,
+                  stage: reopenStage,
+                  reason: reopenReason.trim(),
+                })
+              }
+            >
+              <RotateCcw size={13} /> {reopenDeal.isPending ? 'Reopening…' : 'Reopen deal'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-[10px] px-3 py-2 text-[12.5px]" style={{ background: 'var(--warning-soft)', color: 'var(--ink)' }}>
+            Reopening requires no active sales orders or uncancelled invoices downstream, and records a permanent audit entry.
+          </div>
+          <div>
+            <label className="label">Return to pipeline stage</label>
+            <select className="select" value={reopenStage} onChange={(e) => setReopenStage(e.target.value)}>
+              {['qualification', 'discovery', 'proposal', 'negotiation'].map((st) => (
+                <option key={st} value={st}>{STAGE_LABEL[st]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Audit reason (mandatory, min 5 chars)</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder="e.g. Customer resumed budget approval with revised scope…"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(orderTarget)}
+        title={`Create Sales Order from "${orderTarget?.name ?? ''}"`}
+        onClose={() => !createSalesOrder.isPending && setOrderTarget(null)}
+        width={440}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={createSalesOrder.isPending} onClick={() => setOrderTarget(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={createSalesOrder.isPending}
+              onClick={() =>
+                orderTarget &&
+                createSalesOrder.mutate({
+                  id: orderTarget.id,
+                  billing_plan: orderBillingPlan,
+                  notes: orderNotes,
+                })
+              }
+            >
+              <ShoppingCart size={13} /> {createSalesOrder.isPending ? 'Creating…' : 'Confirm & create order'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[12.5px] muted">
+            Converts this won deal ({inr(orderTarget?.amount ?? 0)}) into a confirmed Sales Order. If an approved quotation is linked, order value & link will carry forward automatically.
+          </p>
+          <div>
+            <label className="label">Billing plan</label>
+            <select className="select" value={orderBillingPlan} onChange={(e) => setOrderBillingPlan(e.target.value)}>
+              <option value="100_advance">100% Advance</option>
+              <option value="milestone">Milestone Based</option>
+              <option value="net_30">Net 30 Days</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">Order notes (optional)</label>
+            <textarea
+              className="textarea"
+              rows={2}
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder="Delivery instructions or PO reference…"
+            />
+          </div>
         </div>
       </Modal>
     </div>

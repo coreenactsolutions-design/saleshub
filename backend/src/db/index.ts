@@ -965,9 +965,28 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
 
       ALTER TABLE approvals ADD COLUMN IF NOT EXISTS action_type text NOT NULL DEFAULT 'approve';
       ALTER TABLE approvals ADD COLUMN IF NOT EXISTS payload jsonb NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS level int NOT NULL DEFAULT 1;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS total_levels int NOT NULL DEFAULT 1;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS escalate_after timestamptz;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS reminded_at timestamptz;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS delegated_from uuid REFERENCES users(id);
+      ALTER TABLE approvals ADD COLUMN IF NOT EXISTS rule_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb;
       ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_action_type_check;
       ALTER TABLE approvals ADD CONSTRAINT approvals_action_type_check
         CHECK (action_type IN ('approve','edit','reverse','delete'));
+
+      -- Partial credit notes & payment reversal schema upgrades
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_invoice_id uuid REFERENCES invoices(id) ON DELETE SET NULL;
+      ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjustment_type text;
+      ALTER TABLE invoices DROP CONSTRAINT IF EXISTS invoices_adjustment_type_check;
+      ALTER TABLE invoices ADD CONSTRAINT invoices_adjustment_type_check
+        CHECK (adjustment_type IS NULL OR adjustment_type IN ('full_reversal','partial_return','price_adjustment','discount_adjustment'));
+      CREATE INDEX IF NOT EXISTS idx_invoices_parent ON invoices(tenant_id, parent_invoice_id);
+
+      ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
+      ALTER TABLE payments ADD CONSTRAINT payments_status_check
+        CHECK (status IN ('received','cleared','bounced','reversed'));
 
       UPDATE roles
          SET permissions = array_append(permissions, 'quotations:reverse')
@@ -980,6 +999,12 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
        WHERE is_system = true
          AND code IN ('sales_manager', 'sales_director')
          AND NOT ('quotations:delete' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'opportunities:reopen')
+       WHERE is_system = true
+         AND code IN ('sales_manager', 'sales_director')
+         AND NOT ('opportunities:reopen' = ANY(permissions));
 
       -- Integration Hub: Google Sheets Two-Way Synchronization tables
       CREATE TABLE IF NOT EXISTS google_connections (

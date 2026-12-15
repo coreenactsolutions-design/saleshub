@@ -10,7 +10,7 @@ export const MODULES = [
   { key: 'leads', label: 'Leads', actions: ['read', 'write', 'delete', 'assign', 'bulk_assign', 'transfer', 'bulk_transfer', 'rules'] },
   { key: 'accounts', label: 'Accounts', actions: ['read', 'write', 'delete'] },
   { key: 'contacts', label: 'Contacts', actions: ['read', 'write', 'delete'] },
-  { key: 'opportunities', label: 'Opportunities', actions: ['read', 'write', 'delete'] },
+  { key: 'opportunities', label: 'Opportunities', actions: ['read', 'write', 'reopen', 'delete'] },
   { key: 'tasks', label: 'Tasks & Scheduling', actions: ['read', 'write', 'assign', 'delete', 'view_team', 'view_all'] },
   { key: 'activities', label: 'Activities', actions: ['read', 'write', 'delete'] },
   { key: 'products', label: 'Products & Pricing', actions: ['read', 'write', 'delete'] },
@@ -55,7 +55,7 @@ export function canAny(permissions: string[], required: string[]): boolean {
 const salesRep = [
   'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
   'accounts:read', 'accounts:write', 'contacts:*',
-  'opportunities:*', 'tasks:read', 'tasks:write', 'tasks:assign',
+  'opportunities:read', 'opportunities:write', 'tasks:read', 'tasks:write', 'tasks:assign',
   'activities:*', 'products:read', 'quotations:read',
   'quotations:write', 'orders:read', 'invoices:read', 'projects:read',
   'tickets:read', 'tickets:write', 'campaigns:read', 'reports:read', 'portal:read',
@@ -63,7 +63,7 @@ const salesRep = [
 ];
 
 const salesManager = [
-  ...salesRep, 'leads:*', 'tasks:*', 'quotations:approve', 'quotations:reverse', 'quotations:delete',
+  ...salesRep, 'leads:*', 'tasks:*', 'opportunities:reopen', 'opportunities:delete', 'quotations:approve', 'quotations:reverse', 'quotations:delete',
   'orders:write', 'reports:export', 'approvals:*',
   'partners:read', 'contracts:read', 'workflows:read', 'workflows:write', 'ai:approve',
   'integrations:write', 'integrations:approve',

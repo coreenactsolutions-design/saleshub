@@ -1,14 +1,16 @@
 import { Request, Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, loadContext, signToken } from '../middleware/auth';
+import { authenticate, loadContext, signToken, TokenPayload } from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
 import { getDbPlanSpec } from '../core/plans';
 import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendPasswordResetEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
+import { consumeBackupCode, verifyTotpCode } from '../core/mfa';
 
 const router = Router();
 
@@ -91,9 +93,15 @@ router.post(
     const { email, password, tenantId } = req.body ?? {};
     if (!email || !password) throw badRequest('Email and password are required');
     const user = await one<{
-      id: string; password_hash: string; status: string; full_name: string; is_platform_admin: boolean; token_version: number;
+      id: string; password_hash: string; status: string; full_name: string; email: string;
+      is_platform_admin: boolean; token_version: number;
+      mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
     }>(
-      'SELECT id, password_hash, status, full_name, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
+      `SELECT id, password_hash, status, full_name, email, is_platform_admin,
+              COALESCE(token_version, 1) AS token_version,
+              COALESCE(mfa_enabled, false) AS mfa_enabled,
+              mfa_method, mfa_secret
+         FROM users WHERE lower(email) = lower($1)`,
       [email],
     );
     let passwordOk = user ? await bcrypt.compare(String(password), user.password_hash) : false;
@@ -127,6 +135,25 @@ router.post(
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
+
+    if (user.mfa_enabled && user.mfa_secret) {
+      const challengeToken = jwt.sign(
+        { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
+        config.jwtSecret,
+        { expiresIn: '5m' },
+      );
+      return res.json({
+        data: {
+          mfa_required: true,
+          mfa_method: user.mfa_method || 'totp',
+          challenge_token: challengeToken,
+          user: { id: user.id, name: user.full_name, email: user.email },
+          tenant: chosen,
+          tenants,
+        },
+      });
+    }
+
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const sid = await createUserSession(user.id, chosen.id, req);
     await recordAudit({
@@ -143,7 +170,89 @@ router.post(
     res.json({
       data: {
         token,
-        user: { id: user.id, name: user.full_name, email },
+        user: { id: user.id, name: user.full_name, email: user.email },
+        tenant: chosen,
+        tenants,
+      },
+    });
+  }),
+);
+
+router.post(
+  '/login/mfa',
+  asyncHandler(async (req, res) => {
+    const { challengeToken, code, tenantId } = req.body ?? {};
+    if (!challengeToken || !code) {
+      throw badRequest('MFA challenge token and verification code are required');
+    }
+
+    let decoded: TokenPayload;
+    try {
+      decoded = jwt.verify(String(challengeToken), config.jwtSecret) as TokenPayload;
+    } catch {
+      throw unauthorized('Your MFA challenge expired. Please sign in again.');
+    }
+    if (decoded.purpose !== 'mfa_challenge' || !decoded.sub) {
+      throw unauthorized('Invalid MFA challenge token.');
+    }
+
+    const user = await one<{
+      id: string; full_name: string; email: string; status: string; is_platform_admin: boolean;
+      token_version: number; mfa_enabled: boolean; mfa_secret: string | null; mfa_backup_codes_hash: unknown;
+    }>(
+      `SELECT id, full_name, email, status, is_platform_admin,
+              COALESCE(token_version, 1) AS token_version,
+              COALESCE(mfa_enabled, false) AS mfa_enabled,
+              mfa_secret, mfa_backup_codes_hash
+         FROM users WHERE id = $1`,
+      [decoded.sub],
+    );
+    if (!user || user.status !== 'active') throw unauthorized('This account is disabled or unavailable.');
+    if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
+      throw unauthorized('Session invalidated. Please sign in again.');
+    }
+    if (!user.mfa_enabled || !user.mfa_secret) {
+      throw badRequest('MFA is not configured for this account.');
+    }
+
+    const codeStr = String(code).trim();
+    const totpOk = verifyTotpCode(user.mfa_secret, codeStr, 1);
+    let usedBackupCode = false;
+    if (!totpOk) {
+      const backup = consumeBackupCode(user.mfa_backup_codes_hash, codeStr);
+      if (!backup.matched) {
+        throw unauthorized('Invalid authenticator or backup verification code.');
+      }
+      usedBackupCode = true;
+      await query(
+        'UPDATE users SET mfa_backup_codes_hash = $2::jsonb WHERE id = $1',
+        [user.id, JSON.stringify(backup.remaining)],
+      );
+    }
+
+    const tenants = await accessibleTenants(user.id, user.is_platform_admin);
+    if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
+    const preferredTenantId = tenantId ?? decoded.tenantId;
+    const chosen = preferredTenantId ? tenants.find((t) => t.id === preferredTenantId) ?? tenants[0] : tenants[0];
+
+    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+    const sid = await createUserSession(user.id, chosen.id, req);
+    await recordAudit({
+      tenantId: chosen.id,
+      userId: user.id,
+      userName: user.full_name,
+      entity: 'auth',
+      entityId: sid,
+      action: 'mfa_verified',
+      summary: `Signed in to ${chosen.name} with ${usedBackupCode ? 'backup recovery code' : 'TOTP MFA'} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      ip: clientIp(req),
+    });
+
+    const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
+    res.json({
+      data: {
+        token,
+        user: { id: user.id, name: user.full_name, email: user.email },
         tenant: chosen,
         tenants,
       },

@@ -1,0 +1,517 @@
+// Force isolated embedded PGlite database for high-priority workflow tests.
+process.env.DATABASE_URL = '';
+process.env.PGPASSWORD = '';
+process.env.SUPABASE_DB_PASSWORD = '';
+process.env.DEMO_MODE = 'true';
+
+import http from 'node:http';
+import { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import { ensureDbReady, pool, query } from '../src/db';
+import { generateTotpCode } from '../src/core/mfa';
+import { getIndianFiscalYearTag } from '../src/core/numbering';
+
+interface ApiResult<T = any> {
+  status: number;
+  body: T;
+}
+
+let server: http.Server;
+let baseUrl = '';
+
+async function req<T = any>(
+  method: string,
+  path: string,
+  token?: string,
+  body?: unknown,
+): Promise<ApiResult<T>> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  let parsed: any = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = text;
+  }
+  return { status: res.status, body: parsed };
+}
+
+async function login(email: string, password = 'Flo360@123'): Promise<string> {
+  const res = await req('POST', '/auth/login', undefined, { email, password });
+  expect(res.status).toBe(200);
+  expect(res.body.data.token).toBeTruthy();
+  return res.body.data.token as string;
+}
+
+describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
+  beforeAll(async () => {
+    await ensureDbReady();
+    const app = createApp();
+    server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
+
+    // Coreenact boots as a clean workspace; bootstrap a customer account via the real quotation-send flow
+    const existingCor = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+    if (!existingCor.length) {
+      const adminTok = await login('shalv@coreenact.in');
+      const bootQ = await req('POST', '/quotations', adminTok, {
+        title: 'Bootstrap Workspace Account',
+        items: [{ description: 'Initial Suite', quantity: 1, unit_price: 10000, gst_rate: 18 }],
+      });
+      await req('POST', `/quotations/${bootQ.body.data.id}/send`, adminTok, {});
+    }
+  }, 30000);
+
+  afterAll(async () => {
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+    await pool.end();
+  }, 15000);
+
+  it('enforces multi-level quotation approval, self-approval block, OOO delegation, and SLA escalation', async () => {
+    const adminToken = await login('shalv@coreenact.in');
+    const repToken = await login('neha.kulkarni@coreenact.in');
+    const dirToken = await login('priya.menon@coreenact.in');
+    const finToken = await login('kavita.iyer@coreenact.in');
+
+    // Update approval rules on tenant
+    const policyPut = await req('PUT', '/quotations/approval-policy', adminToken, {
+      level2MinDiscountPct: 12,
+      level2MinTotal: 250000,
+      reminderAfterHours: 1,
+      escalateAfterHours: 2,
+    });
+    expect(policyPut.status).toBe(200);
+    expect(policyPut.body.data.level2MinDiscountPct).toBe(12);
+
+    // Create a Sales Manager who marks OOO and delegates to Finance Manager (who also holds approval rights via wildcard or test delegate)
+    const corRoles = await req('GET', '/admin/roles', adminToken);
+    const mgrRole = (corRoles.body.data as any[]).find((r) => r.code === 'sales_manager');
+    expect(mgrRole).toBeTruthy();
+
+    // Grant kavita.iyer delegate eligibility via custom role with quotations:approve if needed, or create a backup manager
+    const backupUser = await req('POST', '/admin/users', adminToken, {
+      email: 'backup.mgr@coreenact.in',
+      fullName: 'Backup Sales Manager',
+      roleId: mgrRole.id,
+      password: 'Password@123',
+    });
+    expect(backupUser.status).toBe(201);
+    const backupId = backupUser.body.data.user_id as string;
+    const backupToken = await login('backup.mgr@coreenact.in', 'Password@123');
+
+    const primaryMgr = await req('POST', '/admin/users', adminToken, {
+      email: 'primary.mgr@coreenact.in',
+      fullName: 'Primary Sales Manager',
+      roleId: mgrRole.id,
+      password: 'Password@123',
+    });
+    expect(primaryMgr.status).toBe(201);
+    const primaryMgrId = primaryMgr.body.data.user_id as string;
+    const primaryMgrToken = await login('primary.mgr@coreenact.in', 'Password@123');
+
+    // Set existing sales managers in Coreenact OOO except primaryMgr? Wait: put primaryMgr OOO with backupId as delegate
+    // And mark any other sales_manager OOO pointing to backupId so selection tests delegation deterministically
+    await query(
+      `UPDATE users SET preferences = '{"availability":{"ooo_enabled":true}}'::jsonb
+        WHERE id IN (
+          SELECT tu.user_id FROM tenant_users tu
+          JOIN roles r ON r.id = tu.role_id
+          WHERE r.code = 'sales_manager' AND tu.user_id NOT IN ($1, $2)
+        )`,
+      [primaryMgrId, backupId],
+    );
+
+    const oooRes = await req('PATCH', '/profile/preferences', primaryMgrToken, {
+      availability: {
+        ooo_enabled: true,
+        ooo_message: 'Travelling this week',
+        delegate_user_id: backupId,
+      },
+    });
+    expect(oooRes.status).toBe(200);
+    expect(oooRes.body.data.availability.delegate_user_id).toBe(backupId);
+
+    const corAcc = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+
+    // Rep creates quotation with 15% discount -> triggers 2-level approval
+    const qRes = await req('POST', '/quotations', repToken, {
+      title: 'Two-Level Policy Quote',
+      account_id: corAcc[0].id,
+      items: [
+        { description: 'Annual Platform Subscription', quantity: 1, unit_price: 100000, discount_pct: 15, gst_rate: 18 },
+      ],
+    });
+    expect(qRes.status).toBe(201);
+    const qId = qRes.body.data.id as string;
+
+    const sendRes = await req('POST', `/quotations/${qId}/send`, repToken, {});
+    expect(sendRes.status).toBe(200);
+    expect(sendRes.body.data.total_levels).toBe(2);
+
+    // Self-approval by rep must fail with 403
+    const selfAp = await req('POST', `/quotations/${qId}/approve`, repToken, {});
+    expect(selfAp.status).toBe(403);
+
+    // Check approval record at level 1/2 (delegated when primary approver is OOO)
+    const apRows = await query<any>(
+      "SELECT * FROM approvals WHERE entity = 'quotations' AND entity_id = $1 AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+      [qId],
+    );
+    expect(apRows.length).toBe(1);
+    expect(apRows[0].level).toBe(1);
+    expect(apRows[0].total_levels).toBe(2);
+
+    // Backup manager approves Level 1 -> stays sent while awaiting Level 2 executive sign-off
+    const l1Res = await req('POST', `/quotations/${qId}/approve`, backupToken, {
+      comments: 'Level 1 OK, forwarding to Director',
+    });
+    expect(l1Res.status).toBe(200);
+    expect(l1Res.body.data.awaiting_next_level).toBe(true);
+    expect(l1Res.body.data.current_level).toBe(2);
+    expect(l1Res.body.data.total_levels).toBe(2);
+
+    // Force SLA expiry on Level 2 approval and trigger /approvals/run-escalations
+    await query(
+      `UPDATE approvals
+          SET reminded_at = NULL,
+              escalate_after = now() - interval '1 hour'
+        WHERE entity = 'quotations' AND entity_id = $1 AND status = 'pending'`,
+      [qId],
+    );
+    const escRes = await req('POST', '/approvals/run-escalations', adminToken, {});
+    expect(escRes.status).toBe(200);
+    expect(Number(escRes.body.data.escalated)).toBeGreaterThanOrEqual(1);
+
+    const l2AfterEsc = await query<any>(
+      "SELECT escalated_at FROM approvals WHERE entity = 'quotations' AND entity_id = $1 AND status = 'pending' LIMIT 1",
+      [qId],
+    );
+    expect(l2AfterEsc[0]?.escalated_at).toBeTruthy();
+
+    // Director approves Level 2 -> quotation becomes fully approved
+    const l2Res = await req('POST', `/quotations/${qId}/approve`, dirToken, {
+      comments: 'Approved at Level 2',
+    });
+    expect(l2Res.status).toBe(200);
+    expect(l2Res.body.data.awaiting_next_level).toBe(false);
+    const qAfterL2 = await req('GET', `/quotations/${qId}`, dirToken);
+    expect(qAfterL2.body.data.status).toBe('approved');
+
+    expect(finToken).toBeTruthy();
+  }, 20000);
+
+  it('locks closed opportunities, enforces audited reopen guard, and creates sales orders from won deals', async () => {
+    const dirToken = await login('priya.menon@coreenact.in');
+    const repToken = await login('neha.kulkarni@coreenact.in');
+
+    const corAcc = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+
+    const oppRes = await req('POST', '/opportunities', dirToken, {
+      name: 'Enterprise Cloud Renewal',
+      account_id: corAcc[0].id,
+      stage: 'negotiation',
+      amount: 320000,
+    });
+    expect(oppRes.status).toBe(201);
+    const oppId = oppRes.body.data.id as string;
+
+    const winRes = await req('PATCH', `/opportunities/${oppId}/stage`, dirToken, { stage: 'won' });
+    expect(winRes.status).toBe(200);
+    expect(winRes.body.data.stage).toBe('won');
+
+    // Generic PATCH or /stage changes on won opportunity must fail 409
+    const lockedPatch = await req('PATCH', `/opportunities/${oppId}`, dirToken, { amount: 400000 });
+    expect(lockedPatch.status).toBe(409);
+
+    const lockedStage = await req('PATCH', `/opportunities/${oppId}/stage`, dirToken, { stage: 'negotiation' });
+    expect(lockedStage.status).toBe(409);
+
+    // Non-reopen-permitted rep cannot reopen won deal
+    const repReopen = await req('POST', `/opportunities/${oppId}/reopen`, repToken, {
+      stage: 'negotiation',
+      reason: 'Customer wants revised SKU',
+    });
+    expect(repReopen.status).toBe(403);
+
+    // Create sales order directly from won deal
+    const soRes = await req('POST', `/opportunities/${oppId}/create-order`, dirToken, {
+      billing_plan: '50_50',
+    });
+    expect(soRes.status).toBe(201);
+    expect(soRes.body.data.opportunity_id).toBe(oppId);
+    expect(Number(soRes.body.data.amount)).toBe(320000);
+
+    // Reopen must be blocked while active SO exists
+    const reopenBlocked = await req('POST', `/opportunities/${oppId}/reopen`, dirToken, {
+      stage: 'negotiation',
+      reason: 'Cancel won deal',
+    });
+    expect(reopenBlocked.status).toBe(409);
+
+    // Separate lost deal can be reopened cleanly with mandatory reason
+    const lostOppRes = await req('POST', '/opportunities', dirToken, {
+      name: 'Deferred Analytics Deal',
+      account_id: corAcc[0].id,
+      stage: 'proposal',
+      amount: 150000,
+    });
+    const lostOppId = lostOppRes.body.data.id as string;
+    await req('PATCH', `/opportunities/${lostOppId}/stage`, dirToken, {
+      stage: 'lost',
+      lostReason: 'Budget frozen until Q2',
+    });
+
+    const reopenNoReason = await req('POST', `/opportunities/${lostOppId}/reopen`, dirToken, {
+      stage: 'negotiation',
+    });
+    expect(reopenNoReason.status).toBe(400);
+
+    const reopenOk = await req('POST', `/opportunities/${lostOppId}/reopen`, dirToken, {
+      stage: 'negotiation',
+      reason: 'Budget approved in Q2 board review',
+    });
+    expect(reopenOk.status).toBe(200);
+    expect(reopenOk.body.data.stage).toBe('negotiation');
+    expect(reopenOk.body.data.lost_reason).toBeNull();
+    expect(reopenOk.body.data.closed_on).toBeNull();
+  }, 20000);
+
+  it('assigns GST FY statutory numbers at issue without draft-delete gaps, issues partial credit notes, and unallocates/reverses payments', async () => {
+    const finToken = await login('kavita.iyer@coreenact.in');
+    const corAcc = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+    const fy = getIndianFiscalYearTag(new Date());
+
+    // 1. Draft receives provisional DRF-INV-* number; deleting a draft creates no statutory gap
+    const draftA = await req('POST', '/invoices', finToken, {
+      account_id: corAcc[0].id,
+      doc_type: 'tax_invoice',
+      items: [{ description: 'Test Voidable Draft', quantity: 1, unit_price: 1000, gst_rate: 18 }],
+    });
+    expect(draftA.status).toBe(201);
+    expect(String(draftA.body.data.code)).toMatch(/^DRF-INV-/);
+    await req('DELETE', `/invoices/${draftA.body.data.id}`, finToken, {});
+
+    const inv1Draft = await req('POST', '/invoices', finToken, {
+      account_id: corAcc[0].id,
+      doc_type: 'tax_invoice',
+      items: [{ description: 'Enterprise License Pack', quantity: 2, unit_price: 50000, gst_rate: 18 }],
+    });
+    expect(inv1Draft.status).toBe(201);
+    expect(String(inv1Draft.body.data.code)).toMatch(/^DRF-INV-/);
+    const inv1Id = inv1Draft.body.data.id as string;
+
+    const inv1Issue = await req('POST', `/invoices/${inv1Id}/issue`, finToken, {});
+    expect(inv1Issue.status).toBe(200);
+    const code1 = String(inv1Issue.body.data.code);
+    expect(code1).toMatch(new RegExp(`^INV/${fy}/\\d{5}$`));
+    expect(code1.length).toBeLessThanOrEqual(16);
+
+    const inv2Draft = await req('POST', '/invoices', finToken, {
+      account_id: corAcc[0].id,
+      doc_type: 'tax_invoice',
+      items: [{ description: 'Advisory Package', quantity: 1, unit_price: 50000, gst_rate: 18 }],
+    });
+    const inv2Id = inv2Draft.body.data.id as string;
+    const inv2Issue = await req('POST', `/invoices/${inv2Id}/issue`, finToken, {});
+    expect(inv2Issue.status).toBe(200);
+    const code2 = String(inv2Issue.body.data.code);
+    const seq1 = Number(code1.split('/').pop());
+    const seq2 = Number(code2.split('/').pop());
+    expect(seq2).toBe(seq1 + 1); // Zero gap despite deleted draftA!
+
+    // 2. Pay inv1 in full (₹1,18,000), then issue partial credit note for ₹11,800 -> excessCredit ₹11,800
+    const payFull = await req('POST', '/payments', finToken, {
+      account_id: corAcc[0].id,
+      amount: 118000,
+      mode: 'neft',
+      reference: 'UTR-PARTIAL-CN-01',
+      allocations: [{ invoiceId: inv1Id, amount: 118000 }],
+    });
+    expect(payFull.status).toBe(201);
+
+    const cnRes = await req('POST', `/invoices/${inv1Id}/credit-note`, finToken, {
+      adjustment_type: 'partial_return',
+      reason: 'Customer returned 1 seat within 7 days',
+      items: [{ description: 'Returned seat', quantity: 1, unit_price: 10000, discount_pct: 0, gst_rate: 18 }],
+    });
+    expect(cnRes.status).toBe(201);
+    const cnCode = String(cnRes.body.data.creditNote.code);
+    expect(cnCode).toMatch(new RegExp(`^CN/${fy}/\\d{5}$`));
+    expect(cnCode.length).toBeLessThanOrEqual(16);
+    expect(Number(cnRes.body.data.excessCredit)).toBe(11800);
+    expect(cnRes.body.data.creditNote.parent_invoice_id).toBe(inv1Id);
+    expect(cnRes.body.data.creditNote.adjustment_type).toBe('partial_return');
+
+    // 3. Receipt unallocation & bounced cheque reversal on inv2 (₹59,000)
+    const chqPay = await req('POST', '/payments', finToken, {
+      account_id: corAcc[0].id,
+      amount: 29500,
+      mode: 'cheque',
+      reference: 'CHQ-778899',
+      allocations: [{ invoiceId: inv2Id, amount: 29500 }],
+    });
+    expect(chqPay.status).toBe(201);
+    const chqPayId = chqPay.body.data.id as string;
+
+    // Cannot delete allocated payment
+    const badDelPay = await req('DELETE', `/payments/${chqPayId}`, finToken, {});
+    expect(badDelPay.status).toBe(409);
+
+    // Unallocate payment -> restores inv2 balance to 59000 & status to issued
+    const unalloc = await req('POST', `/payments/${chqPayId}/unallocate`, finToken, {
+      invoiceId: inv2Id,
+      reason: 'Re-allocating payment to older invoice',
+    });
+    expect(unalloc.status).toBe(200);
+    expect(Number(unalloc.body.data.releasedAmount)).toBe(29500);
+
+    const inv2AfterUnalloc = await req('GET', `/invoices/${inv2Id}`, finToken);
+    expect(inv2AfterUnalloc.body.data.status).toBe('issued');
+    expect(Number(inv2AfterUnalloc.body.data.balance)).toBe(59000);
+
+    // Re-allocate and mark cheque bounced -> receipt becomes bounced, balance restored to 59000
+    const realloc = await req('POST', `/payments/${chqPayId}/allocate`, finToken, {
+      invoiceId: inv2Id,
+      amount: 29500,
+    });
+    expect(realloc.status).toBe(200);
+
+    const bounce = await req('POST', `/payments/${chqPayId}/reverse`, finToken, {
+      reason: 'Cheque returned insufficient funds',
+      bounced: true,
+    });
+    expect(bounce.status).toBe(200);
+    expect(bounce.body.data.payment.status).toBe('bounced');
+    expect(Number(bounce.body.data.payment.unallocated)).toBe(0);
+
+    const inv2AfterBounce = await req('GET', `/invoices/${inv2Id}`, finToken);
+    expect(inv2AfterBounce.body.data.status).toBe('issued');
+    expect(Number(inv2AfterBounce.body.data.balance)).toBe(59000);
+
+    const allocBounced = await req('POST', `/payments/${chqPayId}/allocate`, finToken, {
+      invoiceId: inv2Id,
+      amount: 1000,
+    });
+    expect(allocBounced.status).toBe(409);
+  }, 20000);
+
+  it('enforces two-step TOTP & single-use backup code MFA challenge at login', async () => {
+    const supportToken = await login('ananya.das@coreenact.in');
+
+    // Enable MFA
+    const mfaOn = await req('POST', '/profile/security/mfa', supportToken, {
+      action: 'enable',
+      method: 'totp',
+      currentPassword: 'Flo360@123',
+    });
+    expect(mfaOn.status).toBe(200);
+    expect(mfaOn.body.data.mfa_enabled).toBe(true);
+    const secret = mfaOn.body.data.setup_secret as string;
+    const backupCodes = mfaOn.body.data.backup_codes as string[];
+    expect(secret).toBeTruthy();
+    expect(backupCodes.length).toBe(6);
+
+    // Login now returns MFA challenge without issuing an API token
+    const loginStep1 = await req('POST', '/auth/login', undefined, {
+      email: 'ananya.das@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(loginStep1.status).toBe(200);
+    expect(loginStep1.body.data.mfa_required).toBe(true);
+    expect(loginStep1.body.data.token).toBeUndefined();
+    const challengeToken = loginStep1.body.data.challenge_token as string;
+    expect(challengeToken).toBeTruthy();
+
+    // Challenge token must NOT authenticate protected routes directly
+    const meWithChallenge = await req('GET', '/auth/me', challengeToken);
+    expect(meWithChallenge.status).toBe(401);
+
+    // Wrong TOTP code fails
+    const badMfa = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken,
+      code: '000000',
+    });
+    expect([401]).toContain(badMfa.status);
+
+    // Valid TOTP code completes login
+    const totp = generateTotpCode(secret);
+    const goodMfa = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken,
+      code: totp,
+    });
+    expect(goodMfa.status).toBe(200);
+    expect(goodMfa.body.data.token).toBeTruthy();
+
+    const meOk = await req('GET', '/auth/me', goodMfa.body.data.token);
+    expect(meOk.status).toBe(200);
+
+    // Single-use backup code works once, rejected on second attempt
+    const step1Again = await req('POST', '/auth/login', undefined, {
+      email: 'ananya.das@coreenact.in',
+      password: 'Flo360@123',
+    });
+    const backupLogin = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken: step1Again.body.data.challenge_token,
+      code: backupCodes[0],
+    });
+    expect(backupLogin.status).toBe(200);
+    expect(backupLogin.body.data.token).toBeTruthy();
+
+    const step1Reuse = await req('POST', '/auth/login', undefined, {
+      email: 'ananya.das@coreenact.in',
+      password: 'Flo360@123',
+    });
+    const backupReuse = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken: step1Reuse.body.data.challenge_token,
+      code: backupCodes[0],
+    });
+    expect(backupReuse.status).toBe(401);
+
+    // Cleanly disable MFA
+    const mfaOff = await req('POST', '/profile/security/mfa', backupLogin.body.data.token, {
+      action: 'disable',
+      currentPassword: 'Flo360@123',
+    });
+    expect(mfaOff.status).toBe(200);
+    expect(mfaOff.body.data.mfa_enabled).toBe(false);
+  }, 15000);
+
+  it('exposes offline OAuth readiness flags on Google Sheets status and validates code exchange', async () => {
+    const adminToken = await login('shalv@coreenact.in');
+    const statusRes = await req('GET', '/integrations/google/status', adminToken);
+    expect(statusRes.status).toBe(200);
+    expect(typeof statusRes.body.data.server_code_exchange_enabled).toBe('boolean');
+    expect(typeof statusRes.body.data.offline_refresh_ready).toBe('boolean');
+    expect(statusRes.body.data.offline_refresh_ready).toBe(false);
+
+    // Missing/short code fails validation
+    const badCode = await req('POST', '/integrations/google/exchange-code', adminToken, {
+      code: 'short',
+    });
+    expect(badCode.status).toBe(400);
+  }, 15000);
+});

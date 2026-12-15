@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Check, ExternalLink, X } from 'lucide-react';
+import { Check, Clock, ExternalLink, Settings2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
@@ -23,21 +23,45 @@ function entityUrl(a: any): string | null {
 }
 
 export default function Approvals() {
-  const { can } = useAuth();
+  const { me, can } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [reject, setReject] = useState<any | null>(null);
   const [comment, setComment] = useState('');
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [policyForm, setPolicyForm] = useState({
+    level2MinDiscountPct: 15,
+    level2MinTotal: 1500000,
+    reminderAfterHours: 12,
+    escalateAfterHours: 24,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['approvals'],
     queryFn: () => api<{ data: any[] }>('/approvals'),
   });
 
+  const { data: policyRes } = useQuery({
+    queryKey: ['quotation-approval-policy'],
+    enabled: can('quotations:read'),
+    queryFn: () => api<{ data: typeof policyForm }>('/quotations/approval-policy'),
+  });
+
+  useEffect(() => {
+    if (policyRes?.data) {
+      setPolicyForm({
+        level2MinDiscountPct: Number(policyRes.data.level2MinDiscountPct ?? 15),
+        level2MinTotal: Number(policyRes.data.level2MinTotal ?? 1500000),
+        reminderAfterHours: Number(policyRes.data.reminderAfterHours ?? 12),
+        escalateAfterHours: Number(policyRes.data.escalateAfterHours ?? 24),
+      });
+    }
+  }, [policyRes]);
+
   const decide = useMutation({
     mutationFn: ({ id, decision, comments }: { id: string; decision: string; comments?: string }) =>
-      api(`/approvals/${id}/decide`, { method: 'POST', body: { decision, comments } }),
-    onSuccess: () => {
+      api<{ data: any; execution?: any }>(`/approvals/${id}/decide`, { method: 'POST', body: { decision, comments } }),
+    onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['approvals'] });
       qc.invalidateQueries({ queryKey: ['quotations'] });
       qc.invalidateQueries({ queryKey: ['quotation'] });
@@ -47,13 +71,38 @@ export default function Approvals() {
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       setReject(null);
       setComment('');
-      push('Decision recorded');
+      if (res?.execution?.awaitingNextLevel) {
+        push(`Level ${Number(res.execution.currentLevel ?? 2) - 1} approved — routed to Level ${res.execution.currentLevel}/${res.execution.totalLevels ?? 2}`);
+      } else {
+        push('Decision recorded');
+      }
     },
     onError: (e: any) => push(e.message, 'error'),
   });
 
+  const runEscalations = useMutation({
+    mutationFn: () => api<{ data: { reminded: number; escalated: number } }>('/approvals/run-escalations', { method: 'POST' }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['approvals'] });
+      const { reminded = 0, escalated = 0 } = res?.data ?? {};
+      push(`SLA check complete: ${reminded} reminder(s), ${escalated} escalation(s)`);
+    },
+    onError: (e: any) => push(e.message ?? 'Could not run escalation check', 'error'),
+  });
+
+  const savePolicy = useMutation({
+    mutationFn: () => api('/quotations/approval-policy', { method: 'PUT', body: policyForm }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quotation-approval-policy'] });
+      setPolicyOpen(false);
+      push('Quotation approval rules saved');
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update approval policy', 'error'),
+  });
+
   const canDecideItem = (a: any) => {
     if (!can('approvals:approve')) return false;
+    if (me?.user?.id && a.requested_by === me.user.id) return false;
     const act = a.action_type || 'approve';
     if (a.entity === 'quotations') {
       if (act === 'reverse') return can('quotations:reverse') || can('quotations:approve');
@@ -80,7 +129,28 @@ export default function Approvals() {
           <h1 className="page-title">Approvals</h1>
           <p className="page-sub">{pending.length} request(s) waiting · {decided.length} decided</p>
         </div>
-        <span className="badge badge-brand">Commercial & finance controls</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {can('approvals:approve') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={runEscalations.isPending}
+              onClick={() => runEscalations.mutate()}
+            >
+              <Clock size={13} /> {runEscalations.isPending ? 'Checking SLA…' : 'Check SLA escalations'}
+            </button>
+          ) : null}
+          {can('quotations:approve') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setPolicyOpen(true)}
+            >
+              <Settings2 size={13} /> Approval rules
+            </button>
+          ) : null}
+          <span className="badge badge-brand">Commercial & finance controls</span>
+        </div>
       </div>
 
       <div className="space-y-3">
@@ -90,7 +160,10 @@ export default function Approvals() {
             cls: 'badge badge-info',
           };
           const payload = a.payload && typeof a.payload === 'object' ? a.payload : {};
+          const ruleSnapshot = a.rule_snapshot && typeof a.rule_snapshot === 'object' ? a.rule_snapshot : {};
+          const triggers: string[] = Array.isArray(ruleSnapshot.triggers) ? ruleSnapshot.triggers : [];
           const link = entityUrl(a);
+          const isSelfReq = Boolean(me?.user?.id && a.requested_by === me.user.id);
           const allowed = canDecideItem(a);
           const changeFields =
             payload.changes && typeof payload.changes === 'object'
@@ -104,6 +177,11 @@ export default function Approvals() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="badge badge-warning">Pending</span>
                     <span className={actMeta.cls}>{actMeta.label}</span>
+                    <span className="badge badge-info">Level {a.level ?? 1}/{a.total_levels ?? 1}</span>
+                    {a.delegated_from_name ? (
+                      <span className="badge badge-brand">Delegated from {a.delegated_from_name}</span>
+                    ) : null}
+                    {a.escalated_at ? <span className="badge badge-danger">Escalated</span> : null}
                     <span className="text-[11.5px] muted uppercase tracking-wider">{a.entity}</span>
                     {a.entity_code ? <span className="mono text-[12px] muted">{a.entity_code}</span> : null}
                     {link ? (
@@ -118,6 +196,11 @@ export default function Approvals() {
                       <span className="muted">Reason:</span> {payload.reason}
                     </div>
                   ) : null}
+                  {triggers.length > 0 ? (
+                    <div className="text-[11.5px] muted mt-0.5">
+                      Triggers: {triggers.join(' · ')}
+                    </div>
+                  ) : null}
                   {changeFields.length > 0 ? (
                     <div className="text-[11.5px] muted mt-0.5">
                       Proposed changes: {changeFields.join(', ')}
@@ -126,6 +209,7 @@ export default function Approvals() {
                   ) : null}
                   <div className="text-[12px] muted mt-1">
                     Requested by {a.requested_by_name ?? '—'} · {fmtDateTime(a.created_at)} · approver {a.approver_name ?? 'unassigned'}
+                    {a.escalate_after ? ` · SLA ${fmtDateTime(a.escalate_after)}` : ''}
                   </div>
                 </div>
                 <div className="text-right">
@@ -150,6 +234,10 @@ export default function Approvals() {
                       <X size={14} /> Reject
                     </button>
                   </div>
+                ) : isSelfReq ? (
+                  <span className="text-[11.5px] font-medium" style={{ color: 'var(--warning)' }}>
+                    Self-approval blocked (requires peer)
+                  </span>
                 ) : (
                   <span className="text-[11.5px] muted">Requires {a.entity === 'invoices' ? 'Finance' : 'Sales'} approval rights</span>
                 )}
@@ -228,6 +316,79 @@ export default function Approvals() {
           value={comment}
           onChange={(e) => setComment(e.target.value)}
         />
+      </Modal>
+
+      <Modal
+        open={policyOpen}
+        title="Quotation Approval Rules & Escalation SLA"
+        onClose={() => !savePolicy.isPending && setPolicyOpen(false)}
+        width={500}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" disabled={savePolicy.isPending} onClick={() => setPolicyOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={savePolicy.isPending}
+              onClick={() => savePolicy.mutate()}
+            >
+              {savePolicy.isPending ? 'Saving…' : 'Save rules'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <p className="text-[12.5px] muted">
+            Configure when quotations escalate from 1-level Manager approval to 2-level Director / Executive sign-off, plus reminder and auto-escalation SLAs. Self-approval is always strictly blocked.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">Level 2 Discount Threshold (%)</label>
+              <input
+                type="number"
+                className="input"
+                min={0}
+                max={100}
+                value={policyForm.level2MinDiscountPct}
+                onChange={(e) => setPolicyForm((f) => ({ ...f, level2MinDiscountPct: Number(e.target.value) }))}
+              />
+            </div>
+            <div>
+              <label className="label">Level 2 Deal Value Threshold (₹)</label>
+              <input
+                type="number"
+                className="input"
+                min={0}
+                value={policyForm.level2MinTotal}
+                onChange={(e) => setPolicyForm((f) => ({ ...f, level2MinTotal: Number(e.target.value) }))}
+              />
+            </div>
+            <div>
+              <label className="label">Reminder After (hours)</label>
+              <input
+                type="number"
+                className="input"
+                min={1}
+                max={168}
+                value={policyForm.reminderAfterHours}
+                onChange={(e) => setPolicyForm((f) => ({ ...f, reminderAfterHours: Number(e.target.value) }))}
+              />
+            </div>
+            <div>
+              <label className="label">Auto-Escalate After (hours)</label>
+              <input
+                type="number"
+                className="input"
+                min={1}
+                max={336}
+                value={policyForm.escalateAfterHours}
+                onChange={(e) => setPolicyForm((f) => ({ ...f, escalateAfterHours: Number(e.target.value) }))}
+              />
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );
