@@ -28,6 +28,8 @@ export default function Login() {
   const [mfaChallenge, setMfaChallenge] = useState<MfaChallengePayload | null>(null);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaTenantId, setMfaTenantId] = useState('');
+  const [mfaResending, setMfaResending] = useState(false);
+  const [mfaInfo, setMfaInfo] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
   const [forgotEmail, setForgotEmail] = useState('');
@@ -43,6 +45,7 @@ export default function Login() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setMfaInfo(null);
     setBusy(true);
     try {
       const result = await login(email.trim(), password);
@@ -72,6 +75,37 @@ export default function Login() {
       setError(err.message ?? 'Invalid authentication code');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const resendMfaEmail = async () => {
+    if (!mfaChallenge) return;
+    setError(null);
+    setMfaInfo(null);
+    setMfaResending(true);
+    try {
+      const res = await api<{ data: { delivery_email_masked?: string; demo_mfa_code?: string } }>('/auth/login/mfa/resend', {
+        method: 'POST',
+        body: { challengeToken: mfaChallenge.challenge_token },
+      });
+      setMfaChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              delivery_email_masked: res.data?.delivery_email_masked ?? prev.delivery_email_masked,
+              demo_mfa_code: res.data?.demo_mfa_code,
+            }
+          : prev,
+      );
+      setMfaInfo(
+        res.data?.demo_mfa_code
+          ? `New demo verification code issued: ${res.data.demo_mfa_code}`
+          : `A new verification code was sent to ${res.data?.delivery_email_masked || mfaChallenge.user.email}.`,
+      );
+    } catch (err: any) {
+      setError(err.message ?? 'Could not resend verification code');
+    } finally {
+      setMfaResending(false);
     }
   };
 
@@ -194,10 +228,26 @@ export default function Login() {
                 <div className="min-w-0">
                   <div className="font-semibold">Two-factor verification required</div>
                   <div className="mt-0.5 truncate" style={{ color: 'var(--ink-soft)' }}>
-                    {mfaChallenge.user.email} · {mfaChallenge.mfa_method.toUpperCase()}
+                    {mfaChallenge.user.email} · {mfaChallenge.mfa_method === 'email' ? 'Email One-Time Code' : mfaChallenge.mfa_method === 'authenticator' ? 'Microsoft Authenticator' : 'Authenticator App (TOTP)'}
                   </div>
+                  {mfaChallenge.mfa_method === 'email' ? (
+                    <div className="mt-1" style={{ color: 'var(--ink-soft)' }}>
+                      {mfaChallenge.demo_mfa_code
+                        ? `Demo verification code (no SMTP): ${mfaChallenge.demo_mfa_code}`
+                        : `A 6-digit verification code has been sent to ${mfaChallenge.delivery_email_masked || mfaChallenge.user.email}.`}
+                    </div>
+                  ) : null}
                 </div>
               </div>
+
+              {mfaInfo ? (
+                <div
+                  className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                  style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}
+                >
+                  {mfaInfo}
+                </div>
+              ) : null}
 
               {mfaChallenge.tenants.length > 1 ? (
                 <div>
@@ -217,7 +267,9 @@ export default function Login() {
 
               <div>
                 <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--ink-soft)' }} htmlFor="mfa-code">
-                  6-digit authenticator code or backup code
+                  {mfaChallenge.mfa_method === 'email'
+                    ? '6-digit email verification code or backup code'
+                    : '6-digit authenticator code or backup code'}
                 </label>
                 <input
                   id="mfa-code"
@@ -256,10 +308,21 @@ export default function Login() {
                 <ArrowRight size={15} />
               </button>
 
+              {mfaChallenge.mfa_method === 'email' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm w-full"
+                  disabled={mfaResending || busy}
+                  onClick={() => void resendMfaEmail()}
+                >
+                  {mfaResending ? 'Sending code…' : 'Resend email verification code'}
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 className="btn btn-ghost btn-sm w-full"
-                onClick={() => { setMfaChallenge(null); setMfaCode(''); setError(null); }}
+                onClick={() => { setMfaChallenge(null); setMfaCode(''); setMfaInfo(null); setError(null); }}
               >
                 <ArrowLeft size={13} /> Use a different email or password
               </button>

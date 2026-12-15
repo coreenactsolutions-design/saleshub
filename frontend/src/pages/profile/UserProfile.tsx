@@ -185,10 +185,16 @@ export default function UserProfile() {
     revokeOtherSessions: true,
   });
 
-  const [mfaModal, setMfaModal] = useState<'enable' | 'disable' | null>(null);
+  const [mfaModal, setMfaModal] = useState<'enable' | 'update' | 'disable' | null>(null);
   const [mfaMethod, setMfaMethod] = useState<'totp' | 'email' | 'authenticator'>('totp');
   const [mfaPassword, setMfaPassword] = useState('');
-  const [mfaSetupInfo, setMfaSetupInfo] = useState<{ setup_secret: string; otpauth_uri: string; backup_codes: string[] } | null>(null);
+  const [mfaSetupInfo, setMfaSetupInfo] = useState<{
+    mfa_method?: string;
+    delivery_email?: string | null;
+    setup_secret?: string | null;
+    otpauth_uri?: string | null;
+    backup_codes: string[];
+  } | null>(null);
 
   const [recoveryForm, setRecoveryForm] = useState({
     recovery_email: '',
@@ -233,6 +239,10 @@ export default function UserProfile() {
       recovery_email: p.security.recovery_email ?? '',
       recovery_phone: p.security.recovery_phone ?? '',
     }));
+    const serverMethod = p.security?.mfa_method;
+    if (serverMethod === 'totp' || serverMethod === 'email' || serverMethod === 'authenticator') {
+      setMfaMethod(serverMethod);
+    }
     setPrefsForm(p.preferences);
   }, [p]);
 
@@ -298,10 +308,33 @@ export default function UserProfile() {
         body: { action: mfaModal, method: mfaMethod, currentPassword: mfaPassword },
       }),
     onSuccess: async (res: any) => {
+      const actionUsed = mfaModal;
       setMfaPassword('');
-      if (mfaModal === 'enable') {
-        setMfaSetupInfo(res.data);
-        push('Multi-factor authentication enabled');
+      const savedData = res.data ?? {};
+      if (savedData.mfa_method === 'totp' || savedData.mfa_method === 'email' || savedData.mfa_method === 'authenticator') {
+        setMfaMethod(savedData.mfa_method);
+      }
+      qc.setQueryData(['user-profile'], (old: any) => {
+        if (!old?.data) return old;
+        return {
+          ...old,
+          data: {
+            ...old.data,
+            security: {
+              ...old.data.security,
+              mfa_enabled: Boolean(savedData.mfa_enabled),
+              mfa_method: savedData.mfa_method ?? old.data.security?.mfa_method ?? 'totp',
+            },
+          },
+        };
+      });
+      if (actionUsed === 'enable' || actionUsed === 'update') {
+        setMfaSetupInfo(savedData);
+        push(
+          actionUsed === 'update'
+            ? 'Multi-factor authentication method updated'
+            : 'Multi-factor authentication enabled',
+        );
       } else {
         setMfaSetupInfo(null);
         push('Multi-factor authentication disabled');
@@ -967,9 +1000,15 @@ export default function UserProfile() {
                     <div className="text-[13px] font-semibold flex items-center gap-2">
                       <CheckCircle2 size={15} style={{ color: 'var(--success)' }} /> MFA Configured — Save Your Recovery Details
                     </div>
-                    <div className="text-[12px] muted">
-                      Setup key: <code className="mono font-semibold">{mfaSetupInfo.setup_secret}</code>
-                    </div>
+                    {mfaSetupInfo.setup_secret ? (
+                      <div className="text-[12px] muted">
+                        Setup key: <code className="mono font-semibold">{mfaSetupInfo.setup_secret}</code>
+                      </div>
+                    ) : (
+                      <div className="text-[12px] muted">
+                        One-time verification codes will be emailed to <span className="font-semibold">{mfaSetupInfo.delivery_email || p.identity.email}</span> whenever you sign in.
+                      </div>
+                    )}
                     <div>
                       <div className="text-[12px] font-medium mb-1">One-time backup codes (shown once):</div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -985,7 +1024,7 @@ export default function UserProfile() {
 
                 <div className="flex items-center gap-3 flex-wrap">
                   <select
-                    className="select w-full sm:w-[220px]"
+                    className="select w-full sm:w-[240px]"
                     value={mfaMethod}
                     onChange={(e) => setMfaMethod(e.target.value as 'totp' | 'email' | 'authenticator')}
                   >
@@ -998,11 +1037,23 @@ export default function UserProfile() {
                       Enable MFA
                     </button>
                   ) : (
-                    <button type="button" className="btn btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setMfaModal('disable')}>
-                      Disable MFA
-                    </button>
+                    <>
+                      {mfaMethod !== p.security.mfa_method ? (
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => setMfaModal('update')}>
+                          Save MFA method
+                        </button>
+                      ) : null}
+                      <button type="button" className="btn btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setMfaModal('disable')}>
+                        Disable MFA
+                      </button>
+                    </>
                   )}
                 </div>
+                {p.security.mfa_enabled && mfaMethod !== p.security.mfa_method ? (
+                  <div className="text-[12px]" style={{ color: 'var(--brand)' }}>
+                    Method selection changed to <span className="font-semibold">{mfaMethod.toUpperCase()}</span>. Click <strong>Save MFA method</strong> and enter your password to persist this change.
+                  </div>
+                ) : null}
               </div>
 
               {/* Recovery options */}
@@ -2008,7 +2059,13 @@ export default function UserProfile() {
       {/* Password confirmation modal for MFA toggle */}
       <Modal
         open={Boolean(mfaModal)}
-        title={mfaModal === 'enable' ? 'Confirm Password to Enable MFA' : 'Confirm Password to Disable MFA'}
+        title={
+          mfaModal === 'enable'
+            ? 'Confirm Password to Enable MFA'
+            : mfaModal === 'update'
+              ? 'Confirm Password to Update MFA Method'
+              : 'Confirm Password to Disable MFA'
+        }
         onClose={() => { setMfaModal(null); setMfaPassword(''); }}
         width={420}
         footer={
@@ -2020,25 +2077,40 @@ export default function UserProfile() {
               disabled={!mfaPassword || toggleMfa.isPending}
               onClick={() => toggleMfa.mutate()}
             >
-              {toggleMfa.isPending ? 'Verifying…' : mfaModal === 'enable' ? 'Enable MFA' : 'Disable MFA'}
+              {toggleMfa.isPending
+                ? 'Verifying…'
+                : mfaModal === 'enable'
+                  ? 'Enable MFA'
+                  : mfaModal === 'update'
+                    ? 'Update MFA Method'
+                    : 'Disable MFA'}
             </button>
           </>
         }
       >
-        <div className="space-y-3">
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (mfaPassword && !toggleMfa.isPending) toggleMfa.mutate();
+          }}
+        >
           <p className="text-[13px] muted">
-            Enter your current account password to confirm this security change.
+            {mfaModal === 'disable'
+              ? 'Enter your current account password to disable Multi-Factor Authentication.'
+              : `Enter your current account password to configure MFA via ${mfaMethod === 'email' ? 'Email One-Time Code' : mfaMethod === 'authenticator' ? 'Microsoft Authenticator' : 'Authenticator App (TOTP)'}.`}
           </p>
           <div>
             <label className="label">Current Password</label>
             <input
               className="input"
               type="password"
+              autoFocus
               value={mfaPassword}
               onChange={(e) => setMfaPassword(e.target.value)}
             />
           </div>
-        </div>
+        </form>
       </Modal>
     </div>
   );

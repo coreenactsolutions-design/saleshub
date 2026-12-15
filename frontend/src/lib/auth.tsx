@@ -57,6 +57,7 @@ export interface SessionUser {
   department?: string | null;
   employee_code?: string | null;
   mfa_enabled?: boolean;
+  mfa_method?: string;
   preferences?: UserPreferencesState;
 }
 export interface TenantSummary {
@@ -83,6 +84,8 @@ export interface MfaChallengePayload {
   mfa_required: true;
   mfa_method: string;
   challenge_token: string;
+  delivery_email_masked?: string;
+  demo_mfa_code?: string;
   user: { id: string; name: string; email: string };
   tenant: TenantSummary;
   tenants: TenantSummary[];
@@ -111,7 +114,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<LoginResult>;
   completeMfaLogin: (challengeToken: string, code: string, tenantId?: string) => Promise<void>;
   signup: (input: SignupInput) => Promise<{ requiresApproval?: boolean; email?: string; company_name?: string }>;
-  demoLogin: (email: string) => Promise<void>;
+  demoLogin: (email: string) => Promise<LoginResult>;
   logout: () => void;
   switchTenant: (tenantId: string) => Promise<void>;
   directLoginTenant: (tenantId: string) => Promise<void>;
@@ -201,6 +204,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mfa_required: true,
         mfa_method: res.data.mfa_method || 'totp',
         challenge_token: res.data.challenge_token,
+        delivery_email_masked: res.data.delivery_email_masked,
+        demo_mfa_code: res.data.demo_mfa_code,
         user: res.data.user!,
         tenant: res.data.tenant!,
         tenants: res.data.tenants ?? [],
@@ -231,12 +236,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.data;
   }, [refresh]);
 
-  const demoLogin = useCallback(async (email: string) => {
-    const res = await api<{ data: { token: string } }>('/auth/demo-login', {
+  const demoLogin = useCallback(async (email: string): Promise<LoginResult> => {
+    const res = await api<{ data: ({ token?: string } & Partial<MfaChallengePayload>) }>('/auth/demo-login', {
       method: 'POST',
       body: { email },
     });
+    if (res.data?.mfa_required && res.data?.challenge_token) {
+      return {
+        mfaRequired: true,
+        mfa_required: true,
+        mfa_method: res.data.mfa_method || 'totp',
+        challenge_token: res.data.challenge_token,
+        delivery_email_masked: res.data.delivery_email_masked,
+        demo_mfa_code: res.data.demo_mfa_code,
+        user: res.data.user!,
+        tenant: res.data.tenant!,
+        tenants: res.data.tenants ?? [],
+      };
+    }
+    if (!res.data?.token) {
+      throw new Error('Authentication did not return a session token');
+    }
     await loadSessionFromToken(res.data.token);
+    return { mfaRequired: false };
   }, [loadSessionFromToken]);
 
   const logout = useCallback(() => {

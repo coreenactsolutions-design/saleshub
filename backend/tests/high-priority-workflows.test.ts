@@ -499,14 +499,68 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     });
     expect(backupReuse.status).toBe(401);
 
+    // Switch MFA method from totp -> email while enabled and verify persistence
+    const switchToEmail = await req('POST', '/profile/security/mfa', backupLogin.body.data.token, {
+      action: 'update',
+      method: 'email',
+      currentPassword: 'Flo360@123',
+    });
+    expect(switchToEmail.status).toBe(200);
+    expect(switchToEmail.body.data.mfa_enabled).toBe(true);
+    expect(switchToEmail.body.data.mfa_method).toBe('email');
+
+    const profileAfterSwitch = await req('GET', '/profile', backupLogin.body.data.token);
+    expect(profileAfterSwitch.status).toBe(200);
+    expect(profileAfterSwitch.body.data.security.mfa_enabled).toBe(true);
+    expect(profileAfterSwitch.body.data.security.mfa_method).toBe('email');
+
+    const meAfterSwitch = await req('GET', '/auth/me', backupLogin.body.data.token);
+    expect(meAfterSwitch.status).toBe(200);
+    expect(meAfterSwitch.body.data.user.mfa_enabled).toBe(true);
+    expect(meAfterSwitch.body.data.user.mfa_method).toBe('email');
+
+    // Email MFA login flow: challenge returns mfa_method='email' and issues OTP code
+    const emailStep1 = await req('POST', '/auth/login', undefined, {
+      email: 'ananya.das@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(emailStep1.status).toBe(200);
+    expect(emailStep1.body.data.mfa_required).toBe(true);
+    expect(emailStep1.body.data.mfa_method).toBe('email');
+    const firstEmailCode = emailStep1.body.data.demo_mfa_code as string;
+    expect(firstEmailCode).toMatch(/^\d{6}$/);
+
+    // Resend invalidates previous email code and issues a new 6-digit code
+    const resendRes = await req('POST', '/auth/login/mfa/resend', undefined, {
+      challengeToken: emailStep1.body.data.challenge_token,
+    });
+    expect(resendRes.status).toBe(200);
+    const secondEmailCode = resendRes.body.data.demo_mfa_code as string;
+    expect(secondEmailCode).toMatch(/^\d{6}$/);
+
+    // Complete login with the latest email code
+    const emailVerified = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken: emailStep1.body.data.challenge_token,
+      code: secondEmailCode,
+    });
+    expect(emailVerified.status).toBe(200);
+    expect(emailVerified.body.data.token).toBeTruthy();
+
+    // Email code cannot be reused
+    const emailReplay = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken: emailStep1.body.data.challenge_token,
+      code: secondEmailCode,
+    });
+    expect(emailReplay.status).toBe(401);
+
     // Cleanly disable MFA
-    const mfaOff = await req('POST', '/profile/security/mfa', backupLogin.body.data.token, {
+    const mfaOff = await req('POST', '/profile/security/mfa', emailVerified.body.data.token, {
       action: 'disable',
       currentPassword: 'Flo360@123',
     });
     expect(mfaOff.status).toBe(200);
     expect(mfaOff.body.data.mfa_enabled).toBe(false);
-  }, 15000);
+  }, 20000);
 
   it('routes multi-level quotation decisions via /approvals/:id/decide and raises draft invoices from won sales orders', async () => {
     const repToken = await login('neha.kulkarni@coreenact.in');

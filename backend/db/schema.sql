@@ -1585,6 +1585,16 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_tokens(user_id, expires_at DESC);
 
+CREATE TABLE IF NOT EXISTS mfa_email_codes (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash   text NOT NULL,
+  expires_at  timestamptz NOT NULL,
+  used_at     timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_email_codes_user ON mfa_email_codes(user_id, expires_at DESC);
+
 -- ---------------------------------------------------------------------
 -- INTEGRATION HUB: GOOGLE SHEETS TWO-WAY SYNCHRONIZATION
 -- ---------------------------------------------------------------------

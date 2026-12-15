@@ -668,21 +668,27 @@ router.post(
   '/security/mfa',
   asyncHandler(async (req, res) => {
     const schema = z.object({
-      action: z.enum(['enable', 'disable']),
-      method: z.enum(['totp', 'email', 'authenticator']).optional().default('totp'),
+      action: z.enum(['enable', 'update', 'disable']),
+      method: z.enum(['totp', 'email', 'authenticator']).optional(),
       currentPassword: z.string().min(1, 'Current password verification is required'),
     });
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid MFA request');
     const d = parsed.data;
 
-    const user = await one<{ password_hash: string; email: string }>(
-      'SELECT password_hash, email FROM users WHERE id = $1',
+    const user = await one<{ password_hash: string; email: string; mfa_enabled: boolean; mfa_method: string | null }>(
+      'SELECT password_hash, email, COALESCE(mfa_enabled, false) AS mfa_enabled, mfa_method FROM users WHERE id = $1',
       [req.ctx.userId],
     );
     if (!user || !(await bcrypt.compare(d.currentPassword, user.password_hash))) {
       throw badRequest('Current password is incorrect');
     }
+
+    const currentMethod =
+      user.mfa_method === 'email' || user.mfa_method === 'authenticator' || user.mfa_method === 'totp'
+        ? user.mfa_method
+        : 'totp';
+    const targetMethod = d.method ?? currentMethod;
 
     if (d.action === 'disable') {
       await query(
@@ -693,6 +699,10 @@ router.post(
           WHERE id = $1`,
         [req.ctx.userId],
       );
+      await query(
+        'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [req.ctx.userId],
+      ).catch(() => undefined);
       await recordAudit({
         tenantId: req.ctx.tenantId,
         userId: req.ctx.userId,
@@ -703,15 +713,19 @@ router.post(
         summary: 'Disabled Multi-Factor Authentication (MFA)',
         ip: clientIp(req),
       });
-      return res.json({ data: { mfa_enabled: false, mfa_method: 'totp' } });
+      return res.json({ data: { mfa_enabled: false, mfa_method: currentMethod } });
     }
 
+    const wasEnabled = Boolean(user.mfa_enabled);
     const secret = generateBase32Secret(20);
     const backupCodes = Array.from({ length: 6 }, () =>
       `${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
     );
     const backupHashes = backupCodes.map((c) => hashBackupCode(c));
-    const otpauthUri = `otpauth://totp/FLO360:${encodeURIComponent(user.email)}?secret=${secret}&issuer=FLO360`;
+    const otpauthUri =
+      targetMethod === 'email'
+        ? null
+        : `otpauth://totp/FLO360:${encodeURIComponent(user.email)}?secret=${secret}&issuer=FLO360`;
 
     await query(
       `UPDATE users
@@ -720,8 +734,12 @@ router.post(
               mfa_secret = $3,
               mfa_backup_codes_hash = $4::jsonb
         WHERE id = $1`,
-      [req.ctx.userId, d.method, secret, JSON.stringify(backupHashes)],
+      [req.ctx.userId, targetMethod, secret, JSON.stringify(backupHashes)],
     );
+    await query(
+      'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+      [req.ctx.userId],
+    ).catch(() => undefined);
 
     await recordAudit({
       tenantId: req.ctx.tenantId,
@@ -729,16 +747,17 @@ router.post(
       userName: req.ctx.userName,
       entity: 'profile_security',
       entityId: req.ctx.userId,
-      action: 'mfa_enabled',
-      summary: `Enabled Multi-Factor Authentication via ${d.method.toUpperCase()}`,
+      action: wasEnabled ? 'mfa_updated' : 'mfa_enabled',
+      summary: `${wasEnabled ? 'Updated' : 'Enabled'} Multi-Factor Authentication via ${targetMethod.toUpperCase()}`,
       ip: clientIp(req),
     });
 
     res.json({
       data: {
         mfa_enabled: true,
-        mfa_method: d.method,
-        setup_secret: secret,
+        mfa_method: targetMethod,
+        delivery_email: targetMethod === 'email' ? user.email : null,
+        setup_secret: targetMethod === 'email' ? null : secret,
         otpauth_uri: otpauthUri,
         backup_codes: backupCodes,
       },

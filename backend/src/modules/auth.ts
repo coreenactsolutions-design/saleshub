@@ -8,7 +8,7 @@ import { authenticate, loadContext, signToken, TokenPayload } from '../middlewar
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
 import { getDbPlanSpec } from '../core/plans';
-import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendPasswordResetEmail } from '../core/mailer';
+import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendMfaCodeEmail, sendPasswordResetEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
 import { consumeBackupCode, verifyTotpCode } from '../core/mfa';
 
@@ -87,6 +87,70 @@ async function accessibleTenants(userId: string, isPlatformAdmin: boolean) {
   );
 }
 
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return email;
+  const shown = local.slice(0, Math.min(2, local.length));
+  return `${shown}${'*'.repeat(Math.max(2, local.length - shown.length))}@${domain}`;
+}
+
+async function issueEmailMfaCode(user: { id: string; email: string; full_name: string }) {
+  const code = String(crypto.randomInt(100000, 1000000));
+  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+
+  await withTransaction(async (client) => {
+    await client.query(
+      'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+      [user.id],
+    );
+    await client.query(
+      `INSERT INTO mfa_email_codes (user_id, code_hash, expires_at)
+       VALUES ($1, $2, now() + interval '10 minutes')`,
+      [user.id, codeHash],
+    );
+  });
+
+  const emailSent = await sendMfaCodeEmail({
+    to: user.email,
+    fullName: user.full_name,
+    code,
+  });
+
+  return {
+    delivery_email_masked: maskEmail(user.email),
+    ...(config.demoMode && !isSmtpConfigured() ? { demo_mfa_code: code, emailSent } : {}),
+  };
+}
+
+async function buildMfaChallengeResponse<T extends { id: string }>(
+  user: {
+    id: string;
+    full_name: string;
+    email: string;
+    token_version: number;
+    mfa_method: string | null;
+  },
+  chosen: T,
+  tenants: T[],
+) {
+  const method = user.mfa_method || 'totp';
+  const challengeToken = jwt.sign(
+    { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
+    config.jwtSecret,
+    { expiresIn: '10m' },
+  );
+  const emailMeta = method === 'email' ? await issueEmailMfaCode(user) : {};
+  return {
+    mfa_required: true as const,
+    mfa_method: method,
+    challenge_token: challengeToken,
+    user: { id: user.id, name: user.full_name, email: user.email },
+    tenant: chosen,
+    tenants,
+    ...emailMeta,
+  };
+}
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
@@ -136,22 +200,9 @@ router.post(
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
 
-    if (user.mfa_enabled && user.mfa_secret) {
-      const challengeToken = jwt.sign(
-        { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
-        config.jwtSecret,
-        { expiresIn: '5m' },
-      );
-      return res.json({
-        data: {
-          mfa_required: true,
-          mfa_method: user.mfa_method || 'totp',
-          challenge_token: challengeToken,
-          user: { id: user.id, name: user.full_name, email: user.email },
-          tenant: chosen,
-          tenants,
-        },
-      });
+    if (user.mfa_enabled && (user.mfa_method === 'email' || user.mfa_secret)) {
+      const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
+      return res.json({ data: challengePayload });
     }
 
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
@@ -179,6 +230,46 @@ router.post(
 );
 
 router.post(
+  '/login/mfa/resend',
+  asyncHandler(async (req, res) => {
+    const { challengeToken } = req.body ?? {};
+    if (!challengeToken) throw badRequest('MFA challenge token is required');
+
+    let decoded: TokenPayload;
+    try {
+      decoded = jwt.verify(String(challengeToken), config.jwtSecret) as TokenPayload;
+    } catch {
+      throw unauthorized('Your MFA challenge expired. Please sign in again.');
+    }
+    if (decoded.purpose !== 'mfa_challenge' || !decoded.sub) {
+      throw unauthorized('Invalid MFA challenge token.');
+    }
+
+    const user = await one<{
+      id: string; full_name: string; email: string; status: string;
+      token_version: number; mfa_enabled: boolean; mfa_method: string | null;
+    }>(
+      `SELECT id, full_name, email, status,
+              COALESCE(token_version, 1) AS token_version,
+              COALESCE(mfa_enabled, false) AS mfa_enabled,
+              mfa_method
+         FROM users WHERE id = $1`,
+      [decoded.sub],
+    );
+    if (!user || user.status !== 'active') throw unauthorized('This account is disabled or unavailable.');
+    if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
+      throw unauthorized('Session invalidated. Please sign in again.');
+    }
+    if (!user.mfa_enabled || user.mfa_method !== 'email') {
+      throw badRequest('Email MFA is not enabled for this account.');
+    }
+
+    const emailMeta = await issueEmailMfaCode(user);
+    res.json({ data: { ok: true, mfa_method: 'email', ...emailMeta } });
+  }),
+);
+
+router.post(
   '/login/mfa',
   asyncHandler(async (req, res) => {
     const { challengeToken, code, tenantId } = req.body ?? {};
@@ -198,12 +289,13 @@ router.post(
 
     const user = await one<{
       id: string; full_name: string; email: string; status: string; is_platform_admin: boolean;
-      token_version: number; mfa_enabled: boolean; mfa_secret: string | null; mfa_backup_codes_hash: unknown;
+      token_version: number; mfa_enabled: boolean; mfa_method: string | null;
+      mfa_secret: string | null; mfa_backup_codes_hash: unknown;
     }>(
       `SELECT id, full_name, email, status, is_platform_admin,
               COALESCE(token_version, 1) AS token_version,
               COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_secret, mfa_backup_codes_hash
+              mfa_method, mfa_secret, mfa_backup_codes_hash
          FROM users WHERE id = $1`,
       [decoded.sub],
     );
@@ -211,19 +303,48 @@ router.post(
     if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
       throw unauthorized('Session invalidated. Please sign in again.');
     }
-    if (!user.mfa_enabled || !user.mfa_secret) {
+    if (!user.mfa_enabled || (user.mfa_method !== 'email' && !user.mfa_secret)) {
       throw badRequest('MFA is not configured for this account.');
     }
 
     const codeStr = String(code).trim();
-    const totpOk = verifyTotpCode(user.mfa_secret, codeStr, 1);
-    let usedBackupCode = false;
-    if (!totpOk) {
+    const method = user.mfa_method || 'totp';
+    let verifiedMode: 'totp' | 'email' | 'backup' | null = null;
+
+    if (method === 'email') {
+      const cleanEmailDigits = codeStr.replace(/\s+/g, '');
+      if (/^\d{6}$/.test(cleanEmailDigits)) {
+        const codeHash = crypto.createHash('sha256').update(cleanEmailDigits).digest('hex');
+        const matchedEmailCode = await withTransaction(async (client) => {
+          const codeRes = await client.query<{ id: string }>(
+            `SELECT id FROM mfa_email_codes
+              WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL AND expires_at > now()
+              ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+            [user.id, codeHash],
+          );
+          if (!codeRes.rows[0]) return false;
+          await client.query(
+            'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+            [user.id],
+          );
+          return true;
+        });
+        if (matchedEmailCode) verifiedMode = 'email';
+      }
+    } else if (verifyTotpCode(user.mfa_secret, codeStr, 1)) {
+      verifiedMode = 'totp';
+    }
+
+    if (!verifiedMode) {
       const backup = consumeBackupCode(user.mfa_backup_codes_hash, codeStr);
       if (!backup.matched) {
-        throw unauthorized('Invalid authenticator or backup verification code.');
+        throw unauthorized(
+          method === 'email'
+            ? 'Invalid or expired email verification or backup code.'
+            : 'Invalid authenticator or backup verification code.',
+        );
       }
-      usedBackupCode = true;
+      verifiedMode = 'backup';
       await query(
         'UPDATE users SET mfa_backup_codes_hash = $2::jsonb WHERE id = $1',
         [user.id, JSON.stringify(backup.remaining)],
@@ -237,6 +358,8 @@ router.post(
 
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const sid = await createUserSession(user.id, chosen.id, req);
+    const modeLabel =
+      verifiedMode === 'backup' ? 'backup recovery code' : verifiedMode === 'email' ? 'Email OTP MFA' : 'TOTP MFA';
     await recordAudit({
       tenantId: chosen.id,
       userId: user.id,
@@ -244,7 +367,7 @@ router.post(
       entity: 'auth',
       entityId: sid,
       action: 'mfa_verified',
-      summary: `Signed in to ${chosen.name} with ${usedBackupCode ? 'backup recovery code' : 'TOTP MFA'} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      summary: `Signed in to ${chosen.name} with ${modeLabel} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
       ip: clientIp(req),
     });
 
@@ -443,22 +566,9 @@ router.post(
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (!tenants.length) throw unauthorized('No workspace for this demo account');
     const chosen = tenants[0];
-    if (user.mfa_enabled && user.mfa_secret) {
-      const challengeToken = jwt.sign(
-        { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
-        config.jwtSecret,
-        { expiresIn: '5m' },
-      );
-      return res.json({
-        data: {
-          mfa_required: true,
-          mfa_method: user.mfa_method || 'totp',
-          challenge_token: challengeToken,
-          user: { id: user.id, name: user.full_name, email: user.email },
-          tenant: chosen,
-          tenants,
-        },
-      });
+    if (user.mfa_enabled && (user.mfa_method === 'email' || user.mfa_secret)) {
+      const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
+      return res.json({ data: challengePayload });
     }
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const sid = await createUserSession(user.id, chosen.id, req);
@@ -514,9 +624,9 @@ router.get(
       ),
       one<{
         avatar_url: string | null; avatar_initials: string | null; phone: string | null; mobile: string | null;
-        mfa_enabled: boolean; preferences: Record<string, unknown> | null;
+        mfa_enabled: boolean; mfa_method: string | null; preferences: Record<string, unknown> | null;
       }>(
-        `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, preferences
+        `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, mfa_method, preferences
            FROM users WHERE id = $1`,
         [ctx.userId],
       ),
@@ -544,6 +654,7 @@ router.get(
           department: workRow?.department ?? null,
           employee_code: workRow?.employee_code ?? null,
           mfa_enabled: Boolean(profileRow?.mfa_enabled),
+          mfa_method: profileRow?.mfa_method ?? 'totp',
           preferences: profileRow?.preferences ?? {},
         },
         tenant,

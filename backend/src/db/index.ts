@@ -953,6 +953,16 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       );
       CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_tokens(user_id, expires_at DESC);
 
+      CREATE TABLE IF NOT EXISTS mfa_email_codes (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash   text NOT NULL,
+        expires_at  timestamptz NOT NULL,
+        used_at     timestamptz,
+        created_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_mfa_email_codes_user ON mfa_email_codes(user_id, expires_at DESC);
+
       UPDATE tenants
          SET settings = COALESCE(settings, '{}'::jsonb) || '{"logo_url":"/assets/aistudio/coreenact-logo_bfc38e0e.png"}'::jsonb
        WHERE (settings->>'logo_url') IS NULL
