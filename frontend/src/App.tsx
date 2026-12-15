@@ -166,6 +166,7 @@ export default function App() {
         <Route path="/activities/whatsapp" element={<Guarded permission="activities:read"><ActivityHub key="act-whatsapp" initialType="whatsapp" /></Guarded>} />
         <Route path="/activities/notes-documents" element={<Guarded permission="activities:read"><ActivityHub key="act-notes" initialGroup="notes_documents" /></Guarded>} />
         <Route path="/activities/calls-meetings" element={<Guarded permission="activities:read"><ActivityHub key="act-calls-meetings" initialGroup="calls_meetings" /></Guarded>} />
+        <Route path="/activities/:id" element={<Guarded permission="activities:read"><ActivityHub key="act-detail" initialGroup="all" /></Guarded>} />
 
         <Route path="/leads" element={<Guarded permission="leads:read" module="sales"><Leads /></Guarded>} />
         <Route path="/leads/allocation" element={<Guarded permission="leads:read" anyPermissions={['leads:assign', 'leads:bulk_assign']} module="sales"><LeadAllocationHub key="lead-alloc" initialTab="allocate" /></Guarded>} />

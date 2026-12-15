@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, CheckCircle2, Clock, ListChecks, Plus, RefreshCw,
   RotateCcw, Sparkles, Trash2, UserPlus, Users, X, Play, Link2, Paperclip,
@@ -34,6 +35,8 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
   const { can, me } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTaskId = searchParams.get('id');
 
   const [view, setView] = useState<string>(
     initialMode === 'my'
@@ -60,7 +63,20 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [q, setQ] = useState('');
 
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(urlTaskId);
+
+  useEffect(() => {
+    if (urlTaskId) setSelectedTaskId(urlTaskId);
+  }, [urlTaskId]);
+
+  const closeTaskDetail = () => {
+    setSelectedTaskId(null);
+    if (searchParams.has('id')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('id');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [createOpen, setCreateOpen] = useState(false);
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
   const [aiNotesOpen, setAiNotesOpen] = useState(false);
@@ -730,14 +746,14 @@ export default function TasksHub({ initialMode = 'overview' }: Props) {
       {/* Task Detail Drawer */}
       {selectedTaskId && (
         <>
-          <div className="overlay" onClick={() => setSelectedTaskId(null)} />
+          <div className="overlay" onClick={closeTaskDetail} />
           <div className="drawer" style={{ width: 'min(620px, 95vw)' }}>
             <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--line)' }}>
               <div>
                 <div className="mono text-[12px] muted">{detail?.code ?? 'Task Detail'}</div>
                 <div className="font-semibold text-[16px]">{detail?.title ?? 'Loading…'}</div>
               </div>
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setSelectedTaskId(null)}>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={closeTaskDetail}>
                 <X size={16} />
               </button>
             </div>

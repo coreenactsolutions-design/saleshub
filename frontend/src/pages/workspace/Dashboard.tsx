@@ -68,11 +68,13 @@ function originMeta(origin?: string) {
 function ActivityHeatmap({
   activities,
   recentAudit,
+  onOpenActivities,
 }: {
   activities: any[];
   recentAudit: any[];
+  onOpenActivities: (activityId?: string) => void;
 }) {
-  const [hoverCell, setHoverCell] = useState<{ day: number; slot: string; count: number } | null>(null);
+  const [hoverCell, setHoverCell] = useState<{ day: number; slot: string; count: number; activitySubject?: string } | null>(null);
 
   const days = useMemo(() => {
     const out: { label: number; dateStr: string }[] = [];
@@ -90,23 +92,43 @@ function ActivityHeatmap({
 
   const matrix = useMemo(() => {
     const counts = new Map<string, number>();
-    const addEvent = (iso?: string | null) => {
-      if (!iso) return;
+    const cellActivity = new Map<string, { id: string; subject?: string }>();
+    const dayActivity = new Map<string, { id: string; subject?: string }>();
+
+    const getSlotIdx = (iso?: string | null) => {
+      if (!iso) return null;
       const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return;
+      if (Number.isNaN(d.getTime())) return null;
       const dateStr = d.toISOString().slice(0, 10);
       const hr = d.getHours();
       const slotIdx = hr < 10 ? 0 : hr < 12 ? 1 : hr < 14 ? 2 : hr < 16 ? 3 : hr < 18 ? 4 : 5;
-      const k = `${dateStr}:${slotIdx}`;
-      counts.set(k, (counts.get(k) ?? 0) + 1);
+      return { dateStr, slotIdx };
     };
 
-    activities.forEach((a) => addEvent(a.due_at ?? a.created_at));
-    recentAudit.forEach((a) => addEvent(a.created_at));
+    activities.forEach((a) => {
+      const info = getSlotIdx(a.due_at ?? a.created_at);
+      if (!info) return;
+      const k = `${info.dateStr}:${info.slotIdx}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+      if (a.id && !cellActivity.has(k)) {
+        cellActivity.set(k, { id: a.id, subject: a.subject });
+      }
+      if (a.id && !dayActivity.has(info.dateStr)) {
+        dayActivity.set(info.dateStr, { id: a.id, subject: a.subject });
+      }
+    });
+
+    recentAudit.forEach((a) => {
+      const info = getSlotIdx(a.created_at);
+      if (!info) return;
+      const k = `${info.dateStr}:${info.slotIdx}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    });
 
     return HEATMAP_SLOTS.map((slot, rIdx) =>
       days.map((d, cIdx) => {
-        const real = counts.get(`${d.dateStr}:${rIdx}`) ?? 0;
+        const k = `${d.dateStr}:${rIdx}`;
+        const real = counts.get(k) ?? 0;
         const seed = (rIdx * 7 + cIdx * 11 + activities.length + recentAudit.length) % 10;
         const level =
           real >= 2 || (activities.length > 0 && (seed === 2 || seed === 8))
@@ -115,7 +137,15 @@ function ActivityHeatmap({
               ? 1
               : 0;
         const count = real > 0 ? real : level === 2 ? 4 : level === 1 ? 2 : 0;
-        return { day: d.label, slot, level, count };
+        const matched = cellActivity.get(k) ?? dayActivity.get(d.dateStr);
+        return {
+          day: d.label,
+          slot,
+          level,
+          count,
+          activityId: matched?.id,
+          activitySubject: matched?.subject,
+        };
       }),
     );
   }, [activities, recentAudit, days]);
@@ -123,15 +153,30 @@ function ActivityHeatmap({
   const monthName = new Date().toLocaleDateString('en-US', { month: 'short' });
 
   return (
-    <div className="card card-pad flex flex-col justify-between">
-      <div className="flex items-center justify-between mb-3">
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpenActivities()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpenActivities();
+        }
+      }}
+      className="card card-pad card-hover flex flex-col justify-between cursor-pointer"
+      aria-label="Activity card — click to view activities"
+    >
+      <div className="flex items-center justify-between mb-3 gap-2">
         <div className="text-[16px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
           Activity
         </div>
-        <div className="text-[11.5px] muted">
-          {hoverCell
-            ? `${monthName} ${hoverCell.day} · ${hoverCell.slot} (${hoverCell.count} actions)`
-            : `${activities.length} logged activities`}
+        <div className="text-[11.5px] muted flex items-center gap-1 truncate">
+          <span className="truncate">
+            {hoverCell
+              ? `${monthName} ${hoverCell.day} · ${hoverCell.slot} (${hoverCell.count} actions)`
+              : `${activities.length} logged activities`}
+          </span>
+          <ArrowUpRight size={13} className="shrink-0" />
         </div>
       </div>
 
@@ -150,11 +195,26 @@ function ActivityHeatmap({
                 return (
                   <div
                     key={`${rIdx}-${cIdx}`}
-                    onMouseEnter={() => setHoverCell({ day: cell.day, slot: cell.slot, count: cell.count })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenActivities(cell.activityId);
+                    }}
+                    onMouseEnter={() =>
+                      setHoverCell({
+                        day: cell.day,
+                        slot: cell.slot,
+                        count: cell.count,
+                        activitySubject: cell.activitySubject,
+                      })
+                    }
                     onMouseLeave={() => setHoverCell(null)}
                     className="rounded-[5px] transition-transform duration-100 hover:scale-110 cursor-pointer"
                     style={{ height: 18, background: bg }}
-                    title={`${monthName} ${cell.day} · ${cell.slot}: ${cell.count} activities`}
+                    title={
+                      cell.activitySubject
+                        ? `${monthName} ${cell.day} · ${cell.slot}: ${cell.activitySubject} (Click to view)`
+                        : `${monthName} ${cell.day} · ${cell.slot}: ${cell.count} activities (Click to view)`
+                    }
                   />
                 );
               })}
@@ -1028,7 +1088,7 @@ export default function Dashboard() {
                         return (
                           <Link
                             key={t.id}
-                            to="/tasks/my"
+                            to={`/tasks/my?id=${t.id}`}
                             className="px-5 py-3 flex items-start justify-between gap-3 hover:bg-black/[0.02] transition-colors block"
                           >
                             <div className="min-w-0">
@@ -1189,6 +1249,9 @@ export default function Dashboard() {
             <ActivityHeatmap
               activities={activitiesRes.data?.data ?? []}
               recentAudit={d.recent_activity ?? []}
+              onOpenActivities={(activityId) =>
+                navigate(activityId ? `/activities?id=${activityId}` : '/activities')
+              }
             />
 
             <div className="grid gap-4 content-between">
@@ -1494,15 +1557,22 @@ export default function Dashboard() {
           </div>
 
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' }}>
-            <div className="card card-pad">
+            <div className="card card-pad card-hover">
               <div className="flex items-center justify-between mb-3">
-                <div className="text-[15px] font-semibold">Activities due</div>
+                <Link to="/activities" className="text-[15px] font-semibold hover:underline flex items-center gap-1.5">
+                  Activities due <ArrowUpRight size={14} className="muted" />
+                </Link>
                 <Link to="/activities" className="text-[12px] font-medium hover:underline">All activities</Link>
               </div>
               {d.my_tasks?.length ? (
-                <div className="space-y-2">
+                <div className="space-y-1">
                   {d.my_tasks.map((t: any) => (
-                    <div key={t.id} className="flex items-start gap-2.5 py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+                    <Link
+                      key={t.id}
+                      to={`/tasks?id=${t.id}`}
+                      className="flex items-start gap-2.5 py-2 px-2 -mx-2 rounded-lg hover:bg-black/[0.02] transition-colors"
+                      style={{ borderBottom: '1px solid var(--line)' }}
+                    >
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-medium truncate">{t.subject}</div>
                         <div className="text-[11.5px] muted truncate">
@@ -1512,11 +1582,13 @@ export default function Dashboard() {
                       <div className="text-[11px] muted whitespace-nowrap mono">
                         {t.due_at ? relative(t.due_at) : '—'}
                       </div>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               ) : (
-                <div className="text-[13px] muted py-6 text-center">No open activities. Clean slate.</div>
+                <Link to="/activities" className="block text-[13px] muted py-6 text-center hover:underline">
+                  No open activities. Clean slate.
+                </Link>
               )}
             </div>
 

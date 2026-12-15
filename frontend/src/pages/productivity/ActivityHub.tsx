@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity, CheckCircle2, Mail, MessageSquare, Phone, Plus, Video, FileText, MapPin, X,
 } from 'lucide-react';
@@ -30,6 +31,10 @@ export default function ActivityHub({ initialGroup = 'all', initialType }: Props
   const { can, me } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { id: routeId } = useParams<{ id?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlActivityId = routeId ?? searchParams.get('id');
 
   const [typeFilter, setTypeFilter] = useState(initialType ?? 'all');
   const [directionFilter, setDirectionFilter] = useState('all');
@@ -38,7 +43,22 @@ export default function ActivityHub({ initialGroup = 'all', initialType }: Props
   const [q, setQ] = useState('');
 
   const [logOpen, setLogOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(urlActivityId);
+
+  useEffect(() => {
+    if (urlActivityId) setSelectedId(urlActivityId);
+  }, [urlActivityId]);
+
+  const closeDetail = () => {
+    setSelectedId(null);
+    if (routeId) {
+      navigate('/activities', { replace: true });
+    } else if (searchParams.has('id')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('id');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const [commentText, setCommentText] = useState('');
   const [completeTarget, setCompleteTarget] = useState<any>(null);
   const [completeOutcome, setCompleteOutcome] = useState('Completed successfully');
@@ -312,14 +332,14 @@ export default function ActivityHub({ initialGroup = 'all', initialType }: Props
       {/* Activity Detail Drawer */}
       {selectedId && (
         <>
-          <div className="overlay" onClick={() => setSelectedId(null)} />
+          <div className="overlay" onClick={closeDetail} />
           <div className="drawer" style={{ width: 'min(560px, 95vw)' }}>
             <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: '1px solid var(--line)' }}>
               <div>
                 <div className="mono text-[12px] muted">{detailRes?.data?.code ?? 'Activity'}</div>
                 <div className="font-semibold text-[16px]">{detailRes?.data?.subject ?? 'Loading…'}</div>
               </div>
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setSelectedId(null)}><X size={16} /></button>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={closeDetail}><X size={16} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4 flex-1">
               {detailLoading || !detailRes?.data ? <Spinner /> : (
