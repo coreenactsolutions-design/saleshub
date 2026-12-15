@@ -13,6 +13,7 @@ import {
   recalcInvoice,
   reverseInvoice,
 } from '../core/financeActions';
+import { getQuotationApprovalPolicy, selectEligibleApprover } from '../core/approvalEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -346,20 +347,16 @@ router.post(
             ? 'invoices:delete'
             : 'invoices:approve';
 
-      const approverRes = await client.query<{ user_id: string }>(
-        `SELECT tu.user_id
-           FROM tenant_users tu
-           JOIN roles r ON r.id = tu.role_id
-           JOIN users u ON u.id = tu.user_id
-          WHERE tu.tenant_id = $1
-            AND tu.status = 'active'
-            AND u.status = 'active'
-            AND ('*' = ANY(r.permissions) OR 'invoices:*' = ANY(r.permissions) OR 'invoices:approve' = ANY(r.permissions) OR $2 = ANY(r.permissions))
-          ORDER BY CASE WHEN tu.user_id <> $3 THEN 0 ELSE 1 END
-          LIMIT 1`,
-        [req.ctx.tenantId, requiredRight, req.ctx.userId],
-      );
-      const approverId = approverRes.rows[0]?.user_id ?? null;
+      const policy = await getQuotationApprovalPolicy(req.ctx.tenantId, client);
+      const selected = await selectEligibleApprover({
+        tenantId: req.ctx.tenantId,
+        permission: requiredRight,
+        excludeUserIds: [req.ctx.userId],
+        preferredStage: 'finance',
+        client,
+      });
+      const approverId = selected.approverId;
+      const escalateAfter = new Date(Date.now() + policy.escalateAfterHours * 3_600_000).toISOString();
 
       const labelMap: Record<string, string> = {
         edit: 'Edit invoice',
@@ -373,8 +370,9 @@ router.post(
       };
 
       const apRes = await client.query(
-        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload, requested_by, approver_id, stage)
-         VALUES ($1,'invoices',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'finance') RETURNING *`,
+        `INSERT INTO approvals (tenant_id, entity, entity_id, entity_code, action_type, title, amount, payload,
+              requested_by, approver_id, stage, level, total_levels, escalate_after, delegated_from, rule_snapshot)
+         VALUES ($1,'invoices',$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'finance',1,1,$10,$11,$12::jsonb) RETURNING *`,
         [
           req.ctx.tenantId,
           inv.id,
@@ -385,6 +383,9 @@ router.post(
           JSON.stringify(approvalPayload),
           req.ctx.userId,
           approverId,
+          escalateAfter,
+          selected.delegatedFrom,
+          JSON.stringify({ triggers: [`Invoice ${actionType} action request`] }),
         ],
       );
 

@@ -7,6 +7,7 @@ import { recordAudit, notify } from '../core/audit';
 import { can, canAny } from '../core/permissions';
 import { applyQuotationEdit, deleteQuotation, reverseQuotation } from '../core/commercialActions';
 import { applyInvoiceEdit, deleteInvoice, reverseInvoice } from '../core/financeActions';
+import { ensureCustomerAccountForDeal } from '../core/customerLifecycle';
 import {
   assertNotSelfApproval,
   getQuotationApprovalPolicy,
@@ -223,6 +224,7 @@ router.post(
                 awaiting_next_level: true,
                 current_level: curLevel + 1,
                 total_levels: totalLevels,
+                next_approver: l2.approverName ?? null,
                 next_approval: nextRes.rows[0],
               };
             } else {
@@ -231,15 +233,52 @@ router.post(
                   WHERE tenant_id = $1 AND id = $2 RETURNING *`,
                 [req.ctx.tenantId, approval.entity_id, req.ctx.userId],
               );
-              execution = qUp.rows[0] ?? null;
+              const qRow = qUp.rows[0] ?? null;
+              let customerCreated = false;
+              let account: any = null;
+              if (qRow) {
+                const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+                  quotationId: qRow.id,
+                  opportunityId: qRow.opportunity_id,
+                  trigger: 'quotation_approved',
+                });
+                customerCreated = cust.created;
+                account = cust.account;
+                if (qRow.owner_id) {
+                  await notify(
+                    req.ctx.tenantId,
+                    qRow.owner_id,
+                    'Quotation approved',
+                    `${qRow.code} is approved and ready to send`,
+                    `/quotations/${qRow.id}`,
+                    'success',
+                    client,
+                  );
+                }
+              }
+              execution = qRow
+                ? { ...qRow, customerCreated, account }
+                : null;
             }
           }
         } else if (actionType === 'approve') {
-          await client.query(
+          const qRej = await client.query(
             `UPDATE quotations SET status = 'rejected', updated_at = now()
-              WHERE tenant_id = $1 AND id = $2`,
+              WHERE tenant_id = $1 AND id = $2 RETURNING id, code, owner_id`,
             [req.ctx.tenantId, approval.entity_id],
           );
+          const qRejRow = qRej.rows[0];
+          if (qRejRow?.owner_id) {
+            await notify(
+              req.ctx.tenantId,
+              qRejRow.owner_id,
+              'Quotation rejected',
+              cleanComments ? `${qRejRow.code} was rejected: ${cleanComments}` : `${qRejRow.code} was rejected`,
+              `/quotations/${qRejRow.id}`,
+              'warning',
+              client,
+            );
+          }
         }
       } else if (approval.entity === 'invoices') {
         if (decision === 'approved') {

@@ -105,5 +105,11 @@ describe('permission engine', () => {
     expect(can(finance.permissions, 'invoices:approve')).toBe(true);
     expect(can(finance.permissions, 'invoices:reverse')).toBe(true);
     expect(can(finance.permissions, 'invoices:delete')).toBe(true);
+
+    expect(can(salesRep.permissions, 'opportunities:write')).toBe(true);
+    expect(can(salesRep.permissions, 'opportunities:reopen')).toBe(false);
+    expect(can(salesRep.permissions, 'opportunities:delete')).toBe(false);
+    expect(can(salesManager.permissions, 'opportunities:reopen')).toBe(true);
+    expect(can(salesManager.permissions, 'opportunities:delete')).toBe(true);
   });
 });

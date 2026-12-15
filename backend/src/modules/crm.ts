@@ -614,6 +614,21 @@ router.use(
           throw conflict(`Closed (${existing.stage}) opportunities are locked. Use the Reopen Deal workflow first.`);
         }
       }
+      if (data.stage !== undefined) {
+        const nextStage = String(data.stage);
+        if (!(nextStage in STAGE_PROBABILITY)) {
+          throw badRequest('Unknown stage');
+        }
+        if (nextStage === 'lost' && !String(data.lost_reason ?? existing.lost_reason ?? '').trim()) {
+          throw badRequest('A lost reason is mandatory');
+        }
+        if (data.probability === undefined) {
+          data.probability = STAGE_PROBABILITY[nextStage];
+        }
+        if (['won', 'lost'].includes(nextStage) && !data.closed_on) {
+          data.closed_on = new Date().toISOString().slice(0, 10);
+        }
+      }
       return data;
     },
     afterWrite: async (row, ctx, _action, client) => {

@@ -1006,6 +1006,30 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
          AND code IN ('sales_manager', 'sales_director')
          AND NOT ('opportunities:reopen' = ANY(permissions));
 
+      UPDATE roles
+         SET permissions = array_append(permissions, 'opportunities:delete')
+       WHERE is_system = true
+         AND code IN ('sales_manager', 'sales_director')
+         AND NOT ('opportunities:delete' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_remove(permissions, 'opportunities:*')
+       WHERE is_system = true
+         AND code = 'sales_rep'
+         AND 'opportunities:*' = ANY(permissions);
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'opportunities:read')
+       WHERE is_system = true
+         AND code = 'sales_rep'
+         AND NOT ('opportunities:read' = ANY(permissions));
+
+      UPDATE roles
+         SET permissions = array_append(permissions, 'opportunities:write')
+       WHERE is_system = true
+         AND code = 'sales_rep'
+         AND NOT ('opportunities:write' = ANY(permissions));
+
       -- Integration Hub: Google Sheets Two-Way Synchronization tables
       CREATE TABLE IF NOT EXISTS google_connections (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

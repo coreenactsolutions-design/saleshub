@@ -429,8 +429,13 @@ router.post(
     const { email } = req.body ?? {};
     const user = await one<{
       id: string; full_name: string; email: string; status: string; is_platform_admin: boolean; token_version: number;
+      mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
     }>(
-      'SELECT id, full_name, email, status, is_platform_admin, COALESCE(token_version, 1) AS token_version FROM users WHERE lower(email) = lower($1)',
+      `SELECT id, full_name, email, status, is_platform_admin,
+              COALESCE(token_version, 1) AS token_version,
+              COALESCE(mfa_enabled, false) AS mfa_enabled,
+              mfa_method, mfa_secret
+         FROM users WHERE lower(email) = lower($1)`,
       [email],
     );
     if (!user) throw unauthorized('Unknown demo account');
@@ -438,6 +443,23 @@ router.post(
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (!tenants.length) throw unauthorized('No workspace for this demo account');
     const chosen = tenants[0];
+    if (user.mfa_enabled && user.mfa_secret) {
+      const challengeToken = jwt.sign(
+        { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
+        config.jwtSecret,
+        { expiresIn: '5m' },
+      );
+      return res.json({
+        data: {
+          mfa_required: true,
+          mfa_method: user.mfa_method || 'totp',
+          challenge_token: challengeToken,
+          user: { id: user.id, name: user.full_name, email: user.email },
+          tenant: chosen,
+          tenants,
+        },
+      });
+    }
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const sid = await createUserSession(user.id, chosen.id, req);
     await recordAudit({

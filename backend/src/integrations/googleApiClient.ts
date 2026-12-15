@@ -294,7 +294,7 @@ export async function refreshGoogleAccessToken(opts: {
   refreshToken: string;
   clientId: string;
   clientSecret: string;
-}): Promise<{ accessToken: string; expiresInSec: number; scope?: string }> {
+}): Promise<{ accessToken: string; refreshToken?: string; expiresInSec: number; scope?: string }> {
   const body = new URLSearchParams({
     refresh_token: opts.refreshToken,
     client_id: opts.clientId,
@@ -322,6 +322,7 @@ export async function refreshGoogleAccessToken(opts: {
   }
   return {
     accessToken: String(payload.access_token),
+    refreshToken: payload.refresh_token ? String(payload.refresh_token) : undefined,
     expiresInSec: Math.max(300, Number(payload.expires_in ?? 3500)),
     scope: typeof payload.scope === 'string' ? payload.scope : undefined,
   };

@@ -33,7 +33,13 @@ DECLARE
     'productivity_settings','productivity_automation_runs',
     'ai_recommendations','ai_timeline_analysis','ai_customer_insights','ai_extracted_commitments',
     'ai_lead_scores','ai_opportunity_predictions','ai_recommendation_feedback',
-    'ai_agent_execution_logs','ai_analysis_history'
+    'ai_agent_execution_logs','ai_analysis_history',
+    'user_sessions','user_api_tokens','user_connected_apps','user_support_requests','password_reset_tokens',
+    'plan_change_requests','saas_plans',
+    'google_connections','google_spreadsheets','google_worksheets','google_sync_configurations',
+    'google_field_mappings','google_sync_schedules','google_sync_jobs','google_sync_records',
+    'google_external_record_mappings','google_sync_approvals','google_sync_conflicts',
+    'google_sync_logs','google_sync_errors'
   ];
 BEGIN
   FOREACH t IN ARRAY tables LOOP

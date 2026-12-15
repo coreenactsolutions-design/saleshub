@@ -71,8 +71,11 @@ export default function Approvals() {
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       setReject(null);
       setComment('');
-      if (res?.execution?.awaitingNextLevel) {
-        push(`Level ${Number(res.execution.currentLevel ?? 2) - 1} approved — routed to Level ${res.execution.currentLevel}/${res.execution.totalLevels ?? 2}`);
+      if (res?.execution?.awaiting_next_level) {
+        const curLevel = Number(res.execution.current_level ?? 2);
+        const totalLevels = Number(res.execution.total_levels ?? 2);
+        const nextName = res.execution.next_approver ? ` (${res.execution.next_approver})` : '';
+        push(`Level ${curLevel - 1} approved — routed to Level ${curLevel}/${totalLevels}${nextName}`);
       } else {
         push('Decision recorded');
       }

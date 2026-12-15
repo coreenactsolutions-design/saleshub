@@ -435,6 +435,14 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(secret).toBeTruthy();
     expect(backupCodes.length).toBe(6);
 
+    // Demo login must also require MFA challenge when MFA is enabled
+    const demoStep1 = await req('POST', '/auth/demo-login', undefined, {
+      email: 'ananya.das@coreenact.in',
+    });
+    expect(demoStep1.status).toBe(200);
+    expect(demoStep1.body.data.mfa_required).toBe(true);
+    expect(demoStep1.body.data.token).toBeUndefined();
+
     // Login now returns MFA challenge without issuing an API token
     const loginStep1 = await req('POST', '/auth/login', undefined, {
       email: 'ananya.das@coreenact.in',
@@ -499,6 +507,64 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(mfaOff.status).toBe(200);
     expect(mfaOff.body.data.mfa_enabled).toBe(false);
   }, 15000);
+
+  it('routes multi-level quotation decisions via /approvals/:id/decide and raises draft invoices from won sales orders', async () => {
+    const repToken = await login('neha.kulkarni@coreenact.in');
+    const mgrToken = await login('backup.mgr@coreenact.in', 'Password@123');
+    const dirToken = await login('priya.menon@coreenact.in');
+    const finToken = await login('kavita.iyer@coreenact.in');
+
+    const corAcc = await query<{ id: string }>(
+      "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
+    );
+
+    const qRes = await req('POST', '/quotations', repToken, {
+      title: 'Approvals Inbox Routing Quote',
+      account_id: corAcc[0].id,
+      items: [{ description: 'Enterprise Rollout', quantity: 1, unit_price: 400000, discount_pct: 16, gst_rate: 18 }],
+    });
+    expect(qRes.status).toBe(201);
+    const qId = qRes.body.data.id as string;
+
+    const sendRes = await req('POST', `/quotations/${qId}/send`, repToken, {});
+    expect(sendRes.status).toBe(200);
+    expect(sendRes.body.data.total_levels).toBe(2);
+
+    const inboxL1 = await req('GET', '/approvals', mgrToken);
+    const apL1 = (inboxL1.body.data as any[]).find((a) => a.entity_id === qId && a.status === 'pending');
+    expect(apL1).toBeTruthy();
+
+    const decideL1 = await req('POST', `/approvals/${apL1.id}/decide`, mgrToken, {
+      decision: 'approved',
+      comments: 'Manager approved Level 1 via inbox',
+    });
+    expect(decideL1.status).toBe(200);
+    expect(decideL1.body.execution.awaiting_next_level).toBe(true);
+    expect(decideL1.body.execution.current_level).toBe(2);
+    expect(decideL1.body.execution.next_approval?.id).toBeTruthy();
+
+    const apL2Id = decideL1.body.execution.next_approval.id as string;
+    const decideL2 = await req('POST', `/approvals/${apL2Id}/decide`, dirToken, {
+      decision: 'approved',
+      comments: 'Director final approval via inbox',
+    });
+    expect(decideL2.status).toBe(200);
+    expect(decideL2.body.execution.status).toBe('approved');
+    expect(decideL2.body.execution.account).toBeTruthy();
+
+    // Convert approved quote -> sales order -> draft invoice -> issue with statutory GST code
+    const soRes = await req('POST', `/quotations/${qId}/convert-to-order`, dirToken, {});
+    expect(soRes.status).toBe(201);
+    const soId = soRes.body.data.id as string;
+
+    const invFromSo = await req('POST', `/sales-orders/${soId}/create-invoice`, finToken, {});
+    expect(invFromSo.status).toBe(201);
+    expect(String(invFromSo.body.data.code)).toMatch(/^DRF-INV-/);
+
+    const issuedFromSo = await req('POST', `/invoices/${invFromSo.body.data.id}/issue`, finToken, {});
+    expect(issuedFromSo.status).toBe(200);
+    expect(String(issuedFromSo.body.data.code)).toMatch(new RegExp(`^INV/${getIndianFiscalYearTag(new Date())}/\\d{5}$`));
+  }, 20000);
 
   it('exposes offline OAuth readiness flags on Google Sheets status and validates code exchange', async () => {
     const adminToken = await login('shalv@coreenact.in');

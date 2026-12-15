@@ -810,13 +810,20 @@ export async function resolveGoogleAccessToken(
           clientSecret,
         });
         const enc = encryptToken(refreshed.accessToken);
+        const encRotatedRefresh = refreshed.refreshToken ? encryptRefreshTokenBundle(refreshed.refreshToken) : null;
         const nextExpiresAt = new Date(Date.now() + refreshed.expiresInSec * 1000).toISOString();
         await query(
           `UPDATE google_connections
-              SET encrypted_access_token = $2, token_iv = $3, token_tag = $4,
-                  token_expires_at = $5, status = 'connected', last_verified_at = now(), updated_at = now()
+              SET encrypted_access_token = $2,
+                  encrypted_refresh_token = COALESCE($6, encrypted_refresh_token),
+                  token_iv = $3,
+                  token_tag = $4,
+                  token_expires_at = $5,
+                  status = 'connected',
+                  last_verified_at = now(),
+                  updated_at = now()
             WHERE id = $1`,
-          [conn.id, enc.ciphertext, enc.iv, enc.tag, nextExpiresAt],
+          [conn.id, enc.ciphertext, enc.iv, enc.tag, nextExpiresAt, encRotatedRefresh],
         );
         await writeSyncLog(tenantId, {
           correlationId: crypto.randomUUID(),
