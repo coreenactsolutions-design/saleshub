@@ -287,6 +287,9 @@ Change the published port in `docker-compose.yml`, or stop the local Postgres/AP
 
 | File | Contents |
 | --- | --- |
+| [`docs/PROCESS_FLOWS.md`](docs/PROCESS_FLOWS.md) | End-to-end functional process flows with SVG graphics & Mermaid diagrams |
+| [`docs/Flo360_Process_Flows_Presentation.pptx`](docs/Flo360_Process_Flows_Presentation.pptx) | 12-slide widescreen PowerPoint deck with embedded diagrams & speaker notes |
+| [`docs/Flo360_Process_Flows_Presentation.html`](docs/Flo360_Process_Flows_Presentation.html) | Self-contained interactive HTML5 presentation with Print-to-PDF export |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Tenancy, auth, request lifecycle, financial posting, GST, automation |
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Every table, relationships, conventions |
 | [`docs/API.md`](docs/API.md) | Endpoint catalogue with request/response shapes |

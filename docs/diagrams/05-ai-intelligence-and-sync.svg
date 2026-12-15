@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="660" fill="#f8fafc" rx="12"/>
+
+  <!-- Header -->
+  <rect x="24" y="20" width="1152" height="62" rx="10" fill="#134e4a"/>
+  <text x="44" y="47" fill="#ffffff" font-size="18" font-weight="700">flo AI Intelligence Loop &amp; Google Sheets Two-Way Sync Engine</text>
+  <text x="44" y="67" fill="#99f6e4" font-size="12">Approval-gated autonomous agents, dual Groq/Gemini gateway, workday recommendation loop, and conflict-safe Sheets synchronization</text>
+
+  <!-- TOP SECTION: flo AI -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="100" width="1152" height="264" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="2"/>
+    <rect x="24" y="100" width="1152" height="32" rx="10" fill="#0d9488"/>
+    <rect x="24" y="118" width="1152" height="14" fill="#0d9488"/>
+    <text x="42" y="121" fill="#ffffff" font-size="13.5" font-weight="700">PART 1: flo AI Intelligence &amp; Human-in-the-Loop Agent Loop</text>
+
+    <!-- Box A1: Triggers -->
+    <rect x="42" y="148" width="240" height="196" rx="8" fill="#f0fdfa" stroke="#5eead4"/>
+    <text x="56" y="170" fill="#115e59" font-size="12" font-weight="700">1. Triggers &amp; Signals</text>
+    <text x="56" y="192" fill="#0f766e" font-size="10.5" font-weight="600">Event-Driven Hooks:</text>
+    <text x="56" y="208" fill="#475569" font-size="10">emitIntelligenceEvent() on activity,</text>
+    <text x="56" y="222" fill="#475569" font-size="10">task, lead, deal &amp; ticket updates</text>
+    <text x="56" y="246" fill="#0f766e" font-size="10.5" font-weight="600">Scheduled Sweep:</text>
+    <text x="56" y="262" fill="#475569" font-size="10">15-minute reconciliation loop</text>
+    <text x="56" y="286" fill="#0f766e" font-size="10.5" font-weight="600">Interactive:</text>
+    <text x="56" y="302" fill="#475569" font-size="10">10 Specialist Agents, Copilot,</text>
+    <text x="56" y="316" fill="#475569" font-size="10">Entity Panel, Meeting-to-Tasks</text>
+
+    <line x1="282" y1="246" x2="310" y2="246" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+
+    <!-- Box A2: Grounded Context & Gateway -->
+    <rect x="316" y="148" width="268" height="196" rx="8" fill="#f0fdfa" stroke="#5eead4"/>
+    <text x="330" y="170" fill="#115e59" font-size="12" font-weight="700">2. Grounding &amp; Dual AI Gateway</text>
+    <text x="330" y="192" fill="#475569" font-size="10.5">• RBAC-scoped live tenant context</text>
+    <text x="330" y="208" fill="#475569" font-size="10.5">• Excludes other users' private remarks</text>
+    <text x="330" y="224" fill="#475569" font-size="10.5">• Sanitizes CRM_DATA prompt tags</text>
+    <text x="330" y="244" fill="#0f766e" font-size="10.5" font-weight="600">Provider Routing (ai/gateway.ts):</text>
+    <text x="330" y="260" fill="#475569" font-size="10">Groq (gpt-oss-120b) OR Gemini (@google/genai)</text>
+    <text x="330" y="280" fill="#0f766e" font-size="10.5" font-weight="600">Plan &amp; Quota Enforcement:</text>
+    <text x="330" y="296" fill="#475569" font-size="10">Checks aiMonthlyCredits, token limits &amp;</text>
+    <text x="330" y="310" fill="#475569" font-size="10">trial status; logs to ai_usage_logs</text>
+    <text x="330" y="328" fill="#475569" font-size="10">Deterministic rules fallback if unconfigured</text>
+
+    <line x1="584" y1="246" x2="612" y2="246" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+
+    <!-- Box A3: Outputs (Workday + Pending Actions) -->
+    <rect x="618" y="148" width="256" height="196" rx="8" fill="#fefce8" stroke="#eab308"/>
+    <text x="632" y="170" fill="#854d0e" font-size="12" font-weight="700">3. Insights &amp; Staged Proposals</text>
+    <text x="632" y="192" fill="#713f12" font-size="10.5" font-weight="600">Intelligence Tables Updated:</text>
+    <text x="632" y="208" fill="#475569" font-size="10">• ai_lead_scores &amp; opp_predictions</text>
+    <text x="632" y="223" fill="#475569" font-size="10">• ai_timeline_analysis &amp; commitments</text>
+    <text x="632" y="238" fill="#475569" font-size="10">• ai_customer_insights</text>
+    <text x="632" y="258" fill="#713f12" font-size="10.5" font-weight="600">Workday &amp; Action Queue:</text>
+    <text x="632" y="274" fill="#475569" font-size="10">• ai_recommendations (deduped)</text>
+    <text x="632" y="289" fill="#475569" font-size="10">• ai_actions staged as status='pending'</text>
+    <text x="632" y="304" fill="#b45309" font-size="10" font-weight="700">NEVER deletes records or edits ₹ amounts</text>
+    <text x="632" y="320" fill="#475569" font-size="10">User actions: accept / modify / snooze</text>
+
+    <line x1="874" y1="246" x2="902" y2="246" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+
+    <!-- Box A4: Human Approval & Execution -->
+    <rect x="908" y="148" width="248" height="196" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+    <text x="922" y="170" fill="#065f46" font-size="12" font-weight="700">4. Human Approval &amp; Execution</text>
+    <text x="922" y="192" fill="#047857" font-size="10.5" font-weight="600">Checks ai:approve + target perm:</text>
+    <text x="922" y="210" fill="#475569" font-size="10">• assign_lead → updates lead + history</text>
+    <text x="922" y="226" fill="#475569" font-size="10">• escalate_ticket → raises priority + L2</text>
+    <text x="922" y="242" fill="#475569" font-size="10">• create_campaign_draft → draft campaign</text>
+    <text x="922" y="258" fill="#475569" font-size="10">• create_task / followup / renewal /</text>
+    <text x="922" y="272" fill="#475569" font-size="10">  collection → Task (source_origin='ai')</text>
+    <text x="922" y="294" fill="#065f46" font-size="10.5" font-weight="600">Feedback &amp; Audit:</text>
+    <text x="922" y="310" fill="#475569" font-size="10">Marks ai_actions='executed' + writes</text>
+    <text x="922" y="324" fill="#475569" font-size="10">audit_log &amp; recommendation_feedback</text>
+  </g>
+
+  <!-- BOTTOM SECTION: Google Sheets Two-Way Sync -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="384" width="1152" height="254" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="24" y="384" width="1152" height="32" rx="10" fill="#2563eb"/>
+    <rect x="24" y="402" width="1152" height="14" fill="#2563eb"/>
+    <text x="42" y="405" fill="#ffffff" font-size="13.5" font-weight="700">PART 2: Google Sheets Two-Way Sync Engine (integrations/googleSyncEngine.ts)</text>
+
+    <!-- Box S1 -->
+    <rect x="42" y="432" width="212" height="186" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="54" y="454" fill="#1e3a8a" font-size="12" font-weight="700">1. OAuth &amp; Discovery</text>
+    <text x="54" y="476" fill="#475569" font-size="10.5">• Client GIS OAuth token</text>
+    <text x="54" y="492" fill="#475569" font-size="10.5">  encrypted at rest</text>
+    <text x="54" y="512" fill="#475569" font-size="10.5">• List/Create Drive Sheets</text>
+    <text x="54" y="528" fill="#475569" font-size="10.5">  &amp; Worksheet tabs</text>
+    <text x="54" y="548" fill="#475569" font-size="10.5">• Select entity &amp; direction:</text>
+    <text x="54" y="564" fill="#1e40af" font-size="10.5" font-weight="600">  import | export | two_way</text>
+    <text x="54" y="584" fill="#475569" font-size="10">Plan feature: google_sheets_sync</text>
+    <text x="54" y="600" fill="#475569" font-size="10">Max 500 rows/batch default</text>
+
+    <line x1="254" y1="525" x2="276" y2="525" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Box S2 -->
+    <rect x="282" y="432" width="216" height="186" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="294" y="454" fill="#1e3a8a" font-size="12" font-weight="700">2. Mapping &amp; Dry Preview</text>
+    <text x="294" y="476" fill="#475569" font-size="10.5">• Column ↔ CRM Field map</text>
+    <text x="294" y="492" fill="#475569" font-size="10.5">• Match keys (code, email)</text>
+    <text x="294" y="508" fill="#475569" font-size="10.5">• Per-field source_of_truth:</text>
+    <text x="294" y="524" fill="#1e40af" font-size="10.5" font-weight="600">  flo360 | sheets | config</text>
+    <text x="294" y="544" fill="#475569" font-size="10.5">• Strips restricted fields</text>
+    <text x="294" y="560" fill="#475569" font-size="10.5">• /import|export|sync/preview</text>
+    <text x="294" y="576" fill="#475569" font-size="10.5">  computes diff &amp; errors</text>
+    <text x="294" y="596" fill="#475569" font-size="10">Manual or Scheduled cron</text>
+
+    <line x1="498" y1="525" x2="520" y2="525" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Box S3 -->
+    <rect x="526" y="432" width="212" height="186" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+    <text x="538" y="454" fill="#92400e" font-size="12" font-weight="700">3. Approval Policy Gate</text>
+    <text x="538" y="476" fill="#78350f" font-size="10.5" font-weight="600">4 Configurable Policies:</text>
+    <text x="538" y="494" fill="#475569" font-size="10">• always_require</text>
+    <text x="538" y="510" fill="#475569" font-size="10">• updates_and_sensitive</text>
+    <text x="538" y="526" fill="#475569" font-size="10">• sensitive_only</text>
+    <text x="538" y="542" fill="#475569" font-size="10">• auto_low_risk</text>
+    <text x="538" y="564" fill="#92400e" font-size="10.5">Queues google_sync_approvals</text>
+    <text x="538" y="580" fill="#475569" font-size="10">until /approvals/:id/approve</text>
+    <text x="538" y="598" fill="#b45309" font-size="10" font-weight="700">Auto-deletions hard-disabled</text>
+
+    <line x1="738" y1="525" x2="760" y2="525" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Box S4 -->
+    <rect x="766" y="432" width="204" height="186" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+    <text x="778" y="454" fill="#065f46" font-size="12" font-weight="700">4. Sync Execution</text>
+    <text x="778" y="476" fill="#475569" font-size="10.5">• Idempotency key guard</text>
+    <text x="778" y="492" fill="#475569" font-size="10.5">• Field-hash diff detection</text>
+    <text x="778" y="508" fill="#475569" font-size="10.5">• Rate-limit exponential retry</text>
+    <text x="778" y="526" fill="#065f46" font-size="10.5" font-weight="600">Conflict Policies:</text>
+    <text x="778" y="542" fill="#475569" font-size="10">flo360_wins | sheets_wins</text>
+    <text x="778" y="556" fill="#475569" font-size="10">field_level | manual queue</text>
+    <text x="778" y="578" fill="#475569" font-size="10.5">Logs job, per-row records,</text>
+    <text x="778" y="594" fill="#475569" font-size="10.5">and errors per correlation_id</text>
+
+    <line x1="970" y1="525" x2="992" y2="525" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+    <!-- Box S5 -->
+    <rect x="998" y="432" width="158" height="186" rx="8" fill="#fff1f2" stroke="#fda4af"/>
+    <text x="1010" y="454" fill="#be123c" font-size="12" font-weight="700">5. Recovery</text>
+    <text x="1010" y="478" fill="#881337" font-size="10.5" font-weight="600">Conflict Resolution:</text>
+    <text x="1010" y="494" fill="#475569" font-size="10">keep_flo360, use_sheets,</text>
+    <text x="1010" y="508" fill="#475569" font-size="10">custom, or ignore</text>
+    <text x="1010" y="532" fill="#881337" font-size="10.5" font-weight="600">Job Retry:</text>
+    <text x="1010" y="548" fill="#475569" font-size="10">/sync/jobs/:id/retry</text>
+    <text x="1010" y="572" fill="#881337" font-size="10.5" font-weight="600">Job Rollback:</text>
+    <text x="1010" y="588" fill="#475569" font-size="10">/sync/jobs/:id/rollback</text>
+    <text x="1010" y="602" fill="#475569" font-size="10">(integrations:approve)</text>
+  </g>
+</svg>

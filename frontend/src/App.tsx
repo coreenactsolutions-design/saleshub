@@ -50,6 +50,7 @@ import Workflows from '@/pages/automation/Workflows';
 
 import Reports from '@/pages/insights/Reports';
 import Portal from '@/pages/insights/Portal';
+import PresentationDeck from '@/pages/insights/PresentationDeck';
 
 import AdminUsers from '@/pages/admin/AdminUsers';
 import AdminRegistrations from '@/pages/admin/AdminRegistrations';
@@ -119,6 +120,7 @@ export default function App() {
     <Routes>
       <Route path="/welcome" element={<Navigate to="/login" replace />} />
       <Route path="/pricing" element={<PricingPage />} />
+      <Route path="/presentation" element={<PresentationDeck />} />
       <Route path="/explore/*" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />

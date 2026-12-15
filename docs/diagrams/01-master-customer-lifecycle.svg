@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="680" fill="#f8fafc" rx="12"/>
+
+  <!-- Header -->
+  <rect x="24" y="20" width="1152" height="64" rx="10" fill="#0f172a"/>
+  <text x="44" y="48" fill="#ffffff" font-size="18" font-weight="700">Flo360 (Peoplehub) — End-to-End Customer &amp; Revenue Lifecycle</text>
+  <text x="44" y="69" fill="#94a3b8" font-size="12">Single shared tenant-isolated record model from Lead Capture to GST Collections, Delivery Milestones, SLA Support &amp; Renewals</text>
+
+  <!-- Phase Band Labels -->
+  <rect x="24" y="100" width="276" height="24" rx="5" fill="#d1fae5"/>
+  <text x="162" y="116" text-anchor="middle" fill="#065f46" font-size="11" font-weight="700">STAGE 1–2: ACQUISITION &amp; PIPELINE</text>
+
+  <rect x="314" y="100" width="286" height="24" rx="5" fill="#fef3c7"/>
+  <text x="457" y="116" text-anchor="middle" fill="#92400e" font-size="11" font-weight="700">STAGE 3–4: COMMERCIAL &amp; APPROVAL</text>
+
+  <rect x="614" y="100" width="276" height="24" rx="5" fill="#dbeafe"/>
+  <text x="752" y="116" text-anchor="middle" fill="#1e40af" font-size="11" font-weight="700">STAGE 5–6: ORDER-TO-CASH &amp; GST</text>
+
+  <rect x="904" y="100" width="272" height="24" rx="5" fill="#ede9fe"/>
+  <text x="1040" y="116" text-anchor="middle" fill="#5b21b6" font-size="11" font-weight="700">STAGE 7–8: DELIVERY, SLA &amp; RETENTION</text>
+
+  <!-- ROW 1: Main Lifecycle Boxes -->
+  <!-- Box 1: Lead Capture -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="140" width="250" height="128" rx="10" fill="#ffffff" stroke="#10b981" stroke-width="2"/>
+    <rect x="24" y="140" width="250" height="30" rx="10" fill="#10b981"/>
+    <rect x="24" y="158" width="250" height="12" fill="#10b981"/>
+    <text x="38" y="160" fill="#ffffff" font-size="13" font-weight="700">1. Lead Intake &amp; Allocation</text>
+    <text x="38" y="188" fill="#1e293b" font-size="11.5" font-weight="600">Sources: Manual, Excel (500), Sheets</text>
+    <text x="38" y="206" fill="#475569" font-size="11">• Auto-score BANT + Value (20–100)</text>
+    <text x="38" y="223" fill="#475569" font-size="11">• 5 Allocation modes + Rule matching</text>
+    <text x="38" y="240" fill="#475569" font-size="11">• Activity log: new → contacted</text>
+    <text x="38" y="257" fill="#059669" font-size="10.5" font-weight="600">POST /leads/:id/convert (requires product)</text>
+  </g>
+
+  <!-- Box 2: Opportunity -->
+  <g filter="url(#shadow)">
+    <rect x="314" y="140" width="265" height="128" rx="10" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+    <rect x="314" y="140" width="265" height="30" rx="10" fill="#f59e0b"/>
+    <rect x="314" y="158" width="265" height="12" fill="#f59e0b"/>
+    <text x="328" y="160" fill="#ffffff" font-size="13" font-weight="700">2. Opportunity Pipeline</text>
+    <text x="328" y="188" fill="#1e293b" font-size="11.5" font-weight="600">Creates Contact + Opportunity</text>
+    <text x="328" y="206" fill="#475569" font-size="11">• qualification (20%) → discovery (35%)</text>
+    <text x="328" y="223" fill="#475569" font-size="11">• proposal (55%) → negotiation (75%)</text>
+    <text x="328" y="240" fill="#475569" font-size="11">• won (100%, locked) | lost (reason req)</text>
+    <text x="328" y="257" fill="#b45309" font-size="10.5" font-weight="600">PATCH /opportunities/:id/stage</text>
+  </g>
+
+  <!-- Box 3: Quotation & Approvals -->
+  <g filter="url(#shadow)">
+    <rect x="614" y="140" width="265" height="128" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+    <rect x="614" y="140" width="265" height="30" rx="10" fill="#d97706"/>
+    <rect x="614" y="158" width="265" height="12" fill="#d97706"/>
+    <text x="628" y="160" fill="#ffffff" font-size="13" font-weight="700">3. Quotation &amp; Governance</text>
+    <text x="628" y="188" fill="#1e293b" font-size="11.5" font-weight="600">Server GST + Approval Gate</text>
+    <text x="628" y="206" fill="#475569" font-size="11">• CGST+SGST vs IGST by state_code</text>
+    <text x="628" y="223" fill="#475569" font-size="11">• Send → raises pending approval</text>
+    <text x="628" y="240" fill="#475569" font-size="11">• Approved locks edits; request-action</text>
+    <text x="628" y="257" fill="#b45309" font-size="10.5" font-weight="600">POST /quotations/:id/convert-to-order</text>
+  </g>
+
+  <!-- Box 4: Sales Order -->
+  <g filter="url(#shadow)">
+    <rect x="914" y="140" width="262" height="128" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="914" y="140" width="262" height="30" rx="10" fill="#2563eb"/>
+    <rect x="914" y="158" width="262" height="12" fill="#2563eb"/>
+    <text x="928" y="160" fill="#ffffff" font-size="13" font-weight="700">4. Sales Order Confirmation</text>
+    <text x="928" y="188" fill="#1e293b" font-size="11.5" font-weight="600">Commercial Commitment Handoff</text>
+    <text x="928" y="206" fill="#475569" font-size="11">• Quotation status → accepted</text>
+    <text x="928" y="223" fill="#475569" font-size="11">• Sales Order created (confirmed)</text>
+    <text x="928" y="240" fill="#475569" font-size="11">• Spawns Draft Invoice &amp; Project</text>
+    <text x="928" y="257" fill="#1d4ed8" font-size="10.5" font-weight="600">Locks upstream quotation mutations</text>
+  </g>
+
+  <!-- Horizontal Arrows Row 1 -->
+  <line x1="274" y1="204" x2="306" y2="204" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="579" y1="204" x2="606" y2="204" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="879" y1="204" x2="906" y2="204" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- CRITICAL BUSINESS RULE CALLOUT: Customer Deferral -->
+  <g filter="url(#shadow)">
+    <rect x="314" y="294" width="565" height="68" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="2" stroke-dasharray="6 3"/>
+    <text x="332" y="318" fill="#be123c" font-size="12.5" font-weight="700">KEY DOMAIN RULE: Deferred Customer Account Materialization (core/customerLifecycle.ts)</text>
+    <text x="332" y="337" fill="#881337" font-size="11">Lead conversion does NOT create a Customer account. An active Account record is auto-created &amp; back-linked</text>
+    <text x="332" y="352" fill="#881337" font-size="11">(Contact, Opportunity, Quotation, Activities, Tasks) ONLY on: quotation_submitted, quotation_approved, or deal_won.</text>
+  </g>
+  <line x1="446" y1="268" x2="446" y2="288" stroke="#e11d48" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-rose)"/>
+  <line x1="746" y1="268" x2="746" y2="288" stroke="#e11d48" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrow-rose)"/>
+
+  <!-- ROW 2: Downstream Fulfillment & Finance (Right-to-Left flow or Left-to-Right wrapped) -->
+  <!-- Connector from Sales Order down to Row 2 -->
+  <path d="M 1045 268 L 1045 388 L 160 388 L 160 412" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M 1045 388 L 746 388 L 746 412" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="520" y="376" width="230" height="22" rx="11" fill="#e2e8f0"/>
+  <text x="635" y="391" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="700">PARALLEL COMMERCIAL &amp; DELIVERY BRANCHES</text>
+
+  <!-- Box 5: GST Invoicing -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="420" width="268" height="134" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="24" y="420" width="268" height="30" rx="10" fill="#2563eb"/>
+    <rect x="24" y="438" width="268" height="12" fill="#2563eb"/>
+    <text x="38" y="440" fill="#ffffff" font-size="13" font-weight="700">5. GST Invoicing &amp; Proforma</text>
+    <text x="38" y="468" fill="#1e293b" font-size="11.5" font-weight="600">Proforma → Statutory Tax Invoice</text>
+    <text x="38" y="486" fill="#475569" font-size="11">• Draft → Issue (sets balance &amp; due_date)</text>
+    <text x="38" y="503" fill="#475569" font-size="11">• Proforma converts to tax_invoice (voids PF)</text>
+    <text x="38" y="520" fill="#475569" font-size="11">• Issued reversal raises Credit Note</text>
+    <text x="38" y="538" fill="#1d4ed8" font-size="10.5" font-weight="600">CGST / SGST / IGST + Rupee Round-off</text>
+  </g>
+
+  <!-- Box 6: Receipts & Ageing -->
+  <g filter="url(#shadow)">
+    <rect x="318" y="420" width="268" height="134" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="318" y="420" width="268" height="30" rx="10" fill="#0284c7"/>
+    <rect x="318" y="438" width="268" height="12" fill="#0284c7"/>
+    <text x="332" y="440" fill="#ffffff" font-size="13" font-weight="700">6. Receipts, Allocation &amp; Ageing</text>
+    <text x="332" y="468" fill="#1e293b" font-size="11.5" font-weight="600">Transactional Payment Ledger</text>
+    <text x="332" y="486" fill="#475569" font-size="11">• Record receipt + unallocated pool</text>
+    <text x="332" y="503" fill="#475569" font-size="11">• Allocate to 1..N issued invoices</text>
+    <text x="332" y="520" fill="#475569" font-size="11">• Status: partially_paid → paid</text>
+    <text x="332" y="538" fill="#0369a1" font-size="10.5" font-weight="600">Ageing (Current..90+d) &amp; Monthly GST</text>
+  </g>
+
+  <!-- Box 7: Delivery Projects -->
+  <g filter="url(#shadow)">
+    <rect x="614" y="420" width="268" height="134" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+    <rect x="614" y="420" width="268" height="30" rx="10" fill="#7c3aed"/>
+    <rect x="614" y="438" width="268" height="12" fill="#7c3aed"/>
+    <text x="628" y="440" fill="#ffffff" font-size="13" font-weight="700">7. Implementation Delivery</text>
+    <text x="628" y="468" fill="#1e293b" font-size="11.5" font-weight="600">5-Phase Milestone Execution</text>
+    <text x="628" y="486" fill="#475569" font-size="11">• Advance (30%) → FRD (20%) → Dev (25%)</text>
+    <text x="628" y="503" fill="#475569" font-size="11">• → UAT Sign-off (15%) → Go-Live (10%)</text>
+    <text x="628" y="520" fill="#475569" font-size="11">• Completing milestones updates progress %</text>
+    <text x="628" y="538" fill="#6d28d9" font-size="10.5" font-weight="600">Tracks Budget vs Spend + Project Tasks</text>
+  </g>
+
+  <!-- Box 8: Support & Renewals -->
+  <g filter="url(#shadow)">
+    <rect x="908" y="420" width="268" height="134" rx="10" fill="#ffffff" stroke="#9333ea" stroke-width="2"/>
+    <rect x="908" y="420" width="268" height="30" rx="10" fill="#9333ea"/>
+    <rect x="908" y="438" width="268" height="12" fill="#9333ea"/>
+    <text x="922" y="440" fill="#ffffff" font-size="13" font-weight="700">8. Support SLA, Portal &amp; AMC</text>
+    <text x="922" y="468" fill="#1e293b" font-size="11.5" font-weight="600">Post-Go-Live Retention &amp; Desk</text>
+    <text x="922" y="486" fill="#475569" font-size="11">• Tickets: Priority SLA (30m–8h response)</text>
+    <text x="922" y="503" fill="#475569" font-size="11">• First reply &amp; Resolve breach detection</text>
+    <text x="922" y="520" fill="#475569" font-size="11">• Contracts &amp; AMC renewal notice radar</text>
+    <text x="922" y="538" fill="#7e22ce" font-size="10.5" font-weight="600">Customer Portal Preview + CSAT (1–5)</text>
+  </g>
+
+  <line x1="292" y1="487" x2="312" y2="487" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="882" y1="487" x2="902" y2="487" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Bottom Cross-Cutting Backbone Bar -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="580" width="1152" height="78" rx="10" fill="#0f766e"/>
+    <text x="44" y="606" fill="#ffffff" font-size="13" font-weight="700">CROSS-CUTTING PLATFORM BACKBONE (Active Across All 8 Stages)</text>
+    <rect x="44" y="618" width="206" height="28" rx="6" fill="#115e59"/>
+    <text x="147" y="636" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="600">Tasks, Activities &amp; Timeline</text>
+
+    <rect x="266" y="618" width="214" height="28" rx="6" fill="#115e59"/>
+    <text x="373" y="636" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="600">flo AI Agents &amp; Workday Feed</text>
+
+    <rect x="496" y="618" width="214" height="28" rx="6" fill="#115e59"/>
+    <text x="603" y="636" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="600">Google Sheets Two-Way Sync</text>
+
+    <rect x="726" y="618" width="206" height="28" rx="6" fill="#115e59"/>
+    <text x="829" y="636" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="600">RBAC, Approvals &amp; Audit Log</text>
+
+    <rect x="948" y="618" width="208" height="28" rx="6" fill="#115e59"/>
+    <text x="1052" y="636" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="600">SaaS Plans &amp; Tenant Isolation</text>
+  </g>
+</svg>

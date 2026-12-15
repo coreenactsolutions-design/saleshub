@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e11d48"/>
+    </marker>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="660" fill="#f8fafc" rx="12"/>
+
+  <!-- Header -->
+  <rect x="24" y="20" width="1152" height="62" rx="10" fill="#064e3b"/>
+  <text x="44" y="47" fill="#ffffff" font-size="18" font-weight="700">Lead Intake, Scoring, Allocation Engine &amp; Conversion Flow</text>
+  <text x="44" y="67" fill="#a7f3d0" font-size="12">Deterministic BANT scoring (20–100), 5-method owner allocation with batch idempotency, transfers, and conversion gating</text>
+
+  <!-- Step 1: Intake Sources -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="104" width="260" height="234" rx="10" fill="#ffffff" stroke="#10b981" stroke-width="2"/>
+    <rect x="24" y="104" width="260" height="32" rx="10" fill="#10b981"/>
+    <rect x="24" y="122" width="260" height="14" fill="#10b981"/>
+    <text x="40" y="125" fill="#ffffff" font-size="13" font-weight="700">1. Multi-Channel Lead Intake</text>
+
+    <rect x="40" y="148" width="228" height="46" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="50" y="167" fill="#065f46" font-size="11.5" font-weight="700">Manual / Form Entry</text>
+    <text x="50" y="183" fill="#047857" font-size="10.5">POST /leads (code LD-XXXX)</text>
+
+    <rect x="40" y="204" width="228" height="56" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="50" y="223" fill="#065f46" font-size="11.5" font-weight="700">Excel / CSV Bulk Upload</text>
+    <text x="50" y="239" fill="#047857" font-size="10.5">POST /leads/bulk (max 500 rows)</text>
+    <text x="50" y="253" fill="#475569" font-size="10">Header alias auto-map + duplicate check</text>
+
+    <rect x="40" y="270" width="228" height="54" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="50" y="289" fill="#065f46" font-size="11.5" font-weight="700">Google Sheets / Partner / Campaign</text>
+    <text x="50" y="305" fill="#047857" font-size="10.5">Two-way sync import &amp; campaign tag</text>
+    <text x="50" y="318" fill="#475569" font-size="10">Initial status: new (or assigned)</text>
+  </g>
+
+  <line x1="284" y1="220" x2="314" y2="220" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+  <!-- Step 2: Deterministic Scoring -->
+  <g filter="url(#shadow)">
+    <rect x="322" y="104" width="246" height="234" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="2"/>
+    <rect x="322" y="104" width="246" height="32" rx="10" fill="#0d9488"/>
+    <rect x="322" y="122" width="246" height="14" fill="#0d9488"/>
+    <text x="338" y="125" fill="#ffffff" font-size="13" font-weight="700">2. Auto-Scoring (scoreLead)</text>
+
+    <text x="338" y="158" fill="#0f172a" font-size="11.5" font-weight="700">Base Score: 20 points (Cap: 100)</text>
+    <text x="338" y="182" fill="#334155" font-size="11">+10  Valid work email present</text>
+    <text x="338" y="202" fill="#334155" font-size="11">+10  Phone number present</text>
+    <text x="338" y="222" fill="#334155" font-size="11">+15  Est. value &gt; ₹5L (+8 if &gt; ₹1L)</text>
+    <text x="338" y="242" fill="#334155" font-size="11">+15  Budget confirmed = true</text>
+    <text x="338" y="262" fill="#334155" font-size="11">+15  Decision authority present</text>
+    <text x="338" y="282" fill="#334155" font-size="11">+10  Purchase timeline defined</text>
+    <text x="338" y="302" fill="#334155" font-size="11">+5   Product interest specified</text>
+    <text x="338" y="325" fill="#0f766e" font-size="10.5" font-weight="600">Enhanced async by AI Lead Scoring</text>
+  </g>
+
+  <line x1="568" y1="220" x2="598" y2="220" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+  <!-- Step 3: Allocation Engine -->
+  <g filter="url(#shadow)">
+    <rect x="606" y="104" width="570" height="234" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="606" y="104" width="570" height="32" rx="10" fill="#0284c7"/>
+    <rect x="606" y="122" width="570" height="14" fill="#0284c7"/>
+    <text x="622" y="125" fill="#ffffff" font-size="13" font-weight="700">3. Lead Allocation &amp; Transfer Engine (core/allocation.ts)</text>
+
+    <!-- 5 methods grid -->
+    <rect x="622" y="148" width="166" height="58" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="632" y="166" fill="#1e3a8a" font-size="11" font-weight="700">Manual / Direct</text>
+    <text x="632" y="182" fill="#475569" font-size="10">Explicit target user</text>
+    <text x="632" y="196" fill="#475569" font-size="10">or multi-rep pick</text>
+
+    <rect x="798" y="148" width="174" height="58" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="808" y="166" fill="#1e3a8a" font-size="11" font-weight="700">Equal &amp; Round-Robin</text>
+    <text x="808" y="182" fill="#475569" font-size="10">Lowest active count or</text>
+    <text x="808" y="196" fill="#475569" font-size="10">cursor-tracked rotation</text>
+
+    <rect x="982" y="148" width="178" height="58" rx="6" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="992" y="166" fill="#1e3a8a" font-size="11" font-weight="700">Weighted &amp; Capacity</text>
+    <text x="992" y="182" fill="#475569" font-size="10">Highest weight deficit or</text>
+    <text x="992" y="196" fill="#475569" font-size="10">remaining max_active_leads</text>
+
+    <rect x="622" y="218" width="538" height="106" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="634" y="238" fill="#0f172a" font-size="11.5" font-weight="700">Guardrails, Rule Matching &amp; Governance</text>
+    <text x="634" y="256" fill="#475569" font-size="10.5">• Rule filter: source, product, territory, industry, team, skills, active OOO / working-hours availability</text>
+    <text x="634" y="273" fill="#475569" font-size="10.5">• Idempotent batches (lead_allocation_batches) + full lead_ownership_history + optional task reassignment</text>
+    <text x="634" y="290" fill="#475569" font-size="10.5">• Transfer Requests (lead_transfer_requests): direct or approval-gated, with rollback support</text>
+    <text x="634" y="307" fill="#0369a1" font-size="10.5" font-weight="600">Status transitions: new → assigned → (on Activity log) contacted → qualified</text>
+  </g>
+
+  <!-- Step 4: Status & Decision Fork -->
+  <line x1="890" y1="338" x2="890" y2="378" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <g filter="url(#shadow)">
+    <rect x="620" y="384" width="556" height="90" rx="10" fill="#fefce8" stroke="#eab308" stroke-width="2"/>
+    <text x="638" y="408" fill="#854d0e" font-size="13" font-weight="700">4. Qualification &amp; Conversion Gate (POST /leads/:id/convert)</text>
+    <text x="638" y="428" fill="#713f12" font-size="11">• Must NOT already be 'converted' or 'disqualified'</text>
+    <text x="638" y="445" fill="#713f12" font-size="11">• BLOCKED if product_interest is empty (returns 400 Bad Request)</text>
+    <text x="638" y="462" fill="#713f12" font-size="11">• Disqualification (/disqualify) requires mandatory reason (&gt;= 3 chars)</text>
+  </g>
+
+  <!-- Branches from Gate -->
+  <path d="M 620 429 L 540 429 L 540 500" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow-rose)"/>
+  <path d="M 890 474 L 890 500" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+  <!-- Disqualified Box -->
+  <g filter="url(#shadow)">
+    <rect x="24" y="384" width="380" height="120" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="2"/>
+    <text x="42" y="410" fill="#be123c" font-size="13" font-weight="700">Outcome A: Disqualified (Terminal / Re-openable)</text>
+    <text x="42" y="432" fill="#881337" font-size="11">• Status set to 'disqualified'</text>
+    <text x="42" y="450" fill="#881337" font-size="11">• Disqualification reason persisted &amp; audited</text>
+    <text x="42" y="468" fill="#881337" font-size="11">• Excluded from active allocation pools by default</text>
+    <text x="42" y="486" fill="#be123c" font-size="10.5" font-weight="600">POST /leads/:id/disqualify</text>
+  </g>
+  <line x1="620" y1="429" x2="412" y2="429" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow-rose)"/>
+
+  <!-- Converted Box -->
+  <g filter="url(#shadow)">
+    <rect x="434" y="508" width="742" height="128" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+    <rect x="434" y="508" width="742" height="32" rx="10" fill="#059669"/>
+    <rect x="434" y="526" width="742" height="14" fill="#059669"/>
+    <text x="452" y="529" fill="#ffffff" font-size="13" font-weight="700">Outcome B: Transactional Lead Conversion (withTransaction)</text>
+
+    <rect x="452" y="554" width="218" height="66" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="462" y="573" fill="#065f46" font-size="11.5" font-weight="700">1. Contact Created</text>
+    <text x="462" y="590" fill="#047857" font-size="10.5">decision_maker = true</text>
+    <text x="462" y="606" fill="#475569" font-size="10">account_id = NULL initially</text>
+
+    <rect x="688" y="554" width="236" height="66" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+    <text x="698" y="573" fill="#065f46" font-size="11.5" font-weight="700">2. Opportunity Created</text>
+    <text x="698" y="590" fill="#047857" font-size="10.5">stage='qualification' (20%)</text>
+    <text x="698" y="606" fill="#475569" font-size="10">Carries product_interest &amp; value</text>
+
+    <rect x="942" y="554" width="218" height="66" rx="6" fill="#fff1f2" stroke="#fda4af"/>
+    <text x="952" y="573" fill="#be123c" font-size="11.5" font-weight="700">3. Lead = 'converted'</text>
+    <text x="952" y="590" fill="#881337" font-size="10.5">No Customer Account yet!</text>
+    <text x="952" y="606" fill="#881337" font-size="10">Waits for Quote / Won Deal</text>
+  </g>
+
+  <!-- Note box on bottom left -->
+  <rect x="24" y="524" width="380" height="112" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="42" y="548" fill="#0f172a" font-size="12" font-weight="700">Nurturing Before Conversion</text>
+  <text x="42" y="568" fill="#475569" font-size="11">• Logging any Call, Meeting, Email, or WhatsApp</text>
+  <text x="42" y="584" fill="#475569" font-size="11">  activity auto-promotes lead from new/assigned</text>
+  <text x="42" y="600" fill="#475569" font-size="11">  to 'contacted' and records last_activity_at.</text>
+  <text x="42" y="618" fill="#475569" font-size="11">• Optional follow-up Task is linked automatically.</text>
+</svg>
