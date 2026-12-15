@@ -185,17 +185,6 @@ export default function UserProfile() {
     revokeOtherSessions: true,
   });
 
-  const [mfaModal, setMfaModal] = useState<'enable' | 'update' | 'disable' | null>(null);
-  const [mfaMethod, setMfaMethod] = useState<'totp' | 'email' | 'authenticator'>('email');
-  const [mfaPassword, setMfaPassword] = useState('');
-  const [mfaSetupInfo, setMfaSetupInfo] = useState<{
-    mfa_method?: string;
-    delivery_email?: string | null;
-    setup_secret?: string | null;
-    otpauth_uri?: string | null;
-    backup_codes: string[];
-  } | null>(null);
-
   const [recoveryForm, setRecoveryForm] = useState({
     recovery_email: '',
     recovery_phone: '',
@@ -239,10 +228,6 @@ export default function UserProfile() {
       recovery_email: p.security.recovery_email ?? '',
       recovery_phone: p.security.recovery_phone ?? '',
     }));
-    const serverMethod = p.security?.mfa_method;
-    if (serverMethod === 'totp' || serverMethod === 'email' || serverMethod === 'authenticator') {
-      setMfaMethod(serverMethod);
-    }
     setPrefsForm(p.preferences);
   }, [p]);
 
@@ -299,50 +284,6 @@ export default function UserProfile() {
       push('Password updated and active sessions rotated');
     },
     onError: (e: any) => push(e.message ?? 'Could not update password', 'error'),
-  });
-
-  const toggleMfa = useMutation({
-    mutationFn: () =>
-      api('/profile/security/mfa', {
-        method: 'POST',
-        body: { action: mfaModal, method: mfaMethod, currentPassword: mfaPassword },
-      }),
-    onSuccess: async (res: any) => {
-      const actionUsed = mfaModal;
-      setMfaPassword('');
-      const savedData = res.data ?? {};
-      if (savedData.mfa_method === 'totp' || savedData.mfa_method === 'email' || savedData.mfa_method === 'authenticator') {
-        setMfaMethod(savedData.mfa_method);
-      }
-      qc.setQueryData(['user-profile'], (old: any) => {
-        if (!old?.data) return old;
-        return {
-          ...old,
-          data: {
-            ...old.data,
-            security: {
-              ...old.data.security,
-              mfa_enabled: Boolean(savedData.mfa_enabled),
-              mfa_method: savedData.mfa_method ?? old.data.security?.mfa_method ?? 'totp',
-            },
-          },
-        };
-      });
-      if (actionUsed === 'enable' || actionUsed === 'update') {
-        setMfaSetupInfo(savedData);
-        push(
-          actionUsed === 'update'
-            ? 'Multi-factor authentication method updated'
-            : 'Multi-factor authentication enabled',
-        );
-      } else {
-        setMfaSetupInfo(null);
-        push('Multi-factor authentication disabled');
-      }
-      setMfaModal(null);
-      await Promise.all([qc.invalidateQueries({ queryKey: ['user-profile'] }), refresh()]);
-    },
-    onError: (e: any) => push(e.message ?? 'Verification failed', 'error'),
   });
 
   const saveRecovery = useMutation({
@@ -475,7 +416,7 @@ export default function UserProfile() {
         <div className="flex items-center gap-2">
           {oooActive ? <span className="badge badge-warning">Out of office</span> : <span className="badge badge-success">Available</span>}
           <span className="badge badge-info">
-            <ShieldCheck size={12} /> {p.security.mfa_enabled ? `MFA (${p.security.mfa_method.toUpperCase()})` : 'Email OTP on login'}
+            <ShieldCheck size={12} /> Email OTP on login
           </span>
         </div>
       </div>
@@ -599,7 +540,7 @@ export default function UserProfile() {
                 <div className="card card-pad">
                   <div className="text-[13px] font-semibold">Security Posture</div>
                   <p className="text-[12px] muted mt-1">
-                    {p.security.mfa_enabled ? `MFA enabled via ${p.security.mfa_method.toUpperCase()}` : 'Email OTP required on login'}
+                    Email OTP required on login
                     {' · '}
                     {sessionsRes.data?.data?.filter((s) => !s.is_revoked).length ?? p.security.active_sessions_count} active device(s)
                   </p>
@@ -979,81 +920,23 @@ export default function UserProfile() {
                 </div>
               </div>
 
-              {/* MFA */}
-              <div className="card card-pad space-y-4">
+              {/* MFA — Email OTP Only */}
+              <div className="card card-pad space-y-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <h2 className="text-[16px] font-semibold">Multi-Factor Authentication (MFA)</h2>
+                    <h2 className="text-[16px] font-semibold">Email OTP Verification</h2>
                     <p className="text-[12.5px] muted">
-                      Email verification OTP is required at every login. You can also configure an authenticator app or generate backup recovery codes.
+                      A 6-digit one-time verification code is sent to your work email at every sign-in.
                     </p>
                   </div>
-                  {p.security.mfa_enabled ? (
-                    <span className="badge badge-success"><ShieldCheck size={12} /> Enabled ({p.security.mfa_method.toUpperCase()})</span>
-                  ) : (
-                    <span className="badge badge-success"><ShieldCheck size={12} /> Email OTP Active</span>
-                  )}
+                  <span className="badge badge-success"><ShieldCheck size={12} /> Email OTP Active</span>
                 </div>
-
-                {mfaSetupInfo ? (
-                  <div className="p-4 rounded-xl space-y-3" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
-                    <div className="text-[13px] font-semibold flex items-center gap-2">
-                      <CheckCircle2 size={15} style={{ color: 'var(--success)' }} /> MFA Configured — Save Your Recovery Details
-                    </div>
-                    {mfaSetupInfo.setup_secret ? (
-                      <div className="text-[12px] muted">
-                        Setup key: <code className="mono font-semibold">{mfaSetupInfo.setup_secret}</code>
-                      </div>
-                    ) : (
-                      <div className="text-[12px] muted">
-                        One-time verification codes will be emailed to <span className="font-semibold">{mfaSetupInfo.delivery_email || p.identity.email}</span> whenever you sign in.
-                      </div>
-                    )}
-                    <div>
-                      <div className="text-[12px] font-medium mb-1">One-time backup codes (shown once):</div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {mfaSetupInfo.backup_codes.map((c) => (
-                          <div key={c} className="px-2.5 py-1.5 rounded-lg mono text-[12px] text-center" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-                            {c}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="flex items-center gap-3 flex-wrap">
-                  <select
-                    className="select w-full sm:w-[240px]"
-                    value={mfaMethod}
-                    onChange={(e) => setMfaMethod(e.target.value as 'totp' | 'email' | 'authenticator')}
-                  >
-                    <option value="totp">Authenticator App (TOTP)</option>
-                    <option value="authenticator">Microsoft Authenticator</option>
-                    <option value="email">Email One-Time Code</option>
-                  </select>
-                  {!p.security.mfa_enabled ? (
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => setMfaModal('enable')}>
-                      Enable MFA
-                    </button>
-                  ) : (
-                    <>
-                      {mfaMethod !== p.security.mfa_method ? (
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => setMfaModal('update')}>
-                          Save MFA method
-                        </button>
-                      ) : null}
-                      <button type="button" className="btn btn-sm" style={{ color: 'var(--danger)' }} onClick={() => setMfaModal('disable')}>
-                        Disable MFA
-                      </button>
-                    </>
-                  )}
+                <div className="p-3.5 rounded-xl text-[12.5px] flex items-center gap-2.5" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
+                  <Mail size={15} style={{ color: 'var(--brand)', flexShrink: 0 }} />
+                  <span>
+                    Login OTP codes are delivered to <span className="font-semibold">{p.identity.email}</span>.
+                  </span>
                 </div>
-                {p.security.mfa_enabled && mfaMethod !== p.security.mfa_method ? (
-                  <div className="text-[12px]" style={{ color: 'var(--brand)' }}>
-                    Method selection changed to <span className="font-semibold">{mfaMethod.toUpperCase()}</span>. Click <strong>Save MFA method</strong> and enter your password to persist this change.
-                  </div>
-                ) : null}
               </div>
 
               {/* Recovery options */}
@@ -1941,7 +1824,7 @@ export default function UserProfile() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 {[
                   { title: 'Tasks & Activities Guide', body: 'Learn how to manage My Tasks, recurring schedules, and call/meeting logs.', to: '/tasks' },
-                  { title: 'Security & MFA Setup', body: 'Best practices for authenticator apps, session management, and password hygiene.', action: () => setSection('security') },
+                  { title: 'Security & Email OTP', body: 'Best practices for Email OTP verification, session management, and password hygiene.', action: () => setSection('security') },
                   { title: 'Lead Allocation Rules', body: 'Configure round-robin, load-balanced, and territory assignment workflows.', to: '/leads/allocation' },
                 ].map((doc) => (
                   <div key={doc.title} className="card card-pad flex flex-col justify-between">
@@ -2055,63 +1938,6 @@ export default function UserProfile() {
           )}
         </section>
       </div>
-
-      {/* Password confirmation modal for MFA toggle */}
-      <Modal
-        open={Boolean(mfaModal)}
-        title={
-          mfaModal === 'enable'
-            ? 'Confirm Password to Enable MFA'
-            : mfaModal === 'update'
-              ? 'Confirm Password to Update MFA Method'
-              : 'Confirm Password to Disable MFA'
-        }
-        onClose={() => { setMfaModal(null); setMfaPassword(''); }}
-        width={420}
-        footer={
-          <>
-            <button type="button" className="btn btn-sm" onClick={() => { setMfaModal(null); setMfaPassword(''); }}>Cancel</button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!mfaPassword || toggleMfa.isPending}
-              onClick={() => toggleMfa.mutate()}
-            >
-              {toggleMfa.isPending
-                ? 'Verifying…'
-                : mfaModal === 'enable'
-                  ? 'Enable MFA'
-                  : mfaModal === 'update'
-                    ? 'Update MFA Method'
-                    : 'Disable MFA'}
-            </button>
-          </>
-        }
-      >
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (mfaPassword && !toggleMfa.isPending) toggleMfa.mutate();
-          }}
-        >
-          <p className="text-[13px] muted">
-            {mfaModal === 'disable'
-              ? 'Enter your current account password to disable Multi-Factor Authentication.'
-              : `Enter your current account password to configure MFA via ${mfaMethod === 'email' ? 'Email One-Time Code' : mfaMethod === 'authenticator' ? 'Microsoft Authenticator' : 'Authenticator App (TOTP)'}.`}
-          </p>
-          <div>
-            <label className="label">Current Password</label>
-            <input
-              className="input"
-              type="password"
-              autoFocus
-              value={mfaPassword}
-              onChange={(e) => setMfaPassword(e.target.value)}
-            />
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

@@ -10,7 +10,6 @@ import { MODULES } from '../core/permissions';
 import { getDbPlanSpec } from '../core/plans';
 import { isSmtpConfigured, sendAdminApprovalRequestEmail, sendMfaCodeEmail, sendPasswordResetEmail } from '../core/mailer';
 import { recordAudit } from '../core/audit';
-import { consumeBackupCode, verifyTotpCode } from '../core/mfa';
 
 const router = Router();
 
@@ -137,34 +136,17 @@ async function issueEmailMfaCode(user: { id: string; email: string; full_name: s
   };
 }
 
-function resolveLoginVerificationMethod(user: {
-  mfa_enabled: boolean;
-  mfa_method: string | null;
-  mfa_secret: string | null;
-}): 'email' | 'totp' | 'authenticator' {
-  if (
-    user.mfa_enabled &&
-    (user.mfa_method === 'totp' || user.mfa_method === 'authenticator') &&
-    user.mfa_secret
-  ) {
-    return user.mfa_method;
-  }
-  return 'email';
-}
-
 async function buildMfaChallengeResponse<T extends { id: string }>(
   user: {
     id: string;
     full_name: string;
     email: string;
     token_version: number;
-    mfa_method: string | null;
   },
   chosen: T,
   tenants: T[],
 ) {
-  const method = user.mfa_method || 'email';
-  const emailIssued = method === 'email' ? await issueEmailMfaCode(user) : null;
+  const emailIssued = await issueEmailMfaCode(user);
   const nonce = crypto.randomBytes(12).toString('hex');
   const challengeToken = jwt.sign(
     {
@@ -173,19 +155,19 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
       tv: user.token_version,
       purpose: 'mfa_challenge',
       jti: nonce,
-      ...(emailIssued ? { otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce) } : {}),
+      otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce),
     },
     config.jwtSecret,
     { expiresIn: '10m' },
   );
   return {
     mfa_required: true as const,
-    mfa_method: method,
+    mfa_method: 'email' as const,
     challenge_token: challengeToken,
     user: { id: user.id, name: user.full_name, email: user.email },
     tenant: chosen,
     tenants,
-    ...(emailIssued?.publicMeta ?? {}),
+    ...emailIssued.publicMeta,
   };
 }
 
@@ -238,12 +220,7 @@ router.post(
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
 
-    const effectiveMethod = resolveLoginVerificationMethod(user);
-    const challengePayload = await buildMfaChallengeResponse(
-      { ...user, mfa_method: effectiveMethod },
-      chosen,
-      tenants,
-    );
+    const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
     return res.json({ data: challengePayload });
   }),
 );
@@ -266,21 +243,16 @@ router.post(
 
     const user = await one<{
       id: string; full_name: string; email: string; status: string;
-      token_version: number; mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
+      token_version: number;
     }>(
       `SELECT id, full_name, email, status,
-              COALESCE(token_version, 1) AS token_version,
-              COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_method, mfa_secret
+              COALESCE(token_version, 1) AS token_version
          FROM users WHERE id = $1`,
       [decoded.sub],
     );
     if (!user || user.status !== 'active') throw unauthorized('This account is disabled or unavailable.');
     if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
       throw unauthorized('Session invalidated. Please sign in again.');
-    }
-    if (resolveLoginVerificationMethod(user) !== 'email') {
-      throw badRequest('Resend is only available for email OTP verification.');
     }
 
     const emailIssued = await issueEmailMfaCode(user);
@@ -328,13 +300,10 @@ router.post(
 
     const user = await one<{
       id: string; full_name: string; email: string; status: string; is_platform_admin: boolean;
-      token_version: number; mfa_enabled: boolean; mfa_method: string | null;
-      mfa_secret: string | null; mfa_backup_codes_hash: unknown;
+      token_version: number;
     }>(
       `SELECT id, full_name, email, status, is_platform_admin,
-              COALESCE(token_version, 1) AS token_version,
-              COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_method, mfa_secret, mfa_backup_codes_hash
+              COALESCE(token_version, 1) AS token_version
          FROM users WHERE id = $1`,
       [decoded.sub],
     );
@@ -343,104 +312,82 @@ router.post(
       throw unauthorized('Session invalidated. Please sign in again.');
     }
 
-    const codeStr = String(code).trim();
-    const method = resolveLoginVerificationMethod(user);
-    let verifiedMode: 'totp' | 'email' | 'backup' | null = null;
+    const cleanEmailDigits = String(code).trim().replace(/\s+/g, '');
+    let verified = false;
     let lockedOut = false;
 
-    if (method === 'email') {
-      const cleanEmailDigits = codeStr.replace(/\s+/g, '');
-      if (/^\d{6}$/.test(cleanEmailDigits)) {
-        const codeHash = crypto.createHash('sha256').update(cleanEmailDigits).digest('hex');
-        const checkResult = await withTransaction(async (client) => {
-          const codeRes = await client.query<{ id: string; code_hash: string; attempts: number }>(
-            `SELECT id, code_hash, COALESCE(attempts, 0) AS attempts
-               FROM mfa_email_codes
-              WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()
-              ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-            [user.id],
-          );
-          const row = codeRes.rows[0];
-          if (!row) {
-            // In ephemeral serverless PGlite mode, /login may have run on a different instance.
-            // Verify against the server-keyed HMAC digest inside the signed short-lived challengeToken.
-            if (getDbMode() === 'pglite' && decoded.otpDigest && decoded.jti) {
-              const alreadyUsed = await client.query<{ id: string }>(
-                `SELECT id FROM mfa_email_codes
-                  WHERE user_id = $1 AND code_hash = $2 AND used_at IS NOT NULL
-                  LIMIT 1`,
+    if (/^\d{6}$/.test(cleanEmailDigits)) {
+      const codeHash = crypto.createHash('sha256').update(cleanEmailDigits).digest('hex');
+      const checkResult = await withTransaction(async (client) => {
+        const codeRes = await client.query<{ id: string; code_hash: string; attempts: number }>(
+          `SELECT id, code_hash, COALESCE(attempts, 0) AS attempts
+             FROM mfa_email_codes
+            WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()
+            ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [user.id],
+        );
+        const row = codeRes.rows[0];
+        if (!row) {
+          // In ephemeral serverless PGlite mode, /login may have run on a different instance.
+          // Verify against the server-keyed HMAC digest inside the signed short-lived challengeToken.
+          if (getDbMode() === 'pglite' && decoded.otpDigest && decoded.jti) {
+            const alreadyUsed = await client.query<{ id: string }>(
+              `SELECT id FROM mfa_email_codes
+                WHERE user_id = $1 AND code_hash = $2 AND used_at IS NOT NULL
+                LIMIT 1`,
+              [user.id, codeHash],
+            );
+            if (alreadyUsed.rows[0]) return { matched: false, locked: false };
+            const expectedBuf = Buffer.from(decoded.otpDigest, 'hex');
+            const actualBuf = Buffer.from(
+              computeOtpChallengeDigest(user.id, cleanEmailDigits, decoded.jti),
+              'hex',
+            );
+            if (
+              expectedBuf.length === actualBuf.length &&
+              crypto.timingSafeEqual(expectedBuf, actualBuf)
+            ) {
+              await client.query(
+                `INSERT INTO mfa_email_codes (user_id, code_hash, expires_at, used_at)
+                 VALUES ($1, $2, now() + interval '10 minutes', now())`,
                 [user.id, codeHash],
               );
-              if (alreadyUsed.rows[0]) return { matched: false, locked: false };
-              const expectedBuf = Buffer.from(decoded.otpDigest, 'hex');
-              const actualBuf = Buffer.from(
-                computeOtpChallengeDigest(user.id, cleanEmailDigits, decoded.jti),
-                'hex',
-              );
-              if (
-                expectedBuf.length === actualBuf.length &&
-                crypto.timingSafeEqual(expectedBuf, actualBuf)
-              ) {
-                await client.query(
-                  `INSERT INTO mfa_email_codes (user_id, code_hash, expires_at, used_at)
-                   VALUES ($1, $2, now() + interval '10 minutes', now())`,
-                  [user.id, codeHash],
-                );
-                return { matched: true, locked: false };
-              }
+              return { matched: true, locked: false };
             }
-            return { matched: false, locked: false };
           }
-          const expectedBuf = Buffer.from(row.code_hash, 'hex');
-          const actualBuf = Buffer.from(codeHash, 'hex');
-          const isEqual =
-            expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
-          if (isEqual) {
-            await client.query(
-              'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-              [user.id],
-            );
-            return { matched: true, locked: false };
-          }
-          const nextAttempts = Number(row.attempts ?? 0) + 1;
-          const invalidate = nextAttempts >= 5;
+          return { matched: false, locked: false };
+        }
+        const expectedBuf = Buffer.from(row.code_hash, 'hex');
+        const actualBuf = Buffer.from(codeHash, 'hex');
+        const isEqual =
+          expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+        if (isEqual) {
           await client.query(
-            `UPDATE mfa_email_codes
-                SET attempts = $2,
-                    used_at = CASE WHEN $3 THEN now() ELSE used_at END
-              WHERE id = $1`,
-            [row.id, nextAttempts, invalidate],
+            'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+            [user.id],
           );
-          return { matched: false, locked: invalidate };
-        });
-        if (checkResult.matched) verifiedMode = 'email';
-        else lockedOut = checkResult.locked;
-      }
-    } else if (verifyTotpCode(user.mfa_secret, codeStr, 1)) {
-      verifiedMode = 'totp';
+          return { matched: true, locked: false };
+        }
+        const nextAttempts = Number(row.attempts ?? 0) + 1;
+        const invalidate = nextAttempts >= 5;
+        await client.query(
+          `UPDATE mfa_email_codes
+              SET attempts = $2,
+                  used_at = CASE WHEN $3 THEN now() ELSE used_at END
+            WHERE id = $1`,
+          [row.id, nextAttempts, invalidate],
+        );
+        return { matched: false, locked: invalidate };
+      });
+      verified = checkResult.matched;
+      lockedOut = checkResult.locked;
     }
 
-    if (!verifiedMode) {
-      if (user.mfa_enabled) {
-        const backup = consumeBackupCode(user.mfa_backup_codes_hash, codeStr);
-        if (backup.matched) {
-          verifiedMode = 'backup';
-          await query(
-            'UPDATE users SET mfa_backup_codes_hash = $2::jsonb WHERE id = $1',
-            [user.id, JSON.stringify(backup.remaining)],
-          );
-        }
+    if (!verified) {
+      if (lockedOut) {
+        throw unauthorized('Too many incorrect OTP attempts. Please request a new email OTP code.');
       }
-      if (!verifiedMode) {
-        if (lockedOut) {
-          throw unauthorized('Too many incorrect OTP attempts. Please request a new email OTP code.');
-        }
-        throw unauthorized(
-          method === 'email'
-            ? 'Invalid or expired email verification OTP.'
-            : 'Invalid authenticator or backup verification code.',
-        );
-      }
+      throw unauthorized('Invalid or expired email verification OTP.');
     }
 
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
@@ -450,8 +397,6 @@ router.post(
 
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const sid = await createUserSession(user.id, chosen.id, req);
-    const modeLabel =
-      verifiedMode === 'backup' ? 'backup recovery code' : verifiedMode === 'email' ? 'Email OTP MFA' : 'TOTP MFA';
     await recordAudit({
       tenantId: chosen.id,
       userId: user.id,
@@ -459,7 +404,7 @@ router.post(
       entity: 'auth',
       entityId: sid,
       action: 'mfa_verified',
-      summary: `Signed in to ${chosen.name} with ${modeLabel} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      summary: `Signed in to ${chosen.name} with Email OTP (${parseUserAgent(req.headers['user-agent']).deviceName})`,
       ip: clientIp(req),
     });
 
@@ -705,8 +650,8 @@ router.get(
           title: workRow?.title ?? ctx.roleName,
           department: workRow?.department ?? null,
           employee_code: workRow?.employee_code ?? null,
-          mfa_enabled: Boolean(profileRow?.mfa_enabled),
-          mfa_method: profileRow?.mfa_method ?? 'totp',
+          mfa_enabled: true,
+          mfa_method: 'email',
           preferences: profileRow?.preferences ?? {},
         },
         tenant,

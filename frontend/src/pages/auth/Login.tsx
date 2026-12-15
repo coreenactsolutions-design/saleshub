@@ -229,25 +229,19 @@ export default function Login() {
               >
                 <ShieldCheck size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
                 <div className="min-w-0">
-                  <div className="font-semibold">
-                    {mfaChallenge.mfa_method === 'email'
-                      ? 'Email OTP verification required'
-                      : 'Two-factor verification required'}
-                  </div>
+                  <div className="font-semibold">Email OTP verification required</div>
                   <div className="mt-0.5 truncate" style={{ color: 'var(--ink-soft)' }}>
-                    {mfaChallenge.user.email} · {mfaChallenge.mfa_method === 'email' ? 'Email One-Time Password (OTP)' : mfaChallenge.mfa_method === 'authenticator' ? 'Microsoft Authenticator' : 'Authenticator App (TOTP)'}
+                    {mfaChallenge.user.email} · Email One-Time Password (OTP)
                   </div>
-                  {mfaChallenge.mfa_method === 'email' ? (
-                    <div className="mt-1" style={{ color: 'var(--ink-soft)' }}>
-                      A 6-digit OTP has been sent to{' '}
-                      <span className="font-semibold">{mfaChallenge.delivery_email_masked || mfaChallenge.user.email}</span>.
-                      Enter it below to access your workspace.
-                    </div>
-                  ) : null}
+                  <div className="mt-1" style={{ color: 'var(--ink-soft)' }}>
+                    A 6-digit OTP has been sent to{' '}
+                    <span className="font-semibold">{mfaChallenge.delivery_email_masked || mfaChallenge.user.email}</span>.
+                    Enter it below to access your workspace.
+                  </div>
                 </div>
               </div>
 
-              {mfaChallenge.mfa_method === 'email' && mfaChallenge.demo_mfa_code ? (
+              {mfaChallenge.demo_mfa_code ? (
                 <div
                   className="rounded-xl px-3.5 py-2.5 text-xs"
                   style={{ background: 'var(--surface-3)', border: '1px solid var(--line)', color: 'var(--ink)' }}
@@ -284,18 +278,17 @@ export default function Login() {
 
               <div>
                 <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--ink-soft)' }} htmlFor="mfa-code">
-                  {mfaChallenge.mfa_method === 'email'
-                    ? 'Enter 6-digit Email OTP'
-                    : '6-digit authenticator code or backup code'}
+                  Enter 6-digit Email OTP
                 </label>
                 <input
                   id="mfa-code"
                   type="text"
-                  inputMode={mfaChallenge.mfa_method === 'email' ? 'numeric' : 'text'}
+                  inputMode="numeric"
+                  maxLength={6}
                   autoComplete="one-time-code"
                   autoFocus
                   className="input mono !h-11 text-center tracking-widest text-sm"
-                  placeholder={mfaChallenge.mfa_method === 'email' ? '000000' : '000000 or XXXX-XXXX'}
+                  placeholder="000000"
                   value={mfaCode}
                   onChange={(e) => setMfaCode(e.target.value)}
                   required
@@ -325,16 +318,14 @@ export default function Login() {
                 <ArrowRight size={15} />
               </button>
 
-              {mfaChallenge.mfa_method === 'email' ? (
-                <button
-                  type="button"
-                  className="btn btn-sm w-full"
-                  disabled={mfaResending || busy}
-                  onClick={() => void resendMfaEmail()}
-                >
-                  {mfaResending ? 'Sending OTP…' : 'Resend email OTP'}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm w-full"
+                disabled={mfaResending || busy}
+                onClick={() => void resendMfaEmail()}
+              >
+                {mfaResending ? 'Sending OTP…' : 'Resend email OTP'}
+              </button>
 
               <button
                 type="button"

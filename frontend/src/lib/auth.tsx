@@ -212,7 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         mfaRequired: true,
         mfa_required: true,
-        mfa_method: res.data.mfa_method || 'totp',
+        mfa_method: 'email',
         challenge_token: res.data.challenge_token,
         delivery_email_masked: res.data.delivery_email_masked,
         demo_mfa_code: res.data.demo_mfa_code,

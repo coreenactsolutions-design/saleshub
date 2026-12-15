@@ -9,7 +9,6 @@ import { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { ensureDbReady, pool, query } from '../src/db';
-import { generateTotpCode } from '../src/core/mfa';
 import { getIndianFiscalYearTag } from '../src/core/numbering';
 
 interface ApiResult<T = any> {
@@ -429,21 +428,29 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(allocBounced.status).toBe(409);
   }, 20000);
 
-  it('enforces two-step TOTP & single-use backup code MFA challenge at login', async () => {
+  it('enforces Email-OTP-only verification at login and rejects other MFA options', async () => {
     const supportToken = await login('ananya.das@coreenact.in');
 
-    // Enable MFA
-    const mfaOn = await req('POST', '/profile/security/mfa', supportToken, {
+    // Non-email MFA options (totp / authenticator) and disabling Email OTP must be rejected
+    const totpRejected = await req('POST', '/profile/security/mfa', supportToken, {
       action: 'enable',
       method: 'totp',
       currentPassword: 'Flo360@123',
     });
-    expect(mfaOn.status).toBe(200);
-    expect(mfaOn.body.data.mfa_enabled).toBe(true);
-    const secret = mfaOn.body.data.setup_secret as string;
-    const backupCodes = mfaOn.body.data.backup_codes as string[];
-    expect(secret).toBeTruthy();
-    expect(backupCodes.length).toBe(6);
+    expect(totpRejected.status).toBe(400);
+
+    const authRejected = await req('POST', '/profile/security/mfa', supportToken, {
+      action: 'enable',
+      method: 'authenticator',
+      currentPassword: 'Flo360@123',
+    });
+    expect(authRejected.status).toBe(400);
+
+    const disableRejected = await req('POST', '/profile/security/mfa', supportToken, {
+      action: 'disable',
+      currentPassword: 'Flo360@123',
+    });
+    expect(disableRejected.status).toBe(400);
 
     // Quick demo login endpoint must be disabled
     const demoStep1 = await req('POST', '/auth/demo-login', undefined, {
@@ -451,83 +458,18 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     });
     expect(demoStep1.status).toBe(404);
 
-    // Login now returns MFA challenge without issuing an API token
-    const loginStep1 = await req('POST', '/auth/login', undefined, {
-      email: 'ananya.das@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(loginStep1.status).toBe(200);
-    expect(loginStep1.body.data.mfa_required).toBe(true);
-    expect(loginStep1.body.data.token).toBeUndefined();
-    const challengeToken = loginStep1.body.data.challenge_token as string;
-    expect(challengeToken).toBeTruthy();
+    // Profile and /auth/me always report Email OTP active
+    const profileRes = await req('GET', '/profile', supportToken);
+    expect(profileRes.status).toBe(200);
+    expect(profileRes.body.data.security.mfa_enabled).toBe(true);
+    expect(profileRes.body.data.security.mfa_method).toBe('email');
 
-    // Challenge token must NOT authenticate protected routes directly
-    const meWithChallenge = await req('GET', '/auth/me', challengeToken);
-    expect(meWithChallenge.status).toBe(401);
+    const meRes = await req('GET', '/auth/me', supportToken);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.user.mfa_enabled).toBe(true);
+    expect(meRes.body.data.user.mfa_method).toBe('email');
 
-    // Wrong TOTP code fails
-    const badMfa = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken,
-      code: '000000',
-    });
-    expect([401]).toContain(badMfa.status);
-
-    // Valid TOTP code completes login
-    const totp = generateTotpCode(secret);
-    const goodMfa = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken,
-      code: totp,
-    });
-    expect(goodMfa.status).toBe(200);
-    expect(goodMfa.body.data.token).toBeTruthy();
-
-    const meOk = await req('GET', '/auth/me', goodMfa.body.data.token);
-    expect(meOk.status).toBe(200);
-
-    // Single-use backup code works once, rejected on second attempt
-    const step1Again = await req('POST', '/auth/login', undefined, {
-      email: 'ananya.das@coreenact.in',
-      password: 'Flo360@123',
-    });
-    const backupLogin = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken: step1Again.body.data.challenge_token,
-      code: backupCodes[0],
-    });
-    expect(backupLogin.status).toBe(200);
-    expect(backupLogin.body.data.token).toBeTruthy();
-
-    const step1Reuse = await req('POST', '/auth/login', undefined, {
-      email: 'ananya.das@coreenact.in',
-      password: 'Flo360@123',
-    });
-    const backupReuse = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken: step1Reuse.body.data.challenge_token,
-      code: backupCodes[0],
-    });
-    expect(backupReuse.status).toBe(401);
-
-    // Switch MFA method from totp -> email while enabled and verify persistence
-    const switchToEmail = await req('POST', '/profile/security/mfa', backupLogin.body.data.token, {
-      action: 'update',
-      method: 'email',
-      currentPassword: 'Flo360@123',
-    });
-    expect(switchToEmail.status).toBe(200);
-    expect(switchToEmail.body.data.mfa_enabled).toBe(true);
-    expect(switchToEmail.body.data.mfa_method).toBe('email');
-
-    const profileAfterSwitch = await req('GET', '/profile', backupLogin.body.data.token);
-    expect(profileAfterSwitch.status).toBe(200);
-    expect(profileAfterSwitch.body.data.security.mfa_enabled).toBe(true);
-    expect(profileAfterSwitch.body.data.security.mfa_method).toBe('email');
-
-    const meAfterSwitch = await req('GET', '/auth/me', backupLogin.body.data.token);
-    expect(meAfterSwitch.status).toBe(200);
-    expect(meAfterSwitch.body.data.user.mfa_enabled).toBe(true);
-    expect(meAfterSwitch.body.data.user.mfa_method).toBe('email');
-
-    // Email MFA login flow: challenge returns mfa_method='email' and issues OTP code
+    // Email OTP login flow: challenge returns mfa_method='email' without issuing an API token
     const emailStep1 = await req('POST', '/auth/login', undefined, {
       email: 'ananya.das@coreenact.in',
       password: 'Flo360@123',
@@ -535,41 +477,45 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(emailStep1.status).toBe(200);
     expect(emailStep1.body.data.mfa_required).toBe(true);
     expect(emailStep1.body.data.mfa_method).toBe('email');
+    expect(emailStep1.body.data.token).toBeUndefined();
+    const challengeToken = emailStep1.body.data.challenge_token as string;
+    expect(challengeToken).toBeTruthy();
+
+    // Challenge token must NOT authenticate protected routes directly
+    const meWithChallenge = await req('GET', '/auth/me', challengeToken);
+    expect(meWithChallenge.status).toBe(401);
+
     const firstEmailCode = emailStep1.body.data.demo_mfa_code as string;
     expect(firstEmailCode).toMatch(/^\d{6}$/);
 
     // Resend invalidates previous email code and issues a new 6-digit code
     const resendRes = await req('POST', '/auth/login/mfa/resend', undefined, {
-      challengeToken: emailStep1.body.data.challenge_token,
+      challengeToken,
     });
     expect(resendRes.status).toBe(200);
     const secondEmailCode = resendRes.body.data.demo_mfa_code as string;
     expect(secondEmailCode).toMatch(/^\d{6}$/);
+    const nextChallengeToken = (resendRes.body.data.challenge_token as string) || challengeToken;
 
     // Complete login with the latest email code
     const emailVerified = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken: emailStep1.body.data.challenge_token,
+      challengeToken: nextChallengeToken,
       code: secondEmailCode,
     });
     expect(emailVerified.status).toBe(200);
     expect(emailVerified.body.data.token).toBeTruthy();
 
+    const meOk = await req('GET', '/auth/me', emailVerified.body.data.token);
+    expect(meOk.status).toBe(200);
+
     // Email code cannot be reused
     const emailReplay = await req('POST', '/auth/login/mfa', undefined, {
-      challengeToken: emailStep1.body.data.challenge_token,
+      challengeToken: nextChallengeToken,
       code: secondEmailCode,
     });
     expect(emailReplay.status).toBe(401);
 
-    // Cleanly disable custom MFA — mandatory Email OTP on login remains active
-    const mfaOff = await req('POST', '/profile/security/mfa', emailVerified.body.data.token, {
-      action: 'disable',
-      currentPassword: 'Flo360@123',
-    });
-    expect(mfaOff.status).toBe(200);
-    expect(mfaOff.body.data.mfa_enabled).toBe(false);
-
-    // Even with custom MFA disabled, login MUST still send and verify Email OTP + enforce 5-attempt lockout
+    // Enforce 5-attempt lockout on wrong OTPs
     const mandatoryStep1 = await req('POST', '/auth/login', undefined, {
       email: 'ananya.das@coreenact.in',
       password: 'Flo360@123',

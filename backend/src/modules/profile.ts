@@ -7,7 +7,6 @@ import { one, query } from '../db';
 import { authenticate } from '../middleware/auth';
 import { canAny } from '../core/permissions';
 import { notify, recordAudit } from '../core/audit';
-import { generateBase32Secret, hashBackupCode } from '../core/mfa';
 
 const router = Router();
 router.use(authenticate);
@@ -337,8 +336,8 @@ router.get(
           canManageApiTokens,
         },
         security: {
-          mfa_enabled: Boolean(userRow.mfa_enabled),
-          mfa_method: userRow.mfa_method || 'totp',
+          mfa_enabled: true,
+          mfa_method: 'email',
           recovery_email: userRow.recovery_email,
           recovery_phone: userRow.recovery_phone,
           recovery_email_masked: maskEmail(userRow.recovery_email),
@@ -669,77 +668,36 @@ router.post(
   asyncHandler(async (req, res) => {
     const schema = z.object({
       action: z.enum(['enable', 'update', 'disable']),
-      method: z.enum(['totp', 'email', 'authenticator']).optional(),
+      method: z.literal('email').optional(),
       currentPassword: z.string().min(1, 'Current password verification is required'),
     });
     const parsed = schema.safeParse(req.body ?? {});
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid MFA request');
+    if (!parsed.success) {
+      throw badRequest('Only Email OTP verification is supported.');
+    }
     const d = parsed.data;
 
-    const user = await one<{ password_hash: string; email: string; mfa_enabled: boolean; mfa_method: string | null }>(
-      'SELECT password_hash, email, COALESCE(mfa_enabled, false) AS mfa_enabled, mfa_method FROM users WHERE id = $1',
+    const user = await one<{ password_hash: string; email: string }>(
+      'SELECT password_hash, email FROM users WHERE id = $1',
       [req.ctx.userId],
     );
     if (!user || !(await bcrypt.compare(d.currentPassword, user.password_hash))) {
       throw badRequest('Current password is incorrect');
     }
 
-    const currentMethod =
-      user.mfa_method === 'email' || user.mfa_method === 'authenticator' || user.mfa_method === 'totp'
-        ? user.mfa_method
-        : 'totp';
-    const targetMethod = d.method ?? currentMethod;
-
     if (d.action === 'disable') {
-      await query(
-        `UPDATE users
-            SET mfa_enabled = false,
-                mfa_secret = NULL,
-                mfa_backup_codes_hash = '[]'::jsonb
-          WHERE id = $1`,
-        [req.ctx.userId],
-      );
-      await query(
-        'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-        [req.ctx.userId],
-      ).catch(() => undefined);
-      await recordAudit({
-        tenantId: req.ctx.tenantId,
-        userId: req.ctx.userId,
-        userName: req.ctx.userName,
-        entity: 'profile_security',
-        entityId: req.ctx.userId,
-        action: 'mfa_disabled',
-        summary: 'Disabled Multi-Factor Authentication (MFA)',
-        ip: clientIp(req),
-      });
-      return res.json({ data: { mfa_enabled: false, mfa_method: currentMethod } });
+      throw badRequest('Email OTP verification is required on login and cannot be disabled.');
     }
-
-    const wasEnabled = Boolean(user.mfa_enabled);
-    const secret = generateBase32Secret(20);
-    const backupCodes = Array.from({ length: 6 }, () =>
-      `${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
-    );
-    const backupHashes = backupCodes.map((c) => hashBackupCode(c));
-    const otpauthUri =
-      targetMethod === 'email'
-        ? null
-        : `otpauth://totp/FLO360:${encodeURIComponent(user.email)}?secret=${secret}&issuer=FLO360`;
 
     await query(
       `UPDATE users
           SET mfa_enabled = true,
-              mfa_method = $2,
-              mfa_secret = $3,
-              mfa_backup_codes_hash = $4::jsonb
+              mfa_method = 'email',
+              mfa_secret = NULL,
+              mfa_backup_codes_hash = '[]'::jsonb
         WHERE id = $1`,
-      [req.ctx.userId, targetMethod, secret, JSON.stringify(backupHashes)],
-    );
-    await query(
-      'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
       [req.ctx.userId],
-    ).catch(() => undefined);
+    );
 
     await recordAudit({
       tenantId: req.ctx.tenantId,
@@ -747,19 +705,16 @@ router.post(
       userName: req.ctx.userName,
       entity: 'profile_security',
       entityId: req.ctx.userId,
-      action: wasEnabled ? 'mfa_updated' : 'mfa_enabled',
-      summary: `${wasEnabled ? 'Updated' : 'Enabled'} Multi-Factor Authentication via ${targetMethod.toUpperCase()}`,
+      action: 'mfa_updated',
+      summary: 'Confirmed Email OTP verification for sign-in',
       ip: clientIp(req),
     });
 
     res.json({
       data: {
         mfa_enabled: true,
-        mfa_method: targetMethod,
-        delivery_email: targetMethod === 'email' ? user.email : null,
-        setup_secret: targetMethod === 'email' ? null : secret,
-        otpauth_uri: otpauthUri,
-        backup_codes: backupCodes,
+        mfa_method: 'email',
+        delivery_email: user.email,
       },
     });
   }),
