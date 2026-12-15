@@ -7,10 +7,24 @@
  *
  * Every account uses the password  Flo360@123
  */
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool, type DbRunner } from './index';
 import { DEFAULT_ROLES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { computeTotals, isInterstate } from '../core/gst';
+
+function stableUuid(namespace: string, key: string): string {
+  const hex = crypto
+    .createHash('sha256')
+    .update(`flo360-seed:${namespace}:${key.toLowerCase()}`)
+    .digest('hex')
+    .slice(0, 32);
+  const chars = hex.split('');
+  chars[12] = '5';
+  chars[16] = ['8', '9', 'a', 'b'][parseInt(chars[16], 16) % 4];
+  const h = chars.join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
 
 /* ----------------------------- utilities ----------------------------- */
 let seedState = 20261210;
@@ -111,6 +125,7 @@ async function seedTenant(opts: {
   scale: number; productSet: 'erp' | 'retail' | 'logistics'; empty?: boolean;
 }) {
   const tenant = await insert('tenants', {
+    id: stableUuid('tenant', opts.code),
     code: opts.code, name: opts.name, legal_name: opts.legalName, mode: opts.mode, plan: opts.plan,
     gstin: opts.gstin, pan: 'AABCC' + int(1000, 9999) + 'D', state_code: opts.stateCode,
     address_line1: `${int(1, 120)} ${pick(['MG Road', 'Industrial Layout', 'Tech Park', 'Ring Road', 'Sector 18'])}, ${pick(['Phase 2', 'Block C', 'Tower B'])}`,
@@ -132,6 +147,7 @@ async function seedTenant(opts: {
   const roleIds: Record<string, string> = {};
   for (const role of DEFAULT_ROLES) {
     const r = await insert('roles', {
+      id: stableUuid('role', `${opts.code}:${role.code}`),
       tenant_id: tenantId, code: role.code, name: role.name, description: role.description,
       permissions: role.permissions, is_system: true,
     });
@@ -163,9 +179,10 @@ async function seedTenant(opts: {
     const genPhone = `+91 9${int(100000000, 899999999)}`;
     if (!user.rows[0]) {
       user = await activeDb.query(
-        `INSERT INTO users (email, full_name, password_hash, phone, mobile, avatar_initials, address, password_changed_at)
-         VALUES (lower($1), $2, $3, $4, $4, $5, $6, now() - interval '14 days') RETURNING id`,
+        `INSERT INTO users (id, email, full_name, password_hash, phone, mobile, avatar_initials, address, password_changed_at)
+         VALUES ($1, lower($2), $3, $4, $5, $5, $6, $7, now() - interval '14 days') RETURNING id`,
         [
+          stableUuid('user', u.email),
           u.email,
           u.name,
           passwordHash,

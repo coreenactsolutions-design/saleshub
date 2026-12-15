@@ -14,6 +14,11 @@ import { consumeBackupCode, verifyTotpCode } from '../core/mfa';
 
 const router = Router();
 
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  next();
+});
+
 function parseUserAgent(uaRaw?: string | string[]) {
   const ua = Array.isArray(uaRaw) ? uaRaw[0] ?? '' : uaRaw ?? '';
   let browser = 'Browser';
