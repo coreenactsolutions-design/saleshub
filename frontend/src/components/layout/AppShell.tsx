@@ -268,7 +268,7 @@ const NAV: NavGroup[] = [
       { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={15} />, permission: 'reports:read', module: 'analytics' },
       { to: '/presentation', label: 'Process Presentation', icon: <Presentation size={15} />, permission: 'dashboard:read' },
       { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
-      { to: '/admin/registrations', label: 'Demo approvals', icon: <CheckSquare size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
+      { to: '/admin/registrations', label: 'Trial & demo approvals', icon: <CheckSquare size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read' },
@@ -421,9 +421,11 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
 function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { refresh } = useAuth();
   const { data } = useQuery({
     queryKey: ['notifications'],
     enabled: open,
+    refetchOnMount: 'always',
     queryFn: () => api<{ data: any[] }>('/dashboard/notifications'),
   });
   if (!open) return null;
@@ -432,7 +434,7 @@ function NotificationsPanel({ open, onClose }: { open: boolean; onClose: () => v
     if (!n.read_at) {
       await api(`/dashboard/notifications/${n.id}/read`, { method: 'POST' }).catch(() => undefined);
       qc.invalidateQueries({ queryKey: ['notifications'] });
-      qc.invalidateQueries({ queryKey: ['me'] });
+      void refresh();
     }
     if (n.link) {
       navigate(n.link);
@@ -816,6 +818,10 @@ export function AppShell() {
             const groupHasActive = groupItems.some((item) =>
               isNavItemActive(item.to, location.pathname, location.search),
             );
+            const groupBadgeCount = groupItems.reduce(
+              (sum, item) => sum + (item.badgeKey ? Number(me?.[item.badgeKey] ?? 0) : 0),
+              0,
+            );
             const isOpen = isSidebarCollapsed ? false : Boolean(openGroups[group.key]);
 
             const renderNavLink = (item: NavItem) => {
@@ -840,14 +846,22 @@ export function AppShell() {
                 <div className="nav-group" key={group.key}>
                   <button
                     type="button"
-                    className={`nav-group-toggle ${groupHasActive ? 'has-active' : ''}`}
+                    className={`nav-group-toggle relative ${groupHasActive ? 'has-active' : ''}`}
                     onClick={() => {
                       setCollapsed(false);
                       setOpenGroups((prev) => ({ ...prev, [group.key]: true }));
                     }}
-                    title={group.label}
+                    title={groupBadgeCount > 0 ? `${group.label} (${groupBadgeCount} pending)` : group.label}
                   >
                     <span className="nav-group-icon">{group.icon}</span>
+                    {groupBadgeCount > 0 ? (
+                      <span
+                        className="absolute top-1 right-1 grid place-items-center rounded-full text-[9px] font-bold text-white"
+                        style={{ minWidth: 15, height: 15, padding: '0 3px', background: 'var(--danger)' }}
+                      >
+                        {groupBadgeCount > 9 ? '9+' : groupBadgeCount}
+                      </span>
+                    ) : null}
                   </button>
                 </div>
               );
@@ -863,6 +877,14 @@ export function AppShell() {
                 >
                   <span className="nav-group-icon">{group.icon}</span>
                   <span className="nav-group-title truncate">{group.label}</span>
+                  {groupBadgeCount > 0 ? (
+                    <span
+                      className="count mr-1"
+                      style={{ background: 'var(--danger)', color: '#ffffff' }}
+                    >
+                      {groupBadgeCount}
+                    </span>
+                  ) : null}
                   <span className="nav-group-chevron">
                     {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   </span>
@@ -1154,6 +1176,28 @@ export function AppShell() {
 
         <main className="page">
           <ApiBanner compact />
+          {me?.user?.is_platform_admin &&
+          (me?.pending_registrations ?? 0) > 0 &&
+          !location.pathname.startsWith('/admin/registrations') ? (
+            <div
+              className="card mb-4 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap"
+              style={{
+                background: 'color-mix(in srgb, var(--warning) 10%, var(--surface))',
+                borderColor: 'color-mix(in srgb, var(--warning) 35%, var(--line))',
+              }}
+            >
+              <div className="text-[12.5px]">
+                <span className="font-semibold" style={{ color: 'var(--warning)' }}>
+                  {me.pending_registrations} PENDING TRIAL / DEMO {me.pending_registrations === 1 ? 'REQUEST' : 'REQUESTS'}
+                </span>
+                {' · '}
+                New workspace trial or demo access requests are waiting for your approval.
+              </div>
+              <button className="btn btn-primary btn-sm" onClick={() => navigate('/admin/registrations')}>
+                Review requests
+              </button>
+            </div>
+          ) : null}
           {me?.tenant?.mode === 'saas' && me?.tenant?.status === 'trial' ? (
             <div
               className="card mb-4 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap"

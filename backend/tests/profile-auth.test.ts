@@ -4,8 +4,15 @@ import { can, DEFAULT_ROLES } from '../src/core/permissions';
 
 describe('personal API token scope narrowing', () => {
   const adminPerms = DEFAULT_ROLES.find((r) => r.code === 'tenant_admin')!.permissions;
-  const managerPerms = DEFAULT_ROLES.find((r) => r.code === 'sales_manager')!.permissions;
-  const repPerms = DEFAULT_ROLES.find((r) => r.code === 'sales_rep')!.permissions;
+  const repPerms = [
+    'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
+    'accounts:read', 'accounts:write', 'contacts:*',
+    'opportunities:read', 'opportunities:write', 'tasks:read', 'tasks:write', 'tasks:assign',
+    'activities:*', 'quotations:read', 'quotations:write',
+  ];
+  const managerPerms = [
+    ...repPerms, 'leads:*', 'tasks:*', 'quotations:approve', 'reports:export', 'approvals:*',
+  ];
 
   it('grants read-only CRM scopes without escalating to write/delete', () => {
     const scoped = narrowPermissionsForTokenScopes(adminPerms, ['read:crm']);
@@ -27,7 +34,7 @@ describe('personal API token scope narrowing', () => {
     expect(can(directRequested, 'tenants:delete')).toBe(false);
   });
 
-  it('combines multiple scopes safely for managers', () => {
+  it('combines multiple scopes safely for custom manager roles', () => {
     const scoped = narrowPermissionsForTokenScopes(managerPerms, ['read:crm', 'write:tasks']);
     expect(can(scoped, 'tasks:write')).toBe(true);
     expect(can(scoped, 'activities:write')).toBe(true);

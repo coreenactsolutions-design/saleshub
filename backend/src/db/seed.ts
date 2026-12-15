@@ -10,7 +10,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool, type DbRunner } from './index';
-import { DEFAULT_ROLES, MODULE_ENTITLEMENTS } from '../core/permissions';
+import { bootstrapRolesForWorkspace, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { computeTotals, isInterstate } from '../core/gst';
 
 function stableUuid(namespace: string, key: string): string {
@@ -138,14 +138,17 @@ async function seedTenant(opts: {
       enable_whatsapp: true,
       logo_url: opts.logoUrl ?? '/assets/aistudio/coreenact-logo_bfc38e0e.png',
       ...(opts.invoiceTagline ? { invoice_tagline: opts.invoiceTagline } : {}),
-      ...(opts.empty ? { migrations: { cor_data_cleared_2026_12_14: true } } : {}),
+      migrations: {
+        ...(opts.empty ? { cor_data_cleared_2026_12_14: true } : {}),
+        remove_predefined_users_roles_2026_12_15: true,
+      },
     },
   });
   const tenantId = tenant.id as string;
 
-  // roles
+  // Provision only the workspace administrator bootstrap role; admins create all other roles.
   const roleIds: Record<string, string> = {};
-  for (const role of DEFAULT_ROLES) {
+  for (const role of bootstrapRolesForWorkspace(opts.mode)) {
     const r = await insert('roles', {
       id: stableUuid('role', `${opts.code}:${role.code}`),
       tenant_id: tenantId, code: role.code, name: role.name, description: role.description,
@@ -1177,16 +1180,6 @@ export async function seedAll(
     mrr: 0, scale: 14, empty: true,
     users: [
       { email: 'shalv@coreenact.com', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },
-      { email: 'priya.menon@coreenact.in', name: 'Priya Menon', role: 'sales_director', title: 'Sales Director' },
-      { email: 'arjun.nair@coreenact.in', name: 'Arjun Nair', role: 'sales_manager', title: 'Regional Sales Manager' },
-      { email: 'neha.kulkarni@coreenact.in', name: 'Neha Kulkarni', role: 'sales_rep', title: 'Enterprise Account Executive' },
-      { email: 'rohit.verma@coreenact.in', name: 'Rohit Verma', role: 'sales_rep', title: 'Account Executive' },
-      { email: 'kavita.iyer@coreenact.in', name: 'Kavita Iyer', role: 'finance_manager', title: 'Finance Controller' },
-      { email: 'sameer.khan@coreenact.in', name: 'Sameer Khan', role: 'project_manager', title: 'Delivery Manager' },
-      { email: 'ananya.das@coreenact.in', name: 'Ananya Das', role: 'support_agent', title: 'Support Lead' },
-      { email: 'vikram.shah@coreenact.in', name: 'Vikram Shah', role: 'marketing_manager', title: 'Marketing Manager' },
-      { email: 'meera.pillai@coreenact.in', name: 'Meera Pillai', role: 'partner_manager', title: 'Partner Manager' },
-      { email: 'analyst@coreenact.in', name: 'Divya Rao', role: 'analyst', title: 'Business Analyst' },
     ],
     productSet: 'erp',
   });
@@ -1198,9 +1191,6 @@ export async function seedAll(
     mrr: 48000, scale: 8,
     users: [
       { email: 'owner@nimbusretail.in', name: 'Karan Shetty', role: 'tenant_admin', title: 'Workspace Owner' },
-      { email: 'sales@nimbusretail.in', name: 'Ishita Joshi', role: 'sales_manager', title: 'Head of Sales' },
-      { email: 'finance@nimbusretail.in', name: 'Manish Patel', role: 'finance_manager', title: 'Finance Manager' },
-      { email: 'support@nimbusretail.in', name: 'Tanvi Sinha', role: 'support_agent', title: 'Support Executive' },
     ],
     productSet: 'retail',
   });
@@ -1212,8 +1202,6 @@ export async function seedAll(
     mrr: 22000, scale: 6,
     users: [
       { email: 'owner@arclight.in', name: 'Aditya Malhotra', role: 'tenant_admin', title: 'Workspace Owner' },
-      { email: 'sales@arclight.in', name: 'Sneha Reddy', role: 'sales_rep', title: 'Sales Executive' },
-      { email: 'accounts@arclight.in', name: 'Nikhil Bhat', role: 'finance_manager', title: 'Accounts Head' },
     ],
     productSet: 'logistics',
   });
@@ -1298,12 +1286,10 @@ export async function seedAll(
   }
 
   console.log('[seed] complete');
-  console.log('[seed] demo sign-ins (password Flo360@123):');
+  console.log('[seed] workspace administrator sign-ins (password Flo360@123):');
   console.log('  shalv@coreenact.com       platform admin / internal workspace');
-  console.log('  priya.menon@coreenact.in  sales director');
-  console.log('  kavita.iyer@coreenact.in  finance manager');
-  console.log('  ananya.das@coreenact.in   support agent');
-  console.log('  owner@nimbusretail.in     SaaS tenant admin');
+  console.log('  owner@nimbusretail.in     SaaS tenant admin (Nimbus Retail)');
+  console.log('  owner@arclight.in         SaaS tenant admin (Arclight Logistics)');
 }
 
 if (require.main === module) {

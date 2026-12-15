@@ -195,4 +195,74 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
     expect(gsAfterExpiry.status).toBe(403);
     expect(gsAfterExpiry.body.error.code).toBe('trial_expired');
   });
+
+  it('surfaces both Start Free Trial (/auth/signup) and Request Demo (/auth/register-demo) in approvals and notifications across workspaces', async () => {
+    const platLogin = await loginWithOtp('shalv@coreenact.com', 'Flo360@123');
+    const platToken = platLogin.token;
+
+    // Non-platform admin must be blocked from viewing platform registration queue
+    const nonPlatLogin = await loginWithOtp('owner@arclight.in', 'Flo360@123');
+    const forbiddenRegs = await req('GET', '/admin/registrations', nonPlatLogin.token);
+    expect(forbiddenRegs.status).toBe(403);
+
+    // Submit a "Start free trial" request via /auth/signup
+    const signupRes = await req('POST', '/auth/signup', undefined, {
+      workspaceName: 'Vertex Components India',
+      fullName: 'Nikhil Verma',
+      email: 'nikhil@vertexcomponents.in',
+      password: 'Password@123',
+      plan: 'professional',
+      billingCycle: 'monthly',
+    });
+    expect(signupRes.status).toBe(201);
+    expect(signupRes.body.data.requiresApproval).toBe(true);
+
+    // Submit a "Request demo" via /auth/register-demo
+    const demoRes = await req('POST', '/auth/register-demo', undefined, {
+      fullName: 'Kavita Nair',
+      email: 'kavita@solarisgrid.in',
+      companyName: 'Solaris Grid Energy',
+      password: 'Password@123',
+      plan: 'growth',
+      billingCycle: 'annual',
+      teamSize: '25-100',
+      focusArea: 'GST Quotes & Invoices',
+    });
+    expect(demoRes.status).toBe(201);
+    expect(demoRes.body.data.requiresApproval).toBe(true);
+
+    // Both requests must appear immediately in GET /admin/registrations with plan & billing metadata
+    const listRes = await req('GET', '/admin/registrations', platToken);
+    expect(listRes.status).toBe(200);
+    const rows: any[] = listRes.body.data;
+    const signupRow = rows.find((r) => r.email === 'nikhil@vertexcomponents.in');
+    const demoRow = rows.find((r) => r.email === 'kavita@solarisgrid.in');
+    expect(signupRow).toBeTruthy();
+    expect(signupRow.status).toBe('pending');
+    expect(signupRow.requested_plan).toBe('professional');
+    expect(signupRow.billing_cycle).toBe('monthly');
+    expect(demoRow).toBeTruthy();
+    expect(demoRow.status).toBe('pending');
+    expect(demoRow.requested_plan).toBe('growth');
+    expect(demoRow.billing_cycle).toBe('annual');
+    expect(listRes.body.meta.pendingCount).toBeGreaterThanOrEqual(2);
+
+    // Even when Platform Admin switches to a SaaS tenant workspace, /auth/me and /dashboard/notifications still surface the pending requests
+    const saasTenant = (platLogin.tenants ?? []).find((t: any) => t.mode === 'saas');
+    expect(saasTenant?.id).toBeTruthy();
+    const switchRes = await req('POST', '/auth/switch-tenant', platToken, { tenantId: saasTenant.id });
+    expect(switchRes.status).toBe(200);
+    const switchedToken = switchRes.body.data.token;
+
+    const meRes = await req('GET', '/auth/me', switchedToken);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.pending_registrations).toBeGreaterThanOrEqual(2);
+    expect(meRes.body.data.unread_notifications).toBeGreaterThanOrEqual(2);
+
+    const notifRes = await req('GET', '/dashboard/notifications', switchedToken);
+    expect(notifRes.status).toBe(200);
+    const regNotifs = (notifRes.body.data as any[]).filter((n) => n.link === '/admin/registrations');
+    expect(regNotifs.some((n) => String(n.body).includes('Nikhil Verma'))).toBe(true);
+    expect(regNotifs.some((n) => String(n.body).includes('Kavita Nair'))).toBe(true);
+  });
 });

@@ -70,12 +70,115 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
 
+    const adminTok = await login('shalv@coreenact.com');
+
+    // Verify no predefined non-admin roles or non-admin users are seeded on Coreenact
+    const initialRoles = await req('GET', '/admin/roles', adminTok);
+    expect(initialRoles.status).toBe(200);
+    expect((initialRoles.body.data as any[]).map((r) => r.code)).toEqual(['platform_admin']);
+
+    const initialUsers = await req('GET', '/admin/users', adminTok);
+    expect(initialUsers.status).toBe(200);
+    expect((initialUsers.body.data as any[]).map((u) => u.email)).toEqual(['shalv@coreenact.com']);
+
+    // Admin creates custom roles & team members needed for multi-role workflow tests
+    const repPerms = [
+      'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
+      'accounts:read', 'accounts:write', 'contacts:*',
+      'opportunities:read', 'opportunities:write', 'tasks:read', 'tasks:write', 'tasks:assign',
+      'activities:*', 'products:read', 'quotations:read', 'quotations:write',
+      'orders:read', 'invoices:read', 'projects:read', 'tickets:read', 'tickets:write',
+      'campaigns:read', 'reports:read', 'portal:read', 'ai:read', 'ai:use',
+      'integrations:read', 'integrations:sync',
+    ];
+    const mgrPerms = [
+      ...repPerms, 'leads:*', 'tasks:*', 'opportunities:reopen', 'opportunities:delete',
+      'quotations:approve', 'quotations:reverse', 'quotations:delete',
+      'orders:write', 'reports:export', 'approvals:*', 'partners:read', 'contracts:read',
+      'workflows:read', 'workflows:write', 'ai:approve', 'integrations:write', 'integrations:approve',
+    ];
+    const dirPerms = [...mgrPerms, 'users:read', 'roles:read', 'partners:approve', 'audit:read'];
+    const finPerms = [
+      'dashboard:read', 'accounts:read', 'accounts:write', 'contacts:read', 'opportunities:read',
+      'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:read', 'activities:write',
+      'products:*', 'quotations:read', 'quotations:approve', 'orders:*', 'invoices:*', 'payments:*',
+      'contracts:*', 'reports:*', 'approvals:*', 'projects:read', 'audit:read',
+      'ai:read', 'ai:use', 'ai:approve', 'integrations:read', 'integrations:write', 'integrations:sync', 'integrations:approve',
+    ];
+    const supPerms = [
+      'dashboard:read', 'accounts:read', 'contacts:read', 'tickets:*', 'contracts:read',
+      'projects:read', 'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
+      'activities:*', 'reports:read', 'portal:read', 'ai:read', 'ai:use', 'integrations:read', 'integrations:sync',
+    ];
+
+    const createRole = async (code: string, name: string, permissions: string[]) => {
+      const r = await req('POST', '/admin/roles', adminTok, { code, name, permissions });
+      expect(r.status).toBe(201);
+      return r.body.data.id as string;
+    };
+    const [repRoleId, , dirRoleId, finRoleId, supRoleId] = await Promise.all([
+      createRole('sales_rep', 'Sales Executive', repPerms),
+      createRole('sales_manager', 'Sales Manager', mgrPerms),
+      createRole('sales_director', 'Sales Director', dirPerms),
+      createRole('finance_manager', 'Finance Controller', finPerms),
+      createRole('support_agent', 'Support Lead', supPerms),
+    ]);
+
+    const createUser = async (email: string, fullName: string, roleId: string, title: string) => {
+      const u = await req('POST', '/admin/users', adminTok, {
+        email, fullName, roleId, title, password: 'Flo360@123',
+      });
+      expect(u.status).toBe(201);
+    };
+    await createUser('neha.kulkarni@coreenact.in', 'Neha Kulkarni', repRoleId, 'Account Executive');
+    await createUser('priya.menon@coreenact.in', 'Priya Menon', dirRoleId, 'Sales Director');
+    await createUser('kavita.iyer@coreenact.in', 'Kavita Iyer', finRoleId, 'Finance Controller');
+    await createUser('ananya.das@coreenact.in', 'Ananya Das', supRoleId, 'Support Lead');
+
+    // Verify admin role edit/delete protection, custom role edit/delete guard, and auto-generated password
+    const tempRole = await req('POST', '/admin/roles', adminTok, {
+      name: 'Temp QA Role',
+      description: 'Initial desc',
+      permissions: ['dashboard:read', 'leads:read'],
+    });
+    expect(tempRole.status).toBe(201);
+    const tempRoleId = tempRole.body.data.id as string;
+
+    const editTemp = await req('PATCH', `/admin/roles/${tempRoleId}`, adminTok, {
+      name: 'QA Reviewer',
+      permissions: ['dashboard:read', 'leads:read', 'tickets:read'],
+    });
+    expect(editTemp.status).toBe(200);
+    expect(editTemp.body.data.name).toBe('QA Reviewer');
+
+    const autoPwUser = await req('POST', '/admin/users', adminTok, {
+      email: 'temp.qa@coreenact.in',
+      fullName: 'Temp QA',
+      roleId: tempRoleId,
+    });
+    expect(autoPwUser.status).toBe(201);
+    expect(autoPwUser.body.data.initial_password).toBeTruthy();
+
+    // Cannot delete a role while members are assigned
+    const delInUse = await req('DELETE', `/admin/roles/${tempRoleId}`, adminTok);
+    expect(delInUse.status).toBe(409);
+
+    // Removing the user releases the role so it can be deleted
+    const rmTempUser = await req('DELETE', `/admin/users/${autoPwUser.body.data.user_id}`, adminTok);
+    expect(rmTempUser.status).toBe(204);
+    const delAfter = await req('DELETE', `/admin/roles/${tempRoleId}`, adminTok);
+    expect(delAfter.status).toBe(204);
+
+    // Bootstrap admin role cannot be modified or deleted
+    const adminRoleId = initialRoles.body.data[0].id as string;
+    expect((await req('PATCH', `/admin/roles/${adminRoleId}`, adminTok, { name: 'Hacked' })).status).toBe(409);
+    expect((await req('DELETE', `/admin/roles/${adminRoleId}`, adminTok)).status).toBe(409);
+
     // Coreenact boots as a clean workspace; bootstrap a customer account via the real quotation-send flow
     const existingCor = await query<{ id: string }>(
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
     );
     if (!existingCor.length) {
-      const adminTok = await login('shalv@coreenact.com');
       const bootQ = await req('POST', '/quotations', adminTok, {
         title: 'Bootstrap Workspace Account',
         items: [{ description: 'Initial Suite', quantity: 1, unit_price: 10000, gst_rate: 18 }],

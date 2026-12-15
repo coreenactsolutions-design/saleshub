@@ -134,12 +134,20 @@ router.get(
 router.get(
   '/notifications',
   asyncHandler(async (req, res) => {
-    const rows = await query(
-      `SELECT id, title, body, kind, link, read_at, created_at FROM notifications
-        WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL)
-        ORDER BY created_at DESC LIMIT 30`,
-      [req.ctx.tenantId, req.ctx.userId],
-    );
+    const rows = req.ctx.isPlatformAdmin
+      ? await query(
+          `SELECT id, title, body, kind, link, read_at, created_at FROM notifications
+            WHERE ((tenant_id = $1 AND (user_id = $2 OR user_id IS NULL))
+                   OR (user_id = $2 AND link = '/admin/registrations'))
+            ORDER BY created_at DESC LIMIT 30`,
+          [req.ctx.tenantId, req.ctx.userId],
+        )
+      : await query(
+          `SELECT id, title, body, kind, link, read_at, created_at FROM notifications
+            WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL)
+            ORDER BY created_at DESC LIMIT 30`,
+          [req.ctx.tenantId, req.ctx.userId],
+        );
     res.json({ data: rows });
   }),
 );
@@ -147,10 +155,20 @@ router.get(
 router.post(
   '/notifications/:id/read',
   asyncHandler(async (req, res) => {
-    await query(
-      'UPDATE notifications SET read_at = now() WHERE id = $1 AND tenant_id = $2 AND (user_id = $3 OR user_id IS NULL)',
-      [req.params.id, req.ctx.tenantId, req.ctx.userId],
-    );
+    if (req.ctx.isPlatformAdmin) {
+      await query(
+        `UPDATE notifications SET read_at = now()
+          WHERE id = $1
+            AND ((tenant_id = $2 AND (user_id = $3 OR user_id IS NULL))
+                 OR (user_id = $3 AND link = '/admin/registrations'))`,
+        [req.params.id, req.ctx.tenantId, req.ctx.userId],
+      );
+    } else {
+      await query(
+        'UPDATE notifications SET read_at = now() WHERE id = $1 AND tenant_id = $2 AND (user_id = $3 OR user_id IS NULL)',
+        [req.params.id, req.ctx.tenantId, req.ctx.userId],
+      );
+    }
     res.json({ data: { ok: true } });
   }),
 );

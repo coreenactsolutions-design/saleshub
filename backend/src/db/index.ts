@@ -1593,6 +1593,113 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       );
     }
   }
+
+  // One-time idempotent cleanup of predefined demo non-admin users and unused predefined
+  // system roles on pre-existing PostgreSQL databases so users & roles are created by admins.
+  const predefinedSeedEmails = [
+    'priya.menon@coreenact.in',
+    'arjun.nair@coreenact.in',
+    'neha.kulkarni@coreenact.in',
+    'rohit.verma@coreenact.in',
+    'kavita.iyer@coreenact.in',
+    'sameer.khan@coreenact.in',
+    'ananya.das@coreenact.in',
+    'vikram.shah@coreenact.in',
+    'meera.pillai@coreenact.in',
+    'analyst@coreenact.in',
+    'sales@nimbusretail.in',
+    'finance@nimbusretail.in',
+    'support@nimbusretail.in',
+    'sales@arclight.in',
+    'accounts@arclight.in',
+  ];
+  const predefinedOperationalRoleCodes = [
+    'sales_director',
+    'sales_manager',
+    'sales_rep',
+    'finance_manager',
+    'project_manager',
+    'support_agent',
+    'marketing_manager',
+    'partner_manager',
+    'analyst',
+  ];
+  const allTenants = await candidate.query(
+    `SELECT id, code, name, mode, settings FROM tenants`,
+  );
+  for (const t of allTenants.rows ?? []) {
+    const alreadyCleaned = t.settings?.migrations?.remove_predefined_users_roles_2026_12_15 === true;
+    if (alreadyCleaned) continue;
+
+    // 1. Remove predefined demo non-admin memberships for this tenant
+    await candidate.query(
+      `DELETE FROM tenant_users tu
+        USING users u
+        WHERE tu.user_id = u.id
+          AND tu.tenant_id = $1
+          AND u.is_platform_admin = false
+          AND lower(u.email) = ANY($2::text[])`,
+      [t.id, predefinedSeedEmails],
+    );
+
+    // 2. Remove unused predefined operational system roles (and mismatched admin role)
+    const unusedRoleCodes = [
+      ...predefinedOperationalRoleCodes,
+      t.mode === 'internal' ? 'tenant_admin' : 'platform_admin',
+    ];
+    await candidate.query(
+      `DELETE FROM roles r
+        WHERE r.tenant_id = $1
+          AND r.is_system = true
+          AND r.code = ANY($2::text[])
+          AND NOT EXISTS (
+            SELECT 1 FROM tenant_users tu WHERE tu.role_id = r.id
+          )`,
+      [t.id, unusedRoleCodes],
+    );
+
+    // 3. Re-sync active seat count
+    await candidate.query(
+      `UPDATE subscriptions
+          SET seats_used = (
+            SELECT COUNT(*)::int
+              FROM tenant_users tu
+             WHERE tu.tenant_id = $1 AND tu.status <> 'disabled'
+          )
+        WHERE tenant_id = $1`,
+      [t.id],
+    );
+
+    await candidate.query(
+      `UPDATE tenants
+          SET settings = jsonb_set(
+                COALESCE(settings, '{}'::jsonb),
+                '{migrations}',
+                COALESCE(settings->'migrations', '{}'::jsonb) || '{"remove_predefined_users_roles_2026_12_15": true}'::jsonb,
+                true
+              ),
+              updated_at = now()
+        WHERE id = $1`,
+      [t.id],
+    );
+  }
+
+  // Clean up orphaned predefined seed user rows (if no remaining tenant memberships or FK references)
+  const orphanCandidates = await candidate.query(
+    `SELECT u.id
+       FROM users u
+      WHERE u.is_platform_admin = false
+        AND lower(u.email) = ANY($1::text[])
+        AND NOT EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.user_id = u.id)`,
+    [predefinedSeedEmails],
+  );
+  for (const row of orphanCandidates.rows ?? []) {
+    try {
+      await candidate.query('DELETE FROM users WHERE id = $1', [row.id]);
+    } catch (err: any) {
+      if (err?.code !== '23503') throw err;
+    }
+  }
 }
 
 export async function ensureDbReady(): Promise<void> {

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, UserCheck, X } from 'lucide-react';
+import { Check, RefreshCw, UserCheck, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Avatar, Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { fmtDateTime } from '@/lib/format';
+import { fmtDateTime, titleCase } from '@/lib/format';
 
 export default function AdminRegistrations() {
   const { me, refresh } = useAuth();
@@ -21,7 +21,7 @@ export default function AdminRegistrations() {
   const [selectedRoleId, setSelectedRoleId] = useState('');
   const [rejectReason, setRejectReason] = useState('');
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['admin-registrations'],
     queryFn: () =>
       api<{
@@ -32,6 +32,9 @@ export default function AdminRegistrations() {
           roles: Array<{ id: string; tenant_id: string | null; code: string; name: string }>;
         };
       }>('/admin/registrations'),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
 
   const workspaces = data?.meta?.workspaces ?? [];
@@ -45,11 +48,11 @@ export default function AdminRegistrations() {
   const openApprove = (reg: any) => {
     const defaultTenant = workspaces[0]?.id ?? me?.tenant?.id ?? '';
     const defaultRole =
-      allRoles.find((r) => r.tenant_id === defaultTenant && r.code === 'sales_director')?.id ??
+      allRoles.find((r) => r.tenant_id === defaultTenant && r.code !== 'platform_admin' && r.code !== 'tenant_admin')?.id ??
       allRoles.find((r) => r.tenant_id === defaultTenant)?.id ??
       '';
     setApproveTarget(reg);
-    setProvisionWorkspace(false);
+    setProvisionWorkspace(true);
     setWorkspaceName(reg.company_name ?? '');
     setSelectedTenantId(defaultTenant);
     setSelectedRoleId(defaultRole);
@@ -111,39 +114,52 @@ export default function AdminRegistrations() {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Demo Registrations</h1>
+          <h1 className="page-title">Trial &amp; Demo Approvals</h1>
           <p className="page-sub">
-            {pendingCount} pending Super Admin approval · {rows.length} total requests submitted from Open Live Demo
+            {pendingCount} pending Super Admin approval · {rows.length} total requests submitted via Start Free Trial or Request Demo
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl" style={{ background: 'var(--surface)' }}>
-          {(['pending', 'approved', 'rejected', 'all'] as const).map((tab) => {
-            const active = filter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilter(tab)}
-                className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold capitalize transition-colors"
-                style={{
-                  background: active ? '#0062D1' : 'transparent',
-                  color: active ? '#ffffff' : 'var(--ink-soft)',
-                }}
-              >
-                {tab}{tab === 'pending' ? ` (${pendingCount})` : ''}
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={isFetching}
+            onClick={() => {
+              void refetch();
+              void refresh();
+            }}
+          >
+            <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Refresh
+          </button>
+          <div className="flex items-center gap-1 p-1 rounded-xl" style={{ background: 'var(--surface)' }}>
+            {(['pending', 'approved', 'rejected', 'all'] as const).map((tab) => {
+              const active = filter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setFilter(tab)}
+                  className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold capitalize transition-colors"
+                  style={{
+                    background: active ? '#0062D1' : 'transparent',
+                    color: active ? '#ffffff' : 'var(--ink-soft)',
+                  }}
+                >
+                  {tab}{tab === 'pending' ? ` (${pendingCount})` : ''}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className="card empty">
           <UserCheck size={28} className="mx-auto mb-2" style={{ color: 'var(--ink-muted)' }} />
-          <div className="serif text-[22px]">No {filter === 'all' ? '' : `${filter} `}registrations</div>
+          <div className="serif text-[22px]">No {filter === 'all' ? '' : `${filter} `}requests</div>
           <div className="text-[13px] mt-1">
-            When visitors click Open Live Demo and submit the registration form, their details appear here for your approval.
+            When visitors submit Start Free Trial or Request Demo from the login page, their requests appear here for your approval.
           </div>
         </div>
       ) : (
@@ -160,6 +176,11 @@ export default function AdminRegistrations() {
                         value={reg.status === 'approved' ? 'active' : reg.status === 'rejected' ? 'danger' : 'warning'}
                         label={reg.status === 'pending' ? 'Pending Approval' : reg.status}
                       />
+                      {reg.requested_plan ? (
+                        <span className="badge badge-brand">
+                          {titleCase(reg.requested_plan)} · {titleCase(reg.billing_cycle || 'annual')}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="text-[12.5px] muted mt-0.5 flex items-center gap-2 flex-wrap">
                       <span className="mono">{reg.email}</span>
@@ -244,7 +265,10 @@ export default function AdminRegistrations() {
           <div className="space-y-4">
             <div className="rounded-xl p-3.5 text-[13px]" style={{ background: 'var(--surface-3)', border: '1px solid var(--line)' }}>
               <div className="font-semibold">{approveTarget.company_name}</div>
-              <div className="muted mono text-[12px] mt-0.5">{approveTarget.email} · {approveTarget.team_size} seats</div>
+              <div className="muted mono text-[12px] mt-0.5">
+                {approveTarget.email} · {approveTarget.team_size}
+                {approveTarget.requested_plan ? ` · ${titleCase(approveTarget.requested_plan)} (${titleCase(approveTarget.billing_cycle || 'annual')})` : ''}
+              </div>
             </div>
 
             <label className="flex items-center gap-2.5 text-[13px] font-medium cursor-pointer">
@@ -264,7 +288,7 @@ export default function AdminRegistrations() {
                   value={workspaceName}
                   onChange={(e) => setWorkspaceName(e.target.value)}
                 />
-                <div className="hint">Provisions an isolated SaaS workspace with default roles and assigns this user as Tenant Admin.</div>
+                <div className="hint">Provisions an isolated 14-day trial workspace and assigns this user as Tenant Admin.</div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

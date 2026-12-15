@@ -490,8 +490,10 @@ async function submitPendingRegistration(opts: {
     const admins = await client.query<{ user_id: string; tenant_id: string; email: string }>(
       `SELECT DISTINCT ON (u.id) u.id AS user_id, tu.tenant_id, u.email
          FROM users u
-         JOIN tenant_users tu ON tu.user_id = u.id
-        WHERE u.is_platform_admin = true AND u.status = 'active'`,
+         JOIN tenant_users tu ON tu.user_id = u.id AND tu.status <> 'disabled'
+         JOIN tenants t ON t.id = tu.tenant_id
+        WHERE u.is_platform_admin = true AND u.status = 'active'
+        ORDER BY u.id, CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, tu.created_at ASC`,
     );
     for (const adm of admins.rows) {
       await client.query(
@@ -500,7 +502,7 @@ async function submitPendingRegistration(opts: {
         [
           adm.tenant_id,
           adm.user_id,
-          `New ${planSpec.name} trial request`,
+          `New ${planSpec.name} trial / demo request`,
           `${cleanName} (${cleanCompany}) requested approval.`,
         ],
       );
@@ -513,8 +515,8 @@ async function submitPendingRegistration(opts: {
           entity: 'registrations',
           entityId: createdReg.id,
           action: 'submit',
-          summary: `${cleanName} (${cleanCompany}) applied for ${planSpec.name} trial (pending approval)`,
-          changes: { email: cleanEmail, requested_plan: planSpec.code },
+          summary: `${cleanName} (${cleanCompany}) applied for ${planSpec.name} trial / demo (pending approval)`,
+          changes: { email: cleanEmail, requested_plan: planSpec.code, billing_cycle: billingCycle },
         },
         client,
       );
@@ -606,11 +608,19 @@ router.get(
         'SELECT plan, modules, seats, seats_used, status, renews_on, mrr FROM subscriptions WHERE tenant_id = $1',
         [ctx.tenantId],
       ),
-      one<{ count: string }>(
-        `SELECT COUNT(*)::text AS count FROM notifications
-          WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
-        [ctx.tenantId, ctx.userId],
-      ),
+      ctx.isPlatformAdmin
+        ? one<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM notifications
+              WHERE ((tenant_id = $1 AND (user_id = $2 OR user_id IS NULL))
+                     OR (user_id = $2 AND link = '/admin/registrations'))
+                AND read_at IS NULL`,
+            [ctx.tenantId, ctx.userId],
+          )
+        : one<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM notifications
+              WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
+            [ctx.tenantId, ctx.userId],
+          ),
       accessibleTenants(ctx.userId, ctx.isPlatformAdmin),
       ctx.isPlatformAdmin
         ? one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)

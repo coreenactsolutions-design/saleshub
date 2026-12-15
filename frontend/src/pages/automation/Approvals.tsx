@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Check, Clock, ExternalLink, Settings2, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, ExternalLink, RefreshCw, Settings2, UserCheck, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
@@ -36,9 +36,22 @@ export default function Approvals() {
     escalateAfterHours: 24,
   });
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['approvals'],
     queryFn: () => api<{ data: any[] }>('/approvals'),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+  });
+
+  const isPlatformAdmin = Boolean(me?.user?.is_platform_admin);
+  const { data: regRes, refetch: refetchRegs, isFetching: fetchingRegs } = useQuery({
+    queryKey: ['admin-registrations'],
+    enabled: isPlatformAdmin,
+    queryFn: () => api<{ data: any[]; meta: { pendingCount: number } }>('/admin/registrations'),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
 
   const { data: policyRes } = useQuery({
@@ -124,15 +137,46 @@ export default function Approvals() {
   const rows = data?.data ?? [];
   const pending = rows.filter((r) => r.status === 'pending');
   const decided = rows.filter((r) => r.status !== 'pending');
+  const pendingRegistrations = isPlatformAdmin
+    ? (regRes?.data ?? []).filter((r) => r.status === 'pending')
+    : [];
 
   return (
     <div>
       <div className="page-head">
         <div>
           <h1 className="page-title">Approvals</h1>
-          <p className="page-sub">{pending.length} request(s) waiting · {decided.length} decided</p>
+          <p className="page-sub">
+            {pending.length} commercial request(s) waiting
+            {isPlatformAdmin ? ` · ${pendingRegistrations.length} trial/demo signup(s) waiting` : ''}
+            {` · ${decided.length} decided`}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={isFetching || fetchingRegs}
+            onClick={() => {
+              void refetch();
+              if (isPlatformAdmin) void refetchRegs();
+            }}
+          >
+            <RefreshCw size={13} className={isFetching || fetchingRegs ? 'animate-spin' : ''} /> Refresh
+          </button>
+          {isPlatformAdmin ? (
+            <Link to="/admin/registrations" className="btn btn-sm">
+              <UserCheck size={13} /> Trial &amp; Demo Approvals
+              {pendingRegistrations.length > 0 ? (
+                <span
+                  className="ml-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-bold"
+                  style={{ background: 'var(--danger)', color: '#fff' }}
+                >
+                  {pendingRegistrations.length}
+                </span>
+              ) : null}
+            </Link>
+          ) : null}
           {can('approvals:approve') ? (
             <button
               type="button"
@@ -152,9 +196,56 @@ export default function Approvals() {
               <Settings2 size={13} /> Approval rules
             </button>
           ) : null}
-          <span className="badge badge-brand">Commercial & finance controls</span>
+          <span className="badge badge-brand">Commercial &amp; finance controls</span>
         </div>
       </div>
+
+      {isPlatformAdmin && pendingRegistrations.length > 0 ? (
+        <div className="mb-6 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <UserCheck size={16} style={{ color: 'var(--brand)' }} />
+              <h2 className="text-[15px] font-semibold">
+                Pending Trial &amp; Demo Requests ({pendingRegistrations.length})
+              </h2>
+            </div>
+            <Link
+              to="/admin/registrations"
+              className="inline-flex items-center gap-1 text-[12.5px] font-semibold"
+              style={{ color: 'var(--brand)' }}
+            >
+              Open full review queue <ArrowRight size={13} />
+            </Link>
+          </div>
+          {pendingRegistrations.map((reg) => (
+            <div key={reg.id} className="card card-pad">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="badge badge-warning">Pending Approval</span>
+                    <span className="badge badge-brand">
+                      {titleCase(reg.requested_plan || 'growth')} · {titleCase(reg.billing_cycle || 'annual')}
+                    </span>
+                    <span className="text-[11.5px] muted uppercase tracking-wider">Trial / Demo Signup</span>
+                  </div>
+                  <div className="text-[14.5px] font-semibold mt-1.5">
+                    {reg.full_name} · {reg.company_name}
+                  </div>
+                  <div className="text-[12px] muted mt-1 flex items-center gap-2 flex-wrap">
+                    <span className="mono">{reg.email}</span>
+                    {reg.phone ? <span className="mono">· {reg.phone}</span> : null}
+                    <span>· {reg.focus_area ?? 'Trial / Demo'}</span>
+                    <span>· Submitted {fmtDateTime(reg.created_at)}</span>
+                  </div>
+                </div>
+                <Link to="/admin/registrations" className="btn btn-primary btn-sm shrink-0">
+                  Review &amp; Approve <ArrowRight size={13} />
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="space-y-3">
         {pending.map((a) => {
@@ -250,8 +341,10 @@ export default function Approvals() {
         })}
         {!pending.length ? (
           <div className="card empty">
-            <div className="serif text-[22px]">No approvals pending</div>
-            <div className="text-[13px] mt-1">Quotation & invoice approvals, edits, reversals, and deletion requests will appear here.</div>
+            <div className="serif text-[22px]">
+              {pendingRegistrations.length > 0 ? 'No commercial approvals pending' : 'No approvals pending'}
+            </div>
+            <div className="text-[13px] mt-1">Quotation &amp; invoice approvals, edits, reversals, and deletion requests will appear here.</div>
           </div>
         ) : null}
       </div>

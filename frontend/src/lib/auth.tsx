@@ -168,9 +168,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshSilent = useCallback(async () => {
+    if (!tokenStore.get()) return;
+    try {
+      const res = await api<{ data: Me }>('/auth/me');
+      setMe(res.data);
+    } catch {
+      // Ignore transient background polling errors; 401 is handled globally.
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!me) return;
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSilent();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshSilent();
+      }
+    }, 45_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      window.clearInterval(timer);
+    };
+  }, [Boolean(me), refreshSilent]);
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {

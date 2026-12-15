@@ -52,70 +52,18 @@ export function canAny(permissions: string[], required: string[]): boolean {
   return required.some((r) => can(permissions, r));
 }
 
-const salesRep = [
-  'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
-  'accounts:read', 'accounts:write', 'contacts:*',
-  'opportunities:read', 'opportunities:write', 'tasks:read', 'tasks:write', 'tasks:assign',
-  'activities:*', 'products:read', 'quotations:read',
-  'quotations:write', 'orders:read', 'invoices:read', 'projects:read',
-  'tickets:read', 'tickets:write', 'campaigns:read', 'reports:read', 'portal:read',
-  'ai:read', 'ai:use', 'integrations:read', 'integrations:sync',
-];
+const VALID_MODULE_KEYS = new Set(MODULES.map((m) => m.key));
+const VALID_EXACT_PERMISSIONS = new Set(ALL_PERMISSIONS);
 
-const salesManager = [
-  ...salesRep, 'leads:*', 'tasks:*', 'opportunities:reopen', 'opportunities:delete', 'quotations:approve', 'quotations:reverse', 'quotations:delete',
-  'orders:write', 'reports:export', 'approvals:*',
-  'partners:read', 'contracts:read', 'workflows:read', 'workflows:write', 'ai:approve',
-  'integrations:write', 'integrations:approve',
-];
-
-const finance = [
-  'dashboard:read', 'accounts:read', 'accounts:write', 'contacts:read',
-  'opportunities:read', 'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
-  'activities:read', 'activities:write', 'products:*', 'quotations:read', 'quotations:approve',
-  'orders:*', 'invoices:*', 'payments:*', 'contracts:*', 'reports:*',
-  'approvals:*', 'projects:read', 'audit:read', 'ai:read', 'ai:use', 'ai:approve',
-  'integrations:read', 'integrations:write', 'integrations:sync', 'integrations:approve',
-];
-
-const projectManager = [
-  'dashboard:read', 'accounts:read', 'contacts:read', 'opportunities:read',
-  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
-  'products:read', 'orders:read', 'invoices:read', 'projects:*', 'tickets:*',
-  'contracts:read', 'activities:*', 'reports:read', 'ai:read', 'ai:use', 'ai:approve',
-  'integrations:read', 'integrations:write', 'integrations:sync', 'integrations:approve',
-];
-
-const supportAgent = [
-  'dashboard:read', 'accounts:read', 'contacts:read', 'tickets:*', 'contracts:read',
-  'projects:read', 'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team',
-  'activities:*', 'reports:read', 'portal:read', 'ai:read', 'ai:use',
-  'integrations:read', 'integrations:sync',
-];
-
-const marketing = [
-  'dashboard:read', 'leads:read', 'leads:write', 'leads:assign', 'leads:bulk_assign',
-  'contacts:read', 'accounts:read', 'campaigns:*',
-  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:*',
-  'products:read', 'reports:read', 'reports:export', 'opportunities:read',
-  'ai:read', 'ai:use', 'ai:approve',
-  'integrations:read', 'integrations:write', 'integrations:sync', 'integrations:approve',
-];
-
-const partnerManager = [
-  'dashboard:read', 'partners:*', 'leads:read', 'leads:assign', 'opportunities:read',
-  'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:read', 'activities:write',
-  'accounts:read', 'reports:read', 'approvals:read', 'ai:read', 'ai:use',
-  'integrations:read', 'integrations:sync',
-];
-
-const analyst = [
-  'dashboard:read', 'leads:read', 'accounts:read', 'contacts:read', 'opportunities:read',
-  'tasks:read', 'tasks:view_all', 'activities:read',
-  'quotations:read', 'orders:read', 'invoices:read', 'payments:read', 'projects:read',
-  'tickets:read', 'contracts:read', 'campaigns:read', 'partners:read', 'reports:read',
-  'reports:export', 'ai:read', 'ai:use', 'integrations:read',
-];
+export function isValidPermission(perm: string): boolean {
+  if (perm === '*') return true;
+  if (VALID_EXACT_PERMISSIONS.has(perm)) return true;
+  if (perm.endsWith(':*')) {
+    const mod = perm.slice(0, -2);
+    return VALID_MODULE_KEYS.has(mod);
+  }
+  return false;
+}
 
 export interface RoleSeed {
   code: string;
@@ -125,85 +73,34 @@ export interface RoleSeed {
   is_system: boolean;
 }
 
+export const PLATFORM_ADMIN_ROLE: RoleSeed = {
+  code: 'platform_admin',
+  name: 'Platform Administrator',
+  description: 'Full control across every tenant, module and configuration.',
+  permissions: ['*'],
+  is_system: true,
+};
+
+export const TENANT_ADMIN_ROLE: RoleSeed = {
+  code: 'tenant_admin',
+  name: 'Workspace Administrator',
+  description: 'Full control inside one tenant: users, roles, settings and all modules.',
+  permissions: ['*'],
+  is_system: true,
+};
+
+/**
+ * Only the single workspace administrator bootstrap role is provisioned
+ * automatically. All other roles are created by the workspace admin.
+ */
 export const DEFAULT_ROLES: RoleSeed[] = [
-  {
-    code: 'platform_admin',
-    name: 'Platform Administrator',
-    description: 'Full control across every tenant, module and configuration.',
-    permissions: ['*'],
-    is_system: true,
-  },
-  {
-    code: 'tenant_admin',
-    name: 'Workspace Administrator',
-    description: 'Full control inside one tenant: users, roles, settings and all modules.',
-    permissions: ['*'],
-    is_system: true,
-  },
-  {
-    code: 'sales_director',
-    name: 'Sales Director',
-    description: 'Owns the revenue number, forecasts, pricing approvals and partner network.',
-    permissions: [...salesManager, 'users:read', 'roles:read', 'partners:approve', 'audit:read'],
-    is_system: true,
-  },
-  {
-    code: 'sales_manager',
-    name: 'Sales Manager',
-    description: 'Runs a team of reps: pipelines, approvals, targets and coaching.',
-    permissions: salesManager,
-    is_system: true,
-  },
-  {
-    code: 'sales_rep',
-    name: 'Sales Representative',
-    description: 'Works leads, accounts and opportunities; builds quotations.',
-    permissions: salesRep,
-    is_system: true,
-  },
-  {
-    code: 'finance_manager',
-    name: 'Finance Manager',
-    description: 'Billing, GST invoices, receipts, collections and revenue reporting.',
-    permissions: finance,
-    is_system: true,
-  },
-  {
-    code: 'project_manager',
-    name: 'Delivery Manager',
-    description: 'Implementation projects, milestones, resourcing and escalations.',
-    permissions: projectManager,
-    is_system: true,
-  },
-  {
-    code: 'support_agent',
-    name: 'Support Agent',
-    description: 'Tickets, SLA, AMC cover and customer communication.',
-    permissions: supportAgent,
-    is_system: true,
-  },
-  {
-    code: 'marketing_manager',
-    name: 'Marketing Manager',
-    description: 'Campaigns, segmentation, lead generation and attribution.',
-    permissions: marketing,
-    is_system: true,
-  },
-  {
-    code: 'partner_manager',
-    name: 'Partner Manager',
-    description: 'Partner onboarding, deal registration and commissions.',
-    permissions: partnerManager,
-    is_system: true,
-  },
-  {
-    code: 'analyst',
-    name: 'Business Analyst',
-    description: 'Read-only across the business with export rights.',
-    permissions: analyst,
-    is_system: true,
-  },
+  PLATFORM_ADMIN_ROLE,
+  TENANT_ADMIN_ROLE,
 ];
+
+export function bootstrapRolesForWorkspace(mode: 'internal' | 'saas'): RoleSeed[] {
+  return mode === 'internal' ? [PLATFORM_ADMIN_ROLE] : [TENANT_ADMIN_ROLE];
+}
 
 export const MODULE_ENTITLEMENTS = [
   'sales', 'commercial', 'finance', 'delivery', 'support', 'marketing',

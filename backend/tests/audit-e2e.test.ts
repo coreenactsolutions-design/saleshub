@@ -69,6 +69,71 @@ describe('FLO360 end-to-end audit workflows', () => {
     });
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
+
+    // Verify both COR and NIM boot with only their single administrator role and user
+    const corAdminTok = await loginWithOtp('shalv@coreenact.com', 'Flo360@123');
+    const corRoles0 = await req('GET', '/admin/roles', corAdminTok);
+    expect((corRoles0.body.data as any[]).map((r) => r.code)).toEqual(['platform_admin']);
+    const corUsers0 = await req('GET', '/admin/users', corAdminTok);
+    expect((corUsers0.body.data as any[]).map((u) => u.email)).toEqual(['shalv@coreenact.com']);
+
+    const nimAdminTok = await loginWithOtp('owner@nimbusretail.in', 'Flo360@123');
+    const nimRoles0 = await req('GET', '/admin/roles', nimAdminTok);
+    expect((nimRoles0.body.data as any[]).map((r) => r.code)).toEqual(['tenant_admin']);
+    const nimUsers0 = await req('GET', '/admin/users', nimAdminTok);
+    expect((nimUsers0.body.data as any[]).map((u) => u.email)).toEqual(['owner@nimbusretail.in']);
+
+    // Create custom roles & users via Admin API for multi-role e2e tests
+    const repPerms = [
+      'dashboard:read', 'leads:read', 'leads:write', 'leads:assign',
+      'accounts:read', 'accounts:write', 'contacts:*',
+      'opportunities:read', 'opportunities:write', 'tasks:read', 'tasks:write', 'tasks:assign',
+      'activities:*', 'products:read', 'quotations:read', 'quotations:write',
+      'orders:read', 'invoices:read', 'projects:read', 'tickets:read', 'tickets:write',
+      'campaigns:read', 'reports:read', 'portal:read',
+    ];
+    const mgrPerms = [
+      ...repPerms, 'leads:*', 'tasks:*', 'opportunities:reopen', 'opportunities:delete',
+      'quotations:approve', 'quotations:reverse', 'quotations:delete',
+      'orders:write', 'reports:export', 'approvals:*', 'partners:read', 'contracts:read',
+      'workflows:read', 'workflows:write',
+    ];
+    const finPerms = [
+      'dashboard:read', 'accounts:read', 'accounts:write', 'contacts:read', 'opportunities:read',
+      'tasks:read', 'tasks:write', 'tasks:assign', 'tasks:view_team', 'activities:read', 'activities:write',
+      'products:*', 'quotations:read', 'quotations:approve', 'orders:*', 'invoices:*', 'payments:*',
+      'contracts:*', 'reports:*', 'approvals:*', 'projects:read', 'audit:read',
+    ];
+    const supPerms = [
+      'dashboard:read', 'accounts:read', 'contacts:read', 'tickets:*', 'contracts:read',
+      'projects:read', 'tasks:read', 'tasks:write', 'activities:*', 'reports:read', 'portal:read',
+    ];
+
+    const addRole = async (tok: string, code: string, name: string, permissions: string[]) => {
+      const r = await req('POST', '/admin/roles', tok, { code, name, permissions });
+      expect(r.status).toBe(201);
+      return r.body.data.id as string;
+    };
+    const addUser = async (tok: string, email: string, fullName: string, roleId: string, title: string) => {
+      const u = await req('POST', '/admin/users', tok, {
+        email, fullName, roleId, title, password: 'Flo360@123',
+      });
+      expect(u.status).toBe(201);
+    };
+
+    const nimSalesRole = await addRole(nimAdminTok, 'sales_manager', 'Sales Manager', mgrPerms);
+    const nimFinRole = await addRole(nimAdminTok, 'finance_manager', 'Finance Manager', finPerms);
+    const nimSupRole = await addRole(nimAdminTok, 'support_agent', 'Support Executive', supPerms);
+    await addUser(nimAdminTok, 'sales@nimbusretail.in', 'Ishita Joshi', nimSalesRole, 'Head of Sales');
+    await addUser(nimAdminTok, 'finance@nimbusretail.in', 'Manish Patel', nimFinRole, 'Finance Manager');
+    await addUser(nimAdminTok, 'support@nimbusretail.in', 'Tanvi Sinha', nimSupRole, 'Support Executive');
+
+    const corRepRole = await addRole(corAdminTok, 'sales_rep', 'Sales Executive', repPerms);
+    const corDirRole = await addRole(corAdminTok, 'sales_director', 'Sales Director', [...mgrPerms, 'users:read', 'roles:read', 'partners:approve', 'audit:read']);
+    const corFinRole = await addRole(corAdminTok, 'finance_manager', 'Finance Controller', finPerms);
+    await addUser(corAdminTok, 'neha.kulkarni@coreenact.in', 'Neha Kulkarni', corRepRole, 'Account Executive');
+    await addUser(corAdminTok, 'priya.menon@coreenact.in', 'Priya Menon', corDirRole, 'Sales Director');
+    await addUser(corAdminTok, 'kavita.iyer@coreenact.in', 'Kavita Iyer', corFinRole, 'Finance Controller');
   }, 30000);
 
   afterAll(async () => {

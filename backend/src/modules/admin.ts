@@ -1,10 +1,11 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
 import { authenticate, loadContext, requireAnyPermission, requirePermission, signToken } from '../middleware/auth';
-import { DEFAULT_ROLES, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
+import { bootstrapRolesForWorkspace, can, isValidPermission, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import {
   getDbPlanSpec,
   getTenantEffectiveEntitlements,
@@ -62,12 +63,25 @@ router.post(
     const joiningDate = body.joiningDate ?? body.joining_date ?? null;
     const employmentStatus = body.employmentStatus ?? body.employment_status ?? 'active';
 
-    if (!email || !roleId) throw badRequest('Email and role are required');
-    const role = await one<{ id: string }>(
-      'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    const cleanFullName = fullName !== undefined && fullName !== null ? String(fullName).trim() : '';
+    const trimmedPassword = password !== undefined && password !== null ? String(password).trim() : '';
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw badRequest('A valid email address is required');
+    }
+    if (!roleId) throw badRequest('Email and role are required');
+    if (trimmedPassword && trimmedPassword.length < 8) {
+      throw badRequest('Initial password must be at least 8 characters');
+    }
+    const role = await one<{ id: string; code: string }>(
+      'SELECT id, code FROM roles WHERE id = $1 AND tenant_id = $2',
       [roleId, req.ctx.tenantId],
     );
     if (!role) throw badRequest('Role not found in this workspace');
+    if (role.code === 'platform_admin' && !req.ctx.isPlatformAdmin) {
+      throw forbidden('Only a platform administrator can assign the Platform Administrator role');
+    }
 
     if (joiningDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(joiningDate))) {
       throw badRequest('joining_date must be YYYY-MM-DD');
@@ -85,15 +99,18 @@ router.post(
     }
 
     const created = await withTransaction(async (client) => {
-      let user = await client.query('SELECT * FROM users WHERE lower(email) = lower($1)', [email]);
+      let user = await client.query('SELECT * FROM users WHERE lower(email) = lower($1)', [cleanEmail]);
+      let generatedInitialPassword: string | null = null;
       if (!user.rows[0]) {
-        const tempPassword = password ?? `Welcome@${Math.random().toString(36).slice(2, 8)}`;
+        const tempPassword = trimmedPassword || `Flo!${crypto.randomBytes(6).toString('base64url')}`;
+        if (!trimmedPassword) generatedInitialPassword = tempPassword;
         const hash = await bcrypt.hash(tempPassword, 10);
+        const resolvedName = cleanFullName || cleanEmail.split('@')[0];
         user = await client.query(
           `INSERT INTO users (email, full_name, password_hash, mobile, avatar_initials)
            VALUES (lower($1), $2, $3, $4, $5) RETURNING *`,
-          [email, fullName ?? email.split('@')[0], hash, mobile ?? null,
-           (fullName ?? email).split(' ').map((s: string) => s[0]).join('').slice(0, 2).toUpperCase()],
+          [cleanEmail, resolvedName, hash, mobile ?? null,
+           resolvedName.split(/\s+/).map((s: string) => s[0]).join('').slice(0, 2).toUpperCase()],
         );
       }
       const existing = await client.query(
@@ -136,7 +153,12 @@ router.post(
           summary: `Added ${user.rows[0].full_name} to the workspace` },
         client,
       );
-      return { ...membership.rows[0], email: user.rows[0].email, full_name: user.rows[0].full_name };
+      return {
+        ...membership.rows[0],
+        email: user.rows[0].email,
+        full_name: user.rows[0].full_name,
+        ...(generatedInitialPassword ? { initial_password: generatedInitialPassword } : {}),
+      };
     });
     res.status(201).json({ data: created });
   }),
@@ -155,11 +177,14 @@ router.patch(
     const employmentStatus = body.employmentStatus !== undefined ? body.employmentStatus : body.employment_status;
 
     if (roleId) {
-      const role = await one<{ id: string }>(
-        'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
+      const role = await one<{ id: string; code: string }>(
+        'SELECT id, code FROM roles WHERE id = $1 AND tenant_id = $2',
         [roleId, req.ctx.tenantId],
       );
       if (!role) throw badRequest('Role not found in this workspace');
+      if (role.code === 'platform_admin' && !req.ctx.isPlatformAdmin) {
+        throw forbidden('Only a platform administrator can assign the Platform Administrator role');
+      }
     }
     if (joiningDate !== undefined && joiningDate !== null && joiningDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(String(joiningDate))) {
       throw badRequest('joining_date must be YYYY-MM-DD');
@@ -301,13 +326,34 @@ router.delete(
 );
 
 /* -------------------------------- ROLES ------------------------------- */
+function validateRolePermissions(rawPermissions: unknown, actorPermissions: string[]): string[] {
+  if (!Array.isArray(rawPermissions) || rawPermissions.length === 0) {
+    throw badRequest('At least one permission is required');
+  }
+  const normalized = Array.from(
+    new Set(rawPermissions.map((p) => String(p ?? '').trim()).filter(Boolean)),
+  );
+  if (normalized.length === 0) {
+    throw badRequest('At least one permission is required');
+  }
+  for (const perm of normalized) {
+    if (!isValidPermission(perm)) {
+      throw badRequest(`Invalid permission: ${perm}`);
+    }
+    if (!can(actorPermissions, perm)) {
+      throw forbidden(`You cannot grant permission "${perm}" that your own role does not hold`);
+    }
+  }
+  return normalized;
+}
+
 router.get(
   '/roles',
   requirePermission('roles:read'),
   asyncHandler(async (req, res) => {
     const rows = await query(
       `SELECT r.*, (SELECT COUNT(*)::int FROM tenant_users tu WHERE tu.role_id = r.id) AS user_count
-         FROM roles r WHERE r.tenant_id = $1 OR r.tenant_id IS NULL ORDER BY r.is_system DESC, r.name`,
+         FROM roles r WHERE r.tenant_id = $1 ORDER BY r.is_system DESC, r.name`,
       [req.ctx.tenantId],
     );
     res.json({ data: rows, meta: { modules: MODULES } });
@@ -319,13 +365,35 @@ router.post(
   requirePermission('roles:write'),
   asyncHandler(async (req, res) => {
     const { name, description, permissions, code } = req.body ?? {};
-    if (!name || !Array.isArray(permissions)) throw badRequest('Name and permissions are required');
-    const roleCode = code ?? name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const row = await one(
-      `INSERT INTO roles (tenant_id, code, name, description, permissions)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [req.ctx.tenantId, roleCode, name, description ?? null, permissions],
+    const cleanName = String(name ?? '').trim();
+    if (!cleanName) throw badRequest('Role name is required');
+    const cleanPermissions = validateRolePermissions(permissions, req.ctx.permissions);
+    const cleanDescription = description !== undefined && description !== null ? String(description).trim() || null : null;
+    const rawCode = code ? String(code).trim() : cleanName;
+    const roleCode = rawCode.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `role_${Date.now()}`;
+
+    const duplicate = await one<{ id: string }>(
+      'SELECT id FROM roles WHERE tenant_id = $1 AND code = $2',
+      [req.ctx.tenantId, roleCode],
     );
+    if (duplicate) {
+      throw conflict(`A role with code "${roleCode}" already exists in this workspace`);
+    }
+
+    const row = await one<{ id: string; name: string; code: string }>(
+      `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
+       VALUES ($1,$2,$3,$4,$5,false) RETURNING *`,
+      [req.ctx.tenantId, roleCode, cleanName, cleanDescription, cleanPermissions],
+    );
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'roles',
+      entityId: row!.id,
+      action: 'create',
+      summary: `Created role ${cleanName}`,
+    });
     res.status(201).json({ data: row });
   }),
 );
@@ -334,19 +402,96 @@ router.patch(
   '/roles/:id',
   requirePermission('roles:write'),
   asyncHandler(async (req, res) => {
-    const { name, description, permissions } = req.body ?? {};
-    const row = await one(
-      `UPDATE roles SET name = COALESCE($3, name), description = COALESCE($4, description),
-              permissions = COALESCE($5, permissions)
-        WHERE id = $1 AND tenant_id = $2 RETURNING *`,
-      [req.params.id, req.ctx.tenantId, name ?? null, description ?? null, permissions ?? null],
+    if (!UUID_RE.test(req.params.id)) throw badRequest('Invalid role ID');
+    const existing = await one<{ id: string; name: string; is_system: boolean }>(
+      'SELECT id, name, is_system FROM roles WHERE id = $1 AND tenant_id = $2',
+      [req.params.id, req.ctx.tenantId],
     );
-    if (!row) throw notFound('Role not found. Built-in roles can be copied, not edited.');
+    if (!existing) throw notFound('Role not found in this workspace');
+    if (existing.is_system) {
+      throw conflict('The workspace administrator role cannot be modified.');
+    }
+
+    const { name, description, permissions } = req.body ?? {};
+    const cleanName = name !== undefined ? String(name).trim() : undefined;
+    if (cleanName !== undefined && !cleanName) {
+      throw badRequest('Role name cannot be empty');
+    }
+    const cleanDescription = description !== undefined ? (String(description ?? '').trim() || null) : undefined;
+    const cleanPermissions = permissions !== undefined
+      ? validateRolePermissions(permissions, req.ctx.permissions)
+      : undefined;
+
+    const row = await one(
+      `UPDATE roles
+          SET name = COALESCE($3, name),
+              description = CASE WHEN $4::boolean THEN $5 ELSE description END,
+              permissions = COALESCE($6, permissions)
+        WHERE id = $1 AND tenant_id = $2 AND is_system = false
+        RETURNING *`,
+      [
+        req.params.id,
+        req.ctx.tenantId,
+        cleanName ?? null,
+        cleanDescription !== undefined,
+        cleanDescription ?? null,
+        cleanPermissions ?? null,
+      ],
+    );
+    if (!row) throw notFound('Role not found in this workspace');
     await recordAudit({
-      tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-      entity: 'roles', entityId: req.params.id, action: 'update', summary: `Updated role ${name ?? ''}`,
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'roles',
+      entityId: req.params.id,
+      action: 'update',
+      summary: `Updated role ${cleanName ?? existing.name}`,
     });
     res.json({ data: row });
+  }),
+);
+
+router.delete(
+  '/roles/:id',
+  requirePermission('roles:write'),
+  asyncHandler(async (req, res) => {
+    if (!UUID_RE.test(req.params.id)) throw badRequest('Invalid role ID');
+    await withTransaction(async (client) => {
+      const roleRes = await client.query<{ id: string; name: string; is_system: boolean }>(
+        'SELECT id, name, is_system FROM roles WHERE id = $1 AND tenant_id = $2 FOR UPDATE',
+        [req.params.id, req.ctx.tenantId],
+      );
+      const role = roleRes.rows[0];
+      if (!role) throw notFound('Role not found in this workspace');
+      if (role.is_system) {
+        throw conflict('The workspace administrator role cannot be deleted.');
+      }
+      const usage = await client.query<{ cnt: number }>(
+        'SELECT COUNT(*)::int AS cnt FROM tenant_users WHERE tenant_id = $1 AND role_id = $2',
+        [req.ctx.tenantId, role.id],
+      );
+      const assignedCount = usage.rows[0]?.cnt ?? 0;
+      if (assignedCount > 0) {
+        throw conflict(
+          `Cannot delete "${role.name}" while ${assignedCount} member${assignedCount === 1 ? ' is' : 's are'} assigned to it. Reassign those members first.`,
+        );
+      }
+      await client.query('DELETE FROM roles WHERE id = $1 AND tenant_id = $2', [role.id, req.ctx.tenantId]);
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'roles',
+          entityId: role.id,
+          action: 'delete',
+          summary: `Deleted role ${role.name}`,
+        },
+        client,
+      );
+    });
+    res.status(204).send();
   }),
 );
 
@@ -387,20 +532,29 @@ router.post(
       const defaultLogoUrl = typeof req.body?.logoUrl === 'string' && req.body.logoUrl.trim()
         ? req.body.logoUrl.trim()
         : '/assets/aistudio/coreenact-logo_bfc38e0e.png';
+      const resolvedMode: 'internal' | 'saas' = mode === 'internal' ? 'internal' : 'saas';
       const tenant = await client.query(
         `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status, settings)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9::jsonb) RETURNING *`,
-        [code, name, legalName ?? name, mode ?? 'saas', planSpec.code, gstin ?? null,
+        [code, name, legalName ?? name, resolvedMode, planSpec.code, gstin ?? null,
          stateCode ?? '29', name.slice(0, 2).toUpperCase(),
-         JSON.stringify({ fiscal_year_start: '04-01', invoice_prefix: 'INV', logo_url: defaultLogoUrl })],
+         JSON.stringify({
+           fiscal_year_start: '04-01',
+           invoice_prefix: 'INV',
+           logo_url: defaultLogoUrl,
+           migrations: { remove_predefined_users_roles_2026_12_15: true },
+         })],
       );
       const tenantId = tenant.rows[0].id;
-      for (const role of DEFAULT_ROLES) {
-        await client.query(
+      const bootstrapRoles = bootstrapRolesForWorkspace(resolvedMode);
+      let adminRoleId: string | null = null;
+      for (const role of bootstrapRoles) {
+        const insertedRole = await client.query<{ id: string }>(
           `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
-           VALUES ($1,$2,$3,$4,$5,true)`,
+           VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
           [tenantId, role.code, role.name, role.description, role.permissions],
         );
+        adminRoleId = insertedRole.rows[0]?.id ?? adminRoleId;
       }
       await client.query(
         `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, mrr, status, renews_on)
@@ -408,10 +562,7 @@ router.post(
         [tenantId, planSpec.code, modules ?? planSpec.modules, planSpec.seats, planSpec.mrr],
       );
       let createdNewUser = false;
-      if (adminEmail) {
-        const adminRole = await client.query(
-          `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin'`, [tenantId],
-        );
+      if (adminEmail && adminRoleId) {
         let user = await client.query('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]);
         if (!user.rows[0]) {
           const hash = await bcrypt.hash(chosenPassword, 10);
@@ -425,7 +576,7 @@ router.post(
         await client.query(
           `INSERT INTO tenant_users (tenant_id, user_id, role_id, title, status)
            VALUES ($1,$2,$3,'Workspace Owner','active')`,
-          [tenantId, user.rows[0].id, adminRole.rows[0].id],
+          [tenantId, user.rows[0].id, adminRoleId],
         );
         await client.query('UPDATE subscriptions SET seats_used = 1 WHERE tenant_id = $1', [tenantId]);
       }
@@ -1037,6 +1188,7 @@ router.get(
     if (!req.ctx.isPlatformAdmin) throw forbidden('Super Admin access required');
     const rows = await query(
       `SELECT dr.id, dr.full_name, dr.email, dr.phone, dr.company_name, dr.team_size,
+              dr.requested_plan, dr.billing_cycle,
               dr.focus_area, dr.notes, dr.status, dr.assigned_tenant_id, dr.assigned_role_id,
               dr.reviewed_by, dr.reviewed_at, dr.rejection_reason, dr.created_user_id, dr.created_at,
               t.name AS assigned_tenant_name, r.name AS assigned_role_name,
@@ -1048,7 +1200,7 @@ router.get(
         ORDER BY CASE WHEN dr.status = 'pending' THEN 0 ELSE 1 END, dr.created_at DESC`,
     );
     const workspaces = await query(
-      `SELECT id, name, code, mode, plan FROM tenants WHERE status = 'active' ORDER BY mode DESC, name`,
+      `SELECT id, name, code, mode, plan FROM tenants WHERE status IN ('active', 'trial') ORDER BY mode DESC, name`,
     );
     const roles = await query(
       `SELECT id, tenant_id, code, name FROM roles ORDER BY is_system DESC, name`,
@@ -1089,54 +1241,47 @@ router.post(
           `INSERT INTO tenants (code, name, legal_name, mode, plan, state_code, logo_initials, status, trial_ends_on, settings)
            VALUES ($1,$2,$3,'saas',$4,'29',$5,'trial', CURRENT_DATE + ($6::int * INTERVAL '1 day'), $7::jsonb) RETURNING id`,
           [uniqueCode, wsName, wsName, planSpec.code, wsName.slice(0, 2).toUpperCase(), trialDays,
-           JSON.stringify({ fiscal_year_start: '04-01', invoice_prefix: 'INV', logo_url: '/assets/aistudio/coreenact-logo_bfc38e0e.png' })],
+           JSON.stringify({
+             fiscal_year_start: '04-01',
+             invoice_prefix: 'INV',
+             logo_url: '/assets/aistudio/coreenact-logo_bfc38e0e.png',
+             migrations: { remove_predefined_users_roles_2026_12_15: true },
+           })],
         );
         targetTenantId = tRes.rows[0].id;
-        for (const role of DEFAULT_ROLES) {
-          await client.query(
+        for (const role of bootstrapRolesForWorkspace('saas')) {
+          const inserted = await client.query<{ id: string }>(
             `INSERT INTO roles (tenant_id, code, name, description, permissions, is_system)
-             VALUES ($1,$2,$3,$4,$5,true)`,
+             VALUES ($1,$2,$3,$4,$5,true) RETURNING id`,
             [targetTenantId, role.code, role.name, role.description, role.permissions],
           );
+          targetRoleId = inserted.rows[0]?.id ?? targetRoleId;
         }
         await client.query(
           `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, status, mrr, billing_cycle, renews_on)
            VALUES ($1,$2,$3,$4,0,'trialing',$5,$6, CURRENT_DATE + ($7::int * INTERVAL '1 day'))`,
           [targetTenantId, planSpec.code, planSpec.modules, planSpec.seats, planSpec.mrr, billingCycle, trialDays],
         );
-        const adminRole = await client.query<{ id: string }>(
-          `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'tenant_admin' LIMIT 1`,
-          [targetTenantId],
-        );
-        targetRoleId = adminRole.rows[0]?.id ?? null;
       }
 
       if (targetRoleId) {
         const validRole = await client.query<{ id: string }>(
-          'SELECT id FROM roles WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)',
+          'SELECT id FROM roles WHERE id = $1 AND tenant_id = $2',
           [targetRoleId, targetTenantId],
         );
         if (!validRole.rows[0]) {
           throw badRequest('Selected role does not belong to the target workspace');
         }
       } else {
-        const defaultRole = await client.query<{ id: string }>(
+        const fallbackRole = await client.query<{ id: string }>(
           `SELECT id FROM roles
-            WHERE tenant_id = $1 AND code IN ('sales_director', 'sales_manager', 'tenant_admin', 'account_executive')
-            ORDER BY CASE code WHEN 'sales_director' THEN 0 WHEN 'sales_manager' THEN 1 WHEN 'tenant_admin' THEN 2 ELSE 3 END
+            WHERE tenant_id = $1
+            ORDER BY is_system ASC, created_at ASC
             LIMIT 1`,
           [targetTenantId],
         );
-        if (defaultRole.rows[0]) {
-          targetRoleId = defaultRole.rows[0].id;
-        } else {
-          const anyRole = await client.query<{ id: string }>(
-            'SELECT id FROM roles WHERE tenant_id = $1 OR tenant_id IS NULL LIMIT 1',
-            [targetTenantId],
-          );
-          if (!anyRole.rows[0]) throw badRequest('No role found for the selected workspace');
-          targetRoleId = anyRole.rows[0].id;
-        }
+        if (!fallbackRole.rows[0]) throw badRequest('No role found for the selected workspace');
+        targetRoleId = fallbackRole.rows[0].id;
       }
 
       let userRes = await client.query('SELECT * FROM users WHERE lower(email) = lower($1)', [reg.email]);
