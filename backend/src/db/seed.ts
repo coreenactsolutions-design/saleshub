@@ -1159,7 +1159,7 @@ export async function seedAll(
     modules: MODULE_ENTITLEMENTS,
     mrr: 0, scale: 14, empty: true,
     users: [
-      { email: 'shalv@coreenact.in', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },
+      { email: 'shalv@coreenact.com', name: 'Shalv Sharma', role: 'platform_admin', title: 'Founder & Platform Owner' },
       { email: 'priya.menon@coreenact.in', name: 'Priya Menon', role: 'sales_director', title: 'Sales Director' },
       { email: 'arjun.nair@coreenact.in', name: 'Arjun Nair', role: 'sales_manager', title: 'Regional Sales Manager' },
       { email: 'neha.kulkarni@coreenact.in', name: 'Neha Kulkarni', role: 'sales_rep', title: 'Enterprise Account Executive' },
@@ -1202,11 +1202,11 @@ export async function seedAll(
   });
 
   // The internal workspace owner is also the platform administrator.
-  await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.in'");
+  await activeDb.query("UPDATE users SET is_platform_admin = true WHERE email = 'shalv@coreenact.com'");
 
   // Provision Coreenact Solutions Google Sheets connectivity with shalv.kumar@byteeit.com
   const corRes = await activeDb.query<{ id: string }>("SELECT id FROM tenants WHERE code = 'COR' LIMIT 1");
-  const shalvRes = await activeDb.query<{ id: string }>("SELECT id FROM users WHERE lower(email) = 'shalv@coreenact.in' LIMIT 1");
+  const shalvRes = await activeDb.query<{ id: string }>("SELECT id FROM users WHERE lower(email) = 'shalv@coreenact.com' LIMIT 1");
   if (corRes.rows[0]?.id) {
     const corId = corRes.rows[0].id;
     await activeDb.query(
@@ -1282,7 +1282,7 @@ export async function seedAll(
 
   console.log('[seed] complete');
   console.log('[seed] demo sign-ins (password Flo360@123):');
-  console.log('  shalv@coreenact.in        platform admin / internal workspace');
+  console.log('  shalv@coreenact.com       platform admin / internal workspace');
   console.log('  priya.menon@coreenact.in  sales director');
   console.log('  kavita.iyer@coreenact.in  finance manager');
   console.log('  ananya.das@coreenact.in   support agent');

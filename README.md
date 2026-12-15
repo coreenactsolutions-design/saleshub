@@ -61,7 +61,7 @@ one-click demo personas, and `http://localhost:5173/login?demo=<email>` signs st
 
 | Email | Persona | What you see |
 | --- | --- | --- |
-| `shalv@coreenact.in` | Platform administrator, internal CRM | Everything, all tenants, platform admin |
+| `shalv@coreenact.com` | Platform administrator, internal CRM | Everything, all tenants, platform admin |
 | `priya.menon@coreenact.in` | Sales director | Pipeline, forecasts, approvals, partner network |
 | `neha.kulkarni@coreenact.in` | Sales representative | Own leads, accounts, opportunities, quotations |
 | `kavita.iyer@coreenact.in` | Finance manager | GST invoices, receipts, ageing, collections |
@@ -186,7 +186,7 @@ Base path `/api/v1`. Bearer token from `POST /auth/login`.
 ```bash
 TOKEN=$(curl -s -X POST localhost:4000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"shalv@coreenact.in","password":"Peoplehub@123"}' | jq -r .data.token)
+  -d '{"email":"shalv@coreenact.com","password":"Peoplehub@123"}' | jq -r .data.token)
 
 curl -s localhost:4000/api/v1/dashboard -H "Authorization: Bearer $TOKEN"
 curl -s "localhost:4000/api/v1/leads?status=qualified&page=1&pageSize=25" -H "Authorization: Bearer $TOKEN"

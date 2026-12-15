@@ -76,7 +76,7 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
     );
     if (!existingCor.length) {
-      const adminTok = await login('shalv@coreenact.in');
+      const adminTok = await login('shalv@coreenact.com');
       const bootQ = await req('POST', '/quotations', adminTok, {
         title: 'Bootstrap Workspace Account',
         items: [{ description: 'Initial Suite', quantity: 1, unit_price: 10000, gst_rate: 18 }],
@@ -96,7 +96,7 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
   }, 15000);
 
   it('enforces multi-level quotation approval, self-approval block, OOO delegation, and SLA escalation', async () => {
-    const adminToken = await login('shalv@coreenact.in');
+    const adminToken = await login('shalv@coreenact.com');
     const repToken = await login('neha.kulkarni@coreenact.in');
     const dirToken = await login('priya.menon@coreenact.in');
     const finToken = await login('kavita.iyer@coreenact.in');
@@ -659,7 +659,7 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
   }, 20000);
 
   it('exposes offline OAuth readiness flags on Google Sheets status and validates code exchange', async () => {
-    const adminToken = await login('shalv@coreenact.in');
+    const adminToken = await login('shalv@coreenact.com');
     const statusRes = await req('GET', '/integrations/google/status', adminToken);
     expect(statusRes.status).toBe(200);
     expect(typeof statusRes.body.data.server_code_exchange_enabled).toBe('boolean');

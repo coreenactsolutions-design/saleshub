@@ -82,7 +82,7 @@ describe('FLO360 Google Sheets Integration (Two-Way, Approval-Controlled)', () =
     adminToken = loginAdmin.token;
     tenantId = loginAdmin.tenant.id;
 
-    const loginOther = await loginStep1('shalv@coreenact.in');
+    const loginOther = await loginStep1('shalv@coreenact.com');
     secondTenantToken = loginOther.token;
   }, 30000);
 

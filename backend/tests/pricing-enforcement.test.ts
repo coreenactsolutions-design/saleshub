@@ -89,7 +89,7 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
   });
 
   it('allows Super Admin to live-update pricing, user limits, features, and AI credits without redeploying and blocks non-admins', async () => {
-    const platToken = (await loginWithOtp('shalv@coreenact.in')).token;
+    const platToken = (await loginWithOtp('shalv@coreenact.com')).token;
 
     // Provision a Starter SaaS tenant with a non-super-admin workspace owner
     const provision = await req('POST', '/admin/tenants', platToken, {
@@ -135,7 +135,7 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
   });
 
   it('enforces backend feature gates (Google Sheets & AI) for Starter vs Growth vs 14-day Trial workspaces', async () => {
-    const platToken = (await loginWithOtp('shalv@coreenact.in')).token;
+    const platToken = (await loginWithOtp('shalv@coreenact.com')).token;
 
     const starterToken = (await loginWithOtp('owner@startertest.in', 'Welcome@123')).token;
 

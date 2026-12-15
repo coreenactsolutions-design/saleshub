@@ -1425,6 +1425,17 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       );
     `);
 
+  // Idempotently migrate primary platform admin email to shalv@coreenact.com
+  await candidate.query(`
+    UPDATE users
+       SET email = 'shalv@coreenact.com',
+           updated_at = now()
+     WHERE lower(email) = 'shalv@coreenact.in'
+       AND NOT EXISTS (
+         SELECT 1 FROM users WHERE lower(email) = 'shalv@coreenact.com'
+       )
+  `);
+
   // Idempotently seed commercial pricing plans and add-ons (never overwrites Super Admin edits)
   await ensurePricingCatalogSeeded(candidate);
 
@@ -1439,7 +1450,7 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
          FROM users u
          JOIN tenant_users tu ON tu.user_id = u.id
         WHERE tu.tenant_id = $1
-        ORDER BY (lower(u.email) = 'shalv@coreenact.in') DESC, tu.created_at ASC
+        ORDER BY (lower(u.email) = 'shalv@coreenact.com') DESC, tu.created_at ASC
         LIMIT 1`,
       [corId],
     );

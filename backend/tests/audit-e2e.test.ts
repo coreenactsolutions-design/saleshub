@@ -137,7 +137,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   });
 
   it('enforces tenant plan seats, role scoping on registrations, and syncs seats_used on disable/delete', async () => {
-    const platToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
+    const platToken = await loginWithOtp('shalv@coreenact.com', 'Flo360@123');
 
     const provision = await req('POST', '/admin/tenants', platToken, {
       name: 'Audit Test Workspace',
@@ -440,7 +440,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   });
 
   it('validates project milestones, support SLA preservation, marketing consent + dispatch, partner deals, and portal', async () => {
-    const corToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
+    const corToken = await loginWithOtp('shalv@coreenact.com', 'Flo360@123');
 
     const corMe = await req('GET', '/auth/me', corToken);
     expect(corMe.status).toBe(200);
@@ -664,7 +664,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     expect(qDeletedGet.status).toBe(404);
 
     // 2. Invoice rights & approval basis + Credit Note reversal + Payment unallocation
-    const corAdminToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
+    const corAdminToken = await loginWithOtp('shalv@coreenact.com', 'Flo360@123');
 
     const clerkRoleRes = await req('POST', '/admin/roles', corAdminToken, {
       code: 'billing_clerk_audit',
