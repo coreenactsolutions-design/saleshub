@@ -2,19 +2,19 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowUpRight, Calendar, Check, Clock, Columns3, Edit3, Filter,
+  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Calendar, Check, Clock, Columns3, Edit3, Filter,
   LayoutList, Mail, MessageSquare, MoreHorizontal, Paperclip, RefreshCw, Search, SlidersHorizontal,
   Sparkles, Users, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
-import { Avatar, Badge, KpiCard, Modal, Spinner, useToast } from '@/components/ui/Primitives';
+import { Avatar, Badge, KpiCard, Modal, Progress, Spinner, useToast } from '@/components/ui/Primitives';
 import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
-import { fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
+import { dateTime, fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 
 const HEATMAP_SLOTS = ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
 
@@ -68,11 +68,11 @@ function originMeta(origin?: string) {
 function ActivityHeatmap({
   activities,
   recentAudit,
-  onOpenActivities,
+  onOpenActivityPopup,
 }: {
   activities: any[];
   recentAudit: any[];
-  onOpenActivities: (activityId?: string) => void;
+  onOpenActivityPopup: (opts?: { activityId?: string; dateStr?: string; day?: number; slot?: string }) => void;
 }) {
   const [hoverCell, setHoverCell] = useState<{ day: number; slot: string; count: number; activitySubject?: string } | null>(null);
 
@@ -140,6 +140,7 @@ function ActivityHeatmap({
         const matched = cellActivity.get(k) ?? dayActivity.get(d.dateStr);
         return {
           day: d.label,
+          dateStr: d.dateStr,
           slot,
           level,
           count,
@@ -156,11 +157,11 @@ function ActivityHeatmap({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onOpenActivities()}
+      onClick={() => onOpenActivityPopup()}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onOpenActivities();
+          onOpenActivityPopup();
         }
       }}
       className="card card-pad card-hover flex flex-col justify-between cursor-pointer"
@@ -197,7 +198,12 @@ function ActivityHeatmap({
                     key={`${rIdx}-${cIdx}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onOpenActivities(cell.activityId);
+                      onOpenActivityPopup({
+                        activityId: cell.activityId,
+                        dateStr: cell.dateStr,
+                        day: cell.day,
+                        slot: cell.slot,
+                      });
                     }}
                     onMouseEnter={() =>
                       setHoverCell({
@@ -212,8 +218,8 @@ function ActivityHeatmap({
                     style={{ height: 18, background: bg }}
                     title={
                       cell.activitySubject
-                        ? `${monthName} ${cell.day} · ${cell.slot}: ${cell.activitySubject} (Click to view)`
-                        : `${monthName} ${cell.day} · ${cell.slot}: ${cell.count} activities (Click to view)`
+                        ? `${monthName} ${cell.day} · ${cell.slot}: ${cell.activitySubject} (Click to preview)`
+                        : `${monthName} ${cell.day} · ${cell.slot}: ${cell.count} activities (Click to preview)`
                     }
                   />
                 );
@@ -260,6 +266,13 @@ export default function Dashboard() {
   const [leadSearch, setLeadSearch] = useState('');
   const [showAllLeadActions, setShowAllLeadActions] = useState(false);
   const [emailTarget, setEmailTarget] = useState<{ id: string; title: string } | null>(null);
+  const [activityModal, setActivityModal] = useState<{
+    activityId?: string | null;
+    dateStr?: string;
+    day?: number;
+    slot?: string;
+  } | null>(null);
+  const [dueTaskPreview, setDueTaskPreview] = useState<any | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard'],
@@ -286,8 +299,20 @@ export default function Dashboard() {
 
   const activitiesRes = useQuery({
     queryKey: ['dashboard-activities'],
-    enabled: tab !== 'workday',
+    enabled: tab !== 'workday' || Boolean(activityModal),
     queryFn: () => api<{ data: any[] }>('/activities?pageSize=40'),
+  });
+
+  const activityDetailRes = useQuery({
+    queryKey: ['dashboard-activity-detail', activityModal?.activityId],
+    enabled: Boolean(activityModal?.activityId),
+    queryFn: () => api<{ data: any }>(`/activities/${activityModal?.activityId}`),
+  });
+
+  const dueTaskDetailRes = useQuery({
+    queryKey: ['dashboard-task-detail', dueTaskPreview?.id],
+    enabled: Boolean(dueTaskPreview?.id),
+    queryFn: () => api<{ data: any }>(`/tasks/${dueTaskPreview?.id}`),
   });
 
   const teamRes = useQuery({
@@ -1249,8 +1274,13 @@ export default function Dashboard() {
             <ActivityHeatmap
               activities={activitiesRes.data?.data ?? []}
               recentAudit={d.recent_activity ?? []}
-              onOpenActivities={(activityId) =>
-                navigate(activityId ? `/activities?id=${activityId}` : '/activities')
+              onOpenActivityPopup={(opts) =>
+                setActivityModal({
+                  activityId: opts?.activityId ?? null,
+                  dateStr: opts?.dateStr,
+                  day: opts?.day,
+                  slot: opts?.slot,
+                })
               }
             />
 
@@ -1557,20 +1587,44 @@ export default function Dashboard() {
           </div>
 
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))' }}>
-            <div className="card card-pad card-hover">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActivityModal({ activityId: null })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setActivityModal({ activityId: null });
+                }
+              }}
+              className="card card-pad card-hover cursor-pointer"
+            >
               <div className="flex items-center justify-between mb-3">
-                <Link to="/activities" className="text-[15px] font-semibold hover:underline flex items-center gap-1.5">
+                <div className="text-[15px] font-semibold flex items-center gap-1.5">
                   Activities due <ArrowUpRight size={14} className="muted" />
-                </Link>
-                <Link to="/activities" className="text-[12px] font-medium hover:underline">All activities</Link>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActivityModal({ activityId: null });
+                  }}
+                  className="text-[12px] font-medium hover:underline"
+                >
+                  All activities
+                </button>
               </div>
               {d.my_tasks?.length ? (
                 <div className="space-y-1">
                   {d.my_tasks.map((t: any) => (
-                    <Link
+                    <button
                       key={t.id}
-                      to={`/tasks?id=${t.id}`}
-                      className="flex items-start gap-2.5 py-2 px-2 -mx-2 rounded-lg hover:bg-black/[0.02] transition-colors"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDueTaskPreview(t);
+                      }}
+                      className="w-full text-left flex items-start gap-2.5 py-2 px-2 -mx-2 rounded-lg hover:bg-black/[0.02] transition-colors cursor-pointer"
                       style={{ borderBottom: '1px solid var(--line)' }}
                     >
                       <div className="min-w-0 flex-1">
@@ -1582,13 +1636,13 @@ export default function Dashboard() {
                       <div className="text-[11px] muted whitespace-nowrap mono">
                         {t.due_at ? relative(t.due_at) : '—'}
                       </div>
-                    </Link>
+                    </button>
                   ))}
                 </div>
               ) : (
-                <Link to="/activities" className="block text-[13px] muted py-6 text-center hover:underline">
-                  No open activities. Clean slate.
-                </Link>
+                <div className="text-[13px] muted py-6 text-center">
+                  No open activities. Click to view all activities.
+                </div>
               )}
             </div>
 
@@ -1800,6 +1854,201 @@ export default function Dashboard() {
         entityId={emailTarget?.id ?? null}
         entityTitle={emailTarget?.title}
       />
+
+      {/* Activity Pop Card Modal — preview first, then option to route */}
+      <Modal
+        open={Boolean(activityModal)}
+        title={
+          activityModal?.activityId
+            ? (activityDetailRes.data?.data?.subject ?? 'Activity details')
+            : activityModal?.day && activityModal?.slot
+              ? `Activity · ${new Date().toLocaleDateString('en-US', { month: 'short' })} ${activityModal.day} (${activityModal.slot})`
+              : 'Logged Activities'
+        }
+        onClose={() => setActivityModal(null)}
+        width={600}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" onClick={() => setActivityModal(null)}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const targetId = activityModal?.activityId;
+                setActivityModal(null);
+                navigate(targetId ? `/activities?id=${targetId}` : '/activities');
+              }}
+            >
+              {activityModal?.activityId ? 'Open in Activities' : 'Go to Activities'}
+              <ArrowUpRight size={13} />
+            </button>
+          </>
+        }
+      >
+        {activityModal?.activityId ? (
+          activityDetailRes.isLoading ? (
+            <Spinner label="Loading activity details" />
+          ) : activityDetailRes.data?.data ? (
+            (() => {
+              const act = activityDetailRes.data.data;
+              return (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setActivityModal((prev) => (prev ? { ...prev, activityId: null } : null))}
+                    >
+                      <ArrowLeft size={13} /> All logged activities
+                    </button>
+                    <span className="mono text-[12px] muted">{act.code ?? 'Activity'}</span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Badge value={act.type} />
+                    <Badge value={act.status} />
+                    {act.direction ? <Badge value={act.direction} /> : null}
+                    {act.visibility ? <Badge value={act.visibility} /> : null}
+                  </div>
+
+                  {act.notes ? (
+                    <div className="p-3 rounded-xl text-[13px] leading-relaxed" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                      {act.notes}
+                    </div>
+                  ) : null}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] p-3.5 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                    <div><span className="muted">Owner:</span> <strong>{act.owner_name ?? '—'}</strong></div>
+                    <div><span className="muted">Scheduled / Logged:</span> <strong className="mono">{dateTime(act.due_at ?? act.created_at)}</strong></div>
+                    <div><span className="muted">Duration:</span> <strong className="mono">{act.duration_mins ?? 0} mins</strong></div>
+                    <div>
+                      <span className="muted">Linked Record:</span>{' '}
+                      <strong>{act.account_name ?? act.opportunity_name ?? (act.lead_code ? `Lead ${act.lead_code}` : '—')}</strong>
+                    </div>
+                    <div><span className="muted">Outcome:</span> <strong>{act.outcome ?? '—'}</strong></div>
+                    <div><span className="muted">Next Action:</span> <strong>{act.next_action ?? '—'}</strong></div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="py-8 text-center text-[13px] muted">
+              Could not load this activity. Use the button below to open Activities.
+            </div>
+          )
+        ) : (
+          <div className="space-y-2.5">
+            {(activitiesRes.data?.data ?? []).length === 0 ? (
+              <div className="py-8 text-center space-y-2">
+                <div className="grid place-items-center mx-auto rounded-xl" style={{ width: 38, height: 38, background: 'var(--surface-3)', color: 'var(--ink-muted)' }}>
+                  <Activity size={18} />
+                </div>
+                <div className="text-[14px] font-semibold">No logged activities yet</div>
+                <p className="text-[12.5px] muted max-w-sm mx-auto">
+                  Log calls, meetings, emails, or WhatsApp follow-ups from the Activities hub to see them here.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="text-[12px] muted">
+                  Click any activity below to inspect its details, or route directly to the Activities hub.
+                </div>
+                <div className="divide-y rounded-xl overflow-hidden" style={{ border: '1px solid var(--line)' }}>
+                  {(activitiesRes.data?.data ?? []).slice(0, 12).map((act: any) => (
+                    <button
+                      key={act.id}
+                      type="button"
+                      onClick={() => setActivityModal((prev) => (prev ? { ...prev, activityId: act.id } : { activityId: act.id }))}
+                      className="w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-3 hover:bg-black/[0.02] transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-semibold truncate">{act.subject}</div>
+                        <div className="text-[11.5px] muted truncate mt-0.5">
+                          {act.code ? `${act.code} · ` : ''}{titleCase(act.type)}
+                          {act.owner_name ? ` · ${act.owner_name}` : ''}
+                          {act.account_name ? ` · ${act.account_name}` : act.lead_code ? ` · Lead ${act.lead_code}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge value={act.status} />
+                        <span className="text-[11px] muted mono whitespace-nowrap">
+                          {relative(act.due_at ?? act.created_at)}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Activities Due Item Pop Card Modal — preview first, then option to route */}
+      <Modal
+        open={Boolean(dueTaskPreview)}
+        title={dueTaskDetailRes.data?.data?.title ?? dueTaskPreview?.subject ?? 'Activity details'}
+        onClose={() => setDueTaskPreview(null)}
+        width={540}
+        footer={
+          <>
+            <button type="button" className="btn btn-sm" onClick={() => setDueTaskPreview(null)}>
+              Close
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                const taskId = dueTaskPreview?.id;
+                setDueTaskPreview(null);
+                navigate(taskId ? `/tasks?id=${taskId}` : '/tasks');
+              }}
+            >
+              Open in Tasks <ArrowUpRight size={13} />
+            </button>
+          </>
+        }
+      >
+        {dueTaskDetailRes.isLoading ? (
+          <Spinner label="Loading details" />
+        ) : (
+          (() => {
+            const detail = dueTaskDetailRes.data?.data ?? dueTaskPreview;
+            if (!detail) return null;
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mono text-[12px] muted">{detail.code ?? 'Task'}</span>
+                  <Badge value={detail.status} />
+                  {detail.priority ? <Badge value={detail.priority} /> : null}
+                  {detail.category ?? detail.type ? <Badge value={detail.category ?? detail.type} /> : null}
+                </div>
+
+                {detail.description ? (
+                  <div className="p-3 rounded-xl text-[13px] leading-relaxed" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                    {detail.description}
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12.5px] p-3.5 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                  <div><span className="muted">Due:</span> <strong className="mono">{dateTime(detail.due_date ?? detail.due_at)}</strong></div>
+                  <div><span className="muted">Owner:</span> <strong>{detail.owner_name ?? 'Assigned'}</strong></div>
+                  <div>
+                    <span className="muted">Linked Record:</span>{' '}
+                    <strong>{detail.account_name ?? detail.opportunity_name ?? (detail.lead_code ? `Lead ${detail.lead_code}` : '—')}</strong>
+                  </div>
+                  <div>
+                    <span className="muted">Progress:</span>{' '}
+                    <div className="mt-1"><Progress value={detail.progress_pct ?? 0} /></div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        )}
+      </Modal>
     </div>
   );
 }
