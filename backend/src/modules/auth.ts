@@ -122,6 +122,21 @@ async function issueEmailMfaCode(user: { id: string; email: string; full_name: s
   };
 }
 
+function resolveLoginVerificationMethod(user: {
+  mfa_enabled: boolean;
+  mfa_method: string | null;
+  mfa_secret: string | null;
+}): 'email' | 'totp' | 'authenticator' {
+  if (
+    user.mfa_enabled &&
+    (user.mfa_method === 'totp' || user.mfa_method === 'authenticator') &&
+    user.mfa_secret
+  ) {
+    return user.mfa_method;
+  }
+  return 'email';
+}
+
 async function buildMfaChallengeResponse<T extends { id: string }>(
   user: {
     id: string;
@@ -133,7 +148,7 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
   chosen: T,
   tenants: T[],
 ) {
-  const method = user.mfa_method || 'totp';
+  const method = user.mfa_method || 'email';
   const challengeToken = jwt.sign(
     { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
     config.jwtSecret,
@@ -200,32 +215,13 @@ router.post(
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
 
-    if (user.mfa_enabled && (user.mfa_method === 'email' || user.mfa_secret)) {
-      const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
-      return res.json({ data: challengePayload });
-    }
-
-    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const sid = await createUserSession(user.id, chosen.id, req);
-    await recordAudit({
-      tenantId: chosen.id,
-      userId: user.id,
-      userName: user.full_name,
-      entity: 'auth',
-      entityId: sid,
-      action: 'login',
-      summary: `Signed in to ${chosen.name} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
-      ip: clientIp(req),
-    });
-    const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
-    res.json({
-      data: {
-        token,
-        user: { id: user.id, name: user.full_name, email: user.email },
-        tenant: chosen,
-        tenants,
-      },
-    });
+    const effectiveMethod = resolveLoginVerificationMethod(user);
+    const challengePayload = await buildMfaChallengeResponse(
+      { ...user, mfa_method: effectiveMethod },
+      chosen,
+      tenants,
+    );
+    return res.json({ data: challengePayload });
   }),
 );
 
@@ -247,12 +243,12 @@ router.post(
 
     const user = await one<{
       id: string; full_name: string; email: string; status: string;
-      token_version: number; mfa_enabled: boolean; mfa_method: string | null;
+      token_version: number; mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
     }>(
       `SELECT id, full_name, email, status,
               COALESCE(token_version, 1) AS token_version,
               COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_method
+              mfa_method, mfa_secret
          FROM users WHERE id = $1`,
       [decoded.sub],
     );
@@ -260,8 +256,8 @@ router.post(
     if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
       throw unauthorized('Session invalidated. Please sign in again.');
     }
-    if (!user.mfa_enabled || user.mfa_method !== 'email') {
-      throw badRequest('Email MFA is not enabled for this account.');
+    if (resolveLoginVerificationMethod(user) !== 'email') {
+      throw badRequest('Resend is only available for email OTP verification.');
     }
 
     const emailMeta = await issueEmailMfaCode(user);
@@ -303,52 +299,76 @@ router.post(
     if (Number(user.token_version) !== Number(decoded.tv ?? 1)) {
       throw unauthorized('Session invalidated. Please sign in again.');
     }
-    if (!user.mfa_enabled || (user.mfa_method !== 'email' && !user.mfa_secret)) {
-      throw badRequest('MFA is not configured for this account.');
-    }
 
     const codeStr = String(code).trim();
-    const method = user.mfa_method || 'totp';
+    const method = resolveLoginVerificationMethod(user);
     let verifiedMode: 'totp' | 'email' | 'backup' | null = null;
+    let lockedOut = false;
 
     if (method === 'email') {
       const cleanEmailDigits = codeStr.replace(/\s+/g, '');
       if (/^\d{6}$/.test(cleanEmailDigits)) {
         const codeHash = crypto.createHash('sha256').update(cleanEmailDigits).digest('hex');
-        const matchedEmailCode = await withTransaction(async (client) => {
-          const codeRes = await client.query<{ id: string }>(
-            `SELECT id FROM mfa_email_codes
-              WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL AND expires_at > now()
+        const checkResult = await withTransaction(async (client) => {
+          const codeRes = await client.query<{ id: string; code_hash: string; attempts: number }>(
+            `SELECT id, code_hash, COALESCE(attempts, 0) AS attempts
+               FROM mfa_email_codes
+              WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()
               ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-            [user.id, codeHash],
-          );
-          if (!codeRes.rows[0]) return false;
-          await client.query(
-            'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
             [user.id],
           );
-          return true;
+          const row = codeRes.rows[0];
+          if (!row) return { matched: false, locked: false };
+          const expectedBuf = Buffer.from(row.code_hash, 'hex');
+          const actualBuf = Buffer.from(codeHash, 'hex');
+          const isEqual =
+            expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+          if (isEqual) {
+            await client.query(
+              'UPDATE mfa_email_codes SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+              [user.id],
+            );
+            return { matched: true, locked: false };
+          }
+          const nextAttempts = Number(row.attempts ?? 0) + 1;
+          const invalidate = nextAttempts >= 5;
+          await client.query(
+            `UPDATE mfa_email_codes
+                SET attempts = $2,
+                    used_at = CASE WHEN $3 THEN now() ELSE used_at END
+              WHERE id = $1`,
+            [row.id, nextAttempts, invalidate],
+          );
+          return { matched: false, locked: invalidate };
         });
-        if (matchedEmailCode) verifiedMode = 'email';
+        if (checkResult.matched) verifiedMode = 'email';
+        else lockedOut = checkResult.locked;
       }
     } else if (verifyTotpCode(user.mfa_secret, codeStr, 1)) {
       verifiedMode = 'totp';
     }
 
     if (!verifiedMode) {
-      const backup = consumeBackupCode(user.mfa_backup_codes_hash, codeStr);
-      if (!backup.matched) {
+      if (user.mfa_enabled) {
+        const backup = consumeBackupCode(user.mfa_backup_codes_hash, codeStr);
+        if (backup.matched) {
+          verifiedMode = 'backup';
+          await query(
+            'UPDATE users SET mfa_backup_codes_hash = $2::jsonb WHERE id = $1',
+            [user.id, JSON.stringify(backup.remaining)],
+          );
+        }
+      }
+      if (!verifiedMode) {
+        if (lockedOut) {
+          throw unauthorized('Too many incorrect OTP attempts. Please request a new email OTP code.');
+        }
         throw unauthorized(
           method === 'email'
-            ? 'Invalid or expired email verification or backup code.'
+            ? 'Invalid or expired email verification OTP.'
             : 'Invalid authenticator or backup verification code.',
         );
       }
-      verifiedMode = 'backup';
-      await query(
-        'UPDATE users SET mfa_backup_codes_hash = $2::jsonb WHERE id = $1',
-        [user.id, JSON.stringify(backup.remaining)],
-      );
     }
 
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
@@ -544,54 +564,14 @@ router.post(
   }),
 );
 
-/** Demo mode only: sign in to a seeded persona without a password. */
-router.post(
-  '/demo-login',
-  asyncHandler(async (req, res) => {
-    if (!config.demoMode) throw unauthorized('Demo sign-in is disabled');
-    const { email } = req.body ?? {};
-    const user = await one<{
-      id: string; full_name: string; email: string; status: string; is_platform_admin: boolean; token_version: number;
-      mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
-    }>(
-      `SELECT id, full_name, email, status, is_platform_admin,
-              COALESCE(token_version, 1) AS token_version,
-              COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_method, mfa_secret
-         FROM users WHERE lower(email) = lower($1)`,
-      [email],
-    );
-    if (!user) throw unauthorized('Unknown demo account');
-    if (user.status !== 'active') throw unauthorized('This account has been disabled.');
-    const tenants = await accessibleTenants(user.id, user.is_platform_admin);
-    if (!tenants.length) throw unauthorized('No workspace for this demo account');
-    const chosen = tenants[0];
-    if (user.mfa_enabled && (user.mfa_method === 'email' || user.mfa_secret)) {
-      const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
-      return res.json({ data: challengePayload });
-    }
-    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const sid = await createUserSession(user.id, chosen.id, req);
-    await recordAudit({
-      tenantId: chosen.id,
-      userId: user.id,
-      userName: user.full_name,
-      entity: 'auth',
-      entityId: sid,
-      action: 'demo_login',
-      summary: `Signed in via demo workspace (${parseUserAgent(req.headers['user-agent']).deviceName})`,
-      ip: clientIp(req),
-    });
-    res.json({
-      data: {
-        token: signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version }),
-        user: { id: user.id, name: user.full_name, email: user.email },
-        tenant: chosen,
-        tenants,
-      },
-    });
-  }),
-);
+router.all('/demo-login', (_req, res) => {
+  res.status(404).json({
+    error: {
+      code: 'not_found',
+      message: 'Quick demo sign-in is disabled. Please sign in with email, password, and OTP.',
+    },
+  });
+});
 
 router.get(
   '/me',

@@ -43,6 +43,23 @@ async function req<T = any>(
   return { status: res.status, body: parsed };
 }
 
+async function loginWithOtp(email: string, password = 'Flo360@123'): Promise<string> {
+  const challenge = await req('POST', '/auth/login', undefined, { email, password });
+  expect(challenge.status).toBe(200);
+  expect(challenge.body.data.mfa_required).toBe(true);
+  expect(challenge.body.data.mfa_method).toBe('email');
+  expect(challenge.body.data.token).toBeUndefined();
+  expect(challenge.body.data.demo_mfa_code).toMatch(/^\d{6}$/);
+
+  const verify = await req('POST', '/auth/login/mfa', undefined, {
+    challengeToken: challenge.body.data.challenge_token,
+    code: challenge.body.data.demo_mfa_code,
+  });
+  expect(verify.status).toBe(200);
+  expect(typeof verify.body.data.token).toBe('string');
+  return verify.body.data.token as string;
+}
+
 describe('FLO360 end-to-end audit workflows', () => {
   beforeAll(async () => {
     await ensureDbReady();
@@ -64,13 +81,8 @@ describe('FLO360 end-to-end audit workflows', () => {
     await pool.end();
   }, 15000);
 
-  it('supports forgot-password, reset-password, session revocation, and blocks disabled demo-login', async () => {
-    const login = await req('POST', '/auth/login', undefined, {
-      email: 'sales@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    expect(login.status).toBe(200);
-    const oldToken = login.body.data.token as string;
+  it('supports forgot-password, reset-password, session revocation, and blocks disabled user login while disabling demo-login', async () => {
+    const oldToken = await loginWithOtp('sales@nimbusretail.in', 'Flo360@123');
 
     const forgot = await req('POST', '/auth/forgot-password', undefined, {
       email: 'sales@nimbusretail.in',
@@ -96,18 +108,11 @@ describe('FLO360 end-to-end audit workflows', () => {
     });
     expect(oldPwLogin.status).toBe(401);
 
-    const newPwLogin = await req('POST', '/auth/login', undefined, {
-      email: 'sales@nimbusretail.in',
-      password: 'NewPassword@2026',
-    });
-    expect(newPwLogin.status).toBe(200);
+    const newPwToken = await loginWithOtp('sales@nimbusretail.in', 'NewPassword@2026');
+    expect(newPwToken).toBeTruthy();
 
-    // Disable support@nimbusretail.in and confirm /auth/demo-login rejects disabled user
-    const ownerLogin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    const ownerToken = ownerLogin.body.data.token as string;
+    // Disable support@nimbusretail.in and confirm /auth/login rejects disabled user & /auth/demo-login is removed
+    const ownerToken = await loginWithOtp('owner@nimbusretail.in', 'Flo360@123');
     const supportUsers = await query<{ id: string }>(
       "SELECT id FROM users WHERE email = 'support@nimbusretail.in'",
     );
@@ -115,10 +120,16 @@ describe('FLO360 end-to-end audit workflows', () => {
     const disableRes = await req('PATCH', `/admin/users/${supportId}`, ownerToken, { status: 'disabled' });
     expect(disableRes.status).toBe(200);
 
+    const disabledLoginAttempt = await req('POST', '/auth/login', undefined, {
+      email: 'support@nimbusretail.in',
+      password: 'Flo360@123',
+    });
+    expect(disabledLoginAttempt.status).toBe(401);
+
     const demoAttempt = await req('POST', '/auth/demo-login', undefined, {
       email: 'support@nimbusretail.in',
     });
-    expect(demoAttempt.status).toBe(401);
+    expect(demoAttempt.status).toBe(404);
 
     // Re-enable to restore seat count
     const enableRes = await req('PATCH', `/admin/users/${supportId}`, ownerToken, { status: 'active' });
@@ -126,12 +137,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   });
 
   it('enforces tenant plan seats, role scoping on registrations, and syncs seats_used on disable/delete', async () => {
-    const platLogin = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(platLogin.status).toBe(200);
-    const platToken = platLogin.body.data.token as string;
+    const platToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
 
     const provision = await req('POST', '/admin/tenants', platToken, {
       name: 'Audit Test Workspace',
@@ -173,12 +179,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     expect(badApprove.status).toBe(400);
 
     // Log into provisioned tenant, add a user, disable (decrements seat), delete disabled (does not double-decrement)
-    const atwLogin = await req('POST', '/auth/login', undefined, {
-      email: 'admin@audittest.in',
-      password: provision.body.data.initial_password,
-    });
-    expect(atwLogin.status).toBe(200);
-    const atwToken = atwLogin.body.data.token as string;
+    const atwToken = await loginWithOtp('admin@audittest.in', provision.body.data.initial_password);
     const atwMe = await req('GET', '/auth/me', atwToken);
     expect(atwMe.status).toBe(200);
     expect(atwMe.body.data.tenant?.settings?.logo_url).toBe('/assets/aistudio/coreenact-logo_bfc38e0e.png');
@@ -210,11 +211,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   });
 
   it('handles CRM contacts creation, lead conversion tenant checks, transfer approval count, and lost opportunity reasons', async () => {
-    const nimLogin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    const nimToken = nimLogin.body.data.token as string;
+    const nimToken = await loginWithOtp('owner@nimbusretail.in', 'Flo360@123');
 
     const arcAccounts = await query<{ id: string }>(
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'ARC' LIMIT 1",
@@ -280,11 +277,7 @@ describe('FLO360 end-to-end audit workflows', () => {
       password: 'TeamLead@2026',
     });
     expect(tlUserRes.status).toBe(201);
-    const tlLogin = await req('POST', '/auth/login', undefined, {
-      email: 'teamlead.audit@nimbusretail.in',
-      password: 'TeamLead@2026',
-    });
-    expect(tlLogin.status).toBe(200);
+    const tlToken = await loginWithOtp('teamlead.audit@nimbusretail.in', 'TeamLead@2026');
 
     const nimTargetUsers = await query<{ id: string }>(
       "SELECT id FROM users WHERE email = 'finance@nimbusretail.in'",
@@ -298,7 +291,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     });
     expect(lead2.status).toBe(201);
 
-    const transferRes = await req('POST', `/leads/${lead2.body.data.id}/transfer`, tlLogin.body.data.token, {
+    const transferRes = await req('POST', `/leads/${lead2.body.data.id}/transfer`, tlToken, {
       toOwnerId: nimTargetUsers[0].id,
       reason: 'Territory handoff',
     });
@@ -311,11 +304,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   }, 15000);
 
   it('enforces commercial quotation locking, SO->Invoice/Project conversion, draft invoice edit/delete, and payment allocation', async () => {
-    const nimLogin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    const nimToken = nimLogin.body.data.token as string;
+    const nimToken = await loginWithOtp('owner@nimbusretail.in', 'Flo360@123');
 
     const nimAcc = await query<{ id: string }>(
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'NIM' LIMIT 1",
@@ -363,12 +352,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     const selfRejectRes = await req('POST', `/quotations/${qId}/reject`, nimToken, { comments: 'Self reject should fail' });
     expect(selfRejectRes.status).toBe(403);
 
-    const nimSalesLogin = await req('POST', '/auth/login', undefined, {
-      email: 'sales@nimbusretail.in',
-      password: 'NewPassword@2026',
-    });
-    expect(nimSalesLogin.status).toBe(200);
-    const nimSalesToken = nimSalesLogin.body.data.token as string;
+    const nimSalesToken = await loginWithOtp('sales@nimbusretail.in', 'NewPassword@2026');
 
     const rejectRes = await req('POST', `/quotations/${qId}/reject`, nimSalesToken, { comments: 'Need 5% discount' });
     expect(rejectRes.status).toBe(200);
@@ -456,11 +440,7 @@ describe('FLO360 end-to-end audit workflows', () => {
   });
 
   it('validates project milestones, support SLA preservation, marketing consent + dispatch, partner deals, and portal', async () => {
-    const corLogin = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    const corToken = corLogin.body.data.token as string;
+    const corToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
 
     const corMe = await req('GET', '/auth/me', corToken);
     expect(corMe.status).toBe(200);
@@ -600,26 +580,9 @@ describe('FLO360 end-to-end audit workflows', () => {
 
   it('enforces edit, reverse, and delete for quotations and invoices on rights and approval basis', async () => {
     // 1. Coreenact: Sales Rep vs Sales Director on Quotations + Cross-role approval boundary
-    const repLogin = await req('POST', '/auth/login', undefined, {
-      email: 'neha.kulkarni@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(repLogin.status).toBe(200);
-    const repToken = repLogin.body.data.token as string;
-
-    const dirLogin = await req('POST', '/auth/login', undefined, {
-      email: 'priya.menon@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(dirLogin.status).toBe(200);
-    const dirToken = dirLogin.body.data.token as string;
-
-    const finCorLogin = await req('POST', '/auth/login', undefined, {
-      email: 'kavita.iyer@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(finCorLogin.status).toBe(200);
-    const finCorToken = finCorLogin.body.data.token as string;
+    const repToken = await loginWithOtp('neha.kulkarni@coreenact.in', 'Flo360@123');
+    const dirToken = await loginWithOtp('priya.menon@coreenact.in', 'Flo360@123');
+    const finCorToken = await loginWithOtp('kavita.iyer@coreenact.in', 'Flo360@123');
 
     const corAcc = await query<{ id: string }>(
       "SELECT a.id FROM accounts a JOIN tenants t ON t.id = a.tenant_id WHERE t.code = 'COR' LIMIT 1",
@@ -701,11 +664,7 @@ describe('FLO360 end-to-end audit workflows', () => {
     expect(qDeletedGet.status).toBe(404);
 
     // 2. Invoice rights & approval basis + Credit Note reversal + Payment unallocation
-    const ownerLogin = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    const corAdminToken = ownerLogin.body.data.token as string;
+    const corAdminToken = await loginWithOtp('shalv@coreenact.in', 'Flo360@123');
 
     const clerkRoleRes = await req('POST', '/admin/roles', corAdminToken, {
       code: 'billing_clerk_audit',
@@ -720,12 +679,7 @@ describe('FLO360 end-to-end audit workflows', () => {
       password: 'Clerk@2026',
     });
     expect(clerkUserRes.status).toBe(201);
-    const clerkLogin = await req('POST', '/auth/login', undefined, {
-      email: 'billing.clerk@coreenact.in',
-      password: 'Clerk@2026',
-    });
-    expect(clerkLogin.status).toBe(200);
-    const clerkToken = clerkLogin.body.data.token as string;
+    const clerkToken = await loginWithOtp('billing.clerk@coreenact.in', 'Clerk@2026');
 
     const invCreate = await req('POST', '/invoices', clerkToken, {
       account_id: corAcc[0].id,

@@ -186,7 +186,7 @@ export default function UserProfile() {
   });
 
   const [mfaModal, setMfaModal] = useState<'enable' | 'update' | 'disable' | null>(null);
-  const [mfaMethod, setMfaMethod] = useState<'totp' | 'email' | 'authenticator'>('totp');
+  const [mfaMethod, setMfaMethod] = useState<'totp' | 'email' | 'authenticator'>('email');
   const [mfaPassword, setMfaPassword] = useState('');
   const [mfaSetupInfo, setMfaSetupInfo] = useState<{
     mfa_method?: string;
@@ -474,9 +474,9 @@ export default function UserProfile() {
         </div>
         <div className="flex items-center gap-2">
           {oooActive ? <span className="badge badge-warning">Out of office</span> : <span className="badge badge-success">Available</span>}
-          {p.security.mfa_enabled ? (
-            <span className="badge badge-info"><ShieldCheck size={12} /> MFA active</span>
-          ) : null}
+          <span className="badge badge-info">
+            <ShieldCheck size={12} /> {p.security.mfa_enabled ? `MFA (${p.security.mfa_method.toUpperCase()})` : 'Email OTP on login'}
+          </span>
         </div>
       </div>
 
@@ -599,7 +599,7 @@ export default function UserProfile() {
                 <div className="card card-pad">
                   <div className="text-[13px] font-semibold">Security Posture</div>
                   <p className="text-[12px] muted mt-1">
-                    {p.security.mfa_enabled ? `MFA enabled via ${p.security.mfa_method.toUpperCase()}` : 'MFA not yet enabled'}
+                    {p.security.mfa_enabled ? `MFA enabled via ${p.security.mfa_method.toUpperCase()}` : 'Email OTP required on login'}
                     {' · '}
                     {sessionsRes.data?.data?.filter((s) => !s.is_revoked).length ?? p.security.active_sessions_count} active device(s)
                   </p>
@@ -985,13 +985,13 @@ export default function UserProfile() {
                   <div>
                     <h2 className="text-[16px] font-semibold">Multi-Factor Authentication (MFA)</h2>
                     <p className="text-[12.5px] muted">
-                      Add a second verification step using an authenticator app or email verification codes.
+                      Email verification OTP is required at every login. You can also configure an authenticator app or generate backup recovery codes.
                     </p>
                   </div>
                   {p.security.mfa_enabled ? (
                     <span className="badge badge-success"><ShieldCheck size={12} /> Enabled ({p.security.mfa_method.toUpperCase()})</span>
                   ) : (
-                    <span className="badge badge-warning">Disabled</span>
+                    <span className="badge badge-success"><ShieldCheck size={12} /> Email OTP Active</span>
                   )}
                 </div>
 

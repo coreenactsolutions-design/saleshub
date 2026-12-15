@@ -66,20 +66,24 @@ describe('FLO360 Google Sheets Integration (Two-Way, Approval-Controlled)', () =
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
 
-    const loginAdmin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    expect(loginAdmin.status).toBe(200);
-    adminToken = loginAdmin.body.data.token;
-    tenantId = loginAdmin.body.data.tenant.id;
+    const loginStep1 = async (email: string) => {
+      const s1 = await req('POST', '/auth/login', undefined, { email, password: 'Flo360@123' });
+      expect(s1.status).toBe(200);
+      expect(s1.body.data.mfa_required).toBe(true);
+      const s2 = await req('POST', '/auth/login/mfa', undefined, {
+        challengeToken: s1.body.data.challenge_token,
+        code: s1.body.data.demo_mfa_code,
+      });
+      expect(s2.status).toBe(200);
+      return s2.body.data as { token: string; tenant: { id: string } };
+    };
 
-    const loginOther = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(loginOther.status).toBe(200);
-    secondTenantToken = loginOther.body.data.token;
+    const loginAdmin = await loginStep1('owner@nimbusretail.in');
+    adminToken = loginAdmin.token;
+    tenantId = loginAdmin.tenant.id;
+
+    const loginOther = await loginStep1('shalv@coreenact.in');
+    secondTenantToken = loginOther.token;
   }, 30000);
 
   afterAll(async () => {

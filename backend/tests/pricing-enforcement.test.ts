@@ -32,6 +32,19 @@ async function req(method: string, path: string, token?: string, body?: unknown)
   return { status: res.status, body: json };
 }
 
+async function loginWithOtp(email: string, password = 'Flo360@123') {
+  const step1 = await req('POST', '/auth/login', undefined, { email, password });
+  expect(step1.status).toBe(200);
+  expect(step1.body.data.mfa_required).toBe(true);
+  expect(step1.body.data.token).toBeUndefined();
+  const step2 = await req('POST', '/auth/login/mfa', undefined, {
+    challengeToken: step1.body.data.challenge_token,
+    code: step1.body.data.demo_mfa_code,
+  });
+  expect(step2.status).toBe(200);
+  return step2.body.data as { token: string; tenant: { id: string } };
+}
+
 beforeAll(async () => {
   await ensureDbReady();
   const app = createApp();
@@ -76,12 +89,7 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
   });
 
   it('allows Super Admin to live-update pricing, user limits, features, and AI credits without redeploying and blocks non-admins', async () => {
-    const platLogin = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    expect(platLogin.status).toBe(200);
-    const platToken = platLogin.body.data.token as string;
+    const platToken = (await loginWithOtp('shalv@coreenact.in')).token;
 
     // Provision a Starter SaaS tenant with a non-super-admin workspace owner
     const provision = await req('POST', '/admin/tenants', platToken, {
@@ -93,12 +101,7 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
     });
     expect(provision.status).toBe(201);
 
-    const starterLogin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@startertest.in',
-      password: provision.body.data.initial_password,
-    });
-    expect(starterLogin.status).toBe(200);
-    const starterToken = starterLogin.body.data.token as string;
+    const starterToken = (await loginWithOtp('owner@startertest.in', provision.body.data.initial_password)).token;
 
     // Non-Super-Admin must be forbidden from editing commercial pricing
     const forbiddenEdit = await req('PATCH', '/admin/pricing/plans/starter', starterToken, {
@@ -132,18 +135,9 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
   });
 
   it('enforces backend feature gates (Google Sheets & AI) for Starter vs Growth vs 14-day Trial workspaces', async () => {
-    const platLogin = await req('POST', '/auth/login', undefined, {
-      email: 'shalv@coreenact.in',
-      password: 'Flo360@123',
-    });
-    const platToken = platLogin.body.data.token as string;
+    const platToken = (await loginWithOtp('shalv@coreenact.in')).token;
 
-    const starterLogin = await req('POST', '/auth/login', undefined, {
-      email: 'owner@startertest.in',
-      password: 'Welcome@123',
-    });
-    expect(starterLogin.status).toBe(200);
-    const starterToken = starterLogin.body.data.token as string;
+    const starterToken = (await loginWithOtp('owner@startertest.in', 'Welcome@123')).token;
 
     // Starter workspace must be blocked from Google Sheets sync configuration & AI assistant & AI recommendations
     const gsBlocked = await req('POST', '/integrations/google/connections/configure', starterToken, {
@@ -180,12 +174,8 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
     });
     expect(approve.status).toBe(200);
 
-    const trialLogin = await req('POST', '/auth/login', undefined, {
-      email: 'asha@trialcompany.in',
-      password: 'Password@123',
-    });
-    expect(trialLogin.status).toBe(200);
-    const trialToken = trialLogin.body.data.token as string;
+    const trialLoginData = await loginWithOtp('asha@trialcompany.in', 'Password@123');
+    const trialToken = trialLoginData.token;
 
     // During active 14-day trial, workspace unlocks Professional features (Google Sheets sync works!)
     const gsTrialAllowed = await req('POST', '/integrations/google/connections/configure', trialToken, {
@@ -194,7 +184,7 @@ describe('Flo360 Commercial Pricing, Super Admin Live Edits & Backend Enforcemen
     expect(gsTrialAllowed.status).toBe(200);
 
     // Expire the trial in DB and verify backend immediately enforces trial_expired
-    const trialTenantId = trialLogin.body.data.tenant.id as string;
+    const trialTenantId = trialLoginData.tenant.id;
     await query(
       `UPDATE tenants SET trial_ends_on = CURRENT_DATE - INTERVAL '1 day' WHERE id = $1`,
       [trialTenantId],

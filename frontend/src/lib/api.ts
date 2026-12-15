@@ -130,7 +130,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     );
   }
 
-  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/demo-login')) {
+  if (res.status === 401 && !path.startsWith('/auth/login')) {
     tokenStore.clear();
     const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
     const onPublicRoute =

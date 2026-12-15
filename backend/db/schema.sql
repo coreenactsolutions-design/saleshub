@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_initials        text,
   avatar_url             text,
   mfa_enabled            boolean NOT NULL DEFAULT false,
-  mfa_method             text NOT NULL DEFAULT 'totp',
+  mfa_method             text NOT NULL DEFAULT 'email',
   mfa_secret             text,
   mfa_backup_codes_hash  jsonb NOT NULL DEFAULT '[]'::jsonb,
   recovery_email         text,
@@ -1589,6 +1589,7 @@ CREATE TABLE IF NOT EXISTS mfa_email_codes (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   code_hash   text NOT NULL,
+  attempts    int NOT NULL DEFAULT 0,
   expires_at  timestamptz NOT NULL,
   used_at     timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now()

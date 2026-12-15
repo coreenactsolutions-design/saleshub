@@ -33,6 +33,19 @@ async function req(method: string, path: string, token?: string, body?: unknown)
   return { status: res.status, body: json };
 }
 
+async function loginWithOtp(email: string, password = 'Flo360@123'): Promise<string> {
+  const step1 = await req('POST', '/auth/login', undefined, { email, password });
+  expect(step1.status).toBe(200);
+  expect(step1.body.data.mfa_required).toBe(true);
+  expect(step1.body.data.token).toBeUndefined();
+  const step2 = await req('POST', '/auth/login/mfa', undefined, {
+    challengeToken: step1.body.data.challenge_token,
+    code: step1.body.data.demo_mfa_code,
+  });
+  expect(step2.status).toBe(200);
+  return step2.body.data.token as string;
+}
+
 describe('Customer creation lifecycle (only on quotation submission or deal won)', () => {
   beforeAll(async () => {
     await ensureDbReady();
@@ -85,12 +98,7 @@ describe('Customer creation lifecycle (only on quotation submission or deal won)
   });
 
   it('blocks premature customer creation and auto-creates on quotation submission without duplicating on deal win', async () => {
-    const login = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    expect(login.status).toBe(200);
-    const token = login.body.data.token as string;
+    const token = await loginWithOtp('owner@nimbusretail.in');
 
     const uniqueCompany = `QuoteTrigger Corp ${Date.now()}`;
 
@@ -184,12 +192,7 @@ describe('Customer creation lifecycle (only on quotation submission or deal won)
   });
 
   it('auto-creates a customer account when a deal is marked Won without a prior quotation', async () => {
-    const login = await req('POST', '/auth/login', undefined, {
-      email: 'owner@nimbusretail.in',
-      password: 'Flo360@123',
-    });
-    expect(login.status).toBe(200);
-    const token = login.body.data.token as string;
+    const token = await loginWithOtp('owner@nimbusretail.in');
 
     const uniqueCompany = `WonDealTrigger Pvt Ltd ${Date.now()}`;
 

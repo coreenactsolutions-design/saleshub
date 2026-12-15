@@ -868,7 +868,7 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT false;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_method text NOT NULL DEFAULT 'totp';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_method text NOT NULL DEFAULT 'email';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret text;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_backup_codes_hash jsonb NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_email text;
@@ -957,10 +957,12 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         code_hash   text NOT NULL,
+        attempts    int NOT NULL DEFAULT 0,
         expires_at  timestamptz NOT NULL,
         used_at     timestamptz,
         created_at  timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE mfa_email_codes ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS idx_mfa_email_codes_user ON mfa_email_codes(user_id, expires_at DESC);
 
       UPDATE tenants

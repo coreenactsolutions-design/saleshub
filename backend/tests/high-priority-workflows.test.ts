@@ -45,10 +45,20 @@ async function req<T = any>(
 }
 
 async function login(email: string, password = 'Flo360@123'): Promise<string> {
-  const res = await req('POST', '/auth/login', undefined, { email, password });
-  expect(res.status).toBe(200);
-  expect(res.body.data.token).toBeTruthy();
-  return res.body.data.token as string;
+  const step1 = await req('POST', '/auth/login', undefined, { email, password });
+  expect(step1.status).toBe(200);
+  expect(step1.body.data.mfa_required).toBe(true);
+  expect(step1.body.data.mfa_method).toBe('email');
+  expect(step1.body.data.token).toBeUndefined();
+  expect(step1.body.data.demo_mfa_code).toMatch(/^\d{6}$/);
+
+  const step2 = await req('POST', '/auth/login/mfa', undefined, {
+    challengeToken: step1.body.data.challenge_token,
+    code: step1.body.data.demo_mfa_code,
+  });
+  expect(step2.status).toBe(200);
+  expect(step2.body.data.token).toBeTruthy();
+  return step2.body.data.token as string;
 }
 
 describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
@@ -435,13 +445,11 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(secret).toBeTruthy();
     expect(backupCodes.length).toBe(6);
 
-    // Demo login must also require MFA challenge when MFA is enabled
+    // Quick demo login endpoint must be disabled
     const demoStep1 = await req('POST', '/auth/demo-login', undefined, {
       email: 'ananya.das@coreenact.in',
     });
-    expect(demoStep1.status).toBe(200);
-    expect(demoStep1.body.data.mfa_required).toBe(true);
-    expect(demoStep1.body.data.token).toBeUndefined();
+    expect(demoStep1.status).toBe(404);
 
     // Login now returns MFA challenge without issuing an API token
     const loginStep1 = await req('POST', '/auth/login', undefined, {
@@ -553,13 +561,43 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     });
     expect(emailReplay.status).toBe(401);
 
-    // Cleanly disable MFA
+    // Cleanly disable custom MFA — mandatory Email OTP on login remains active
     const mfaOff = await req('POST', '/profile/security/mfa', emailVerified.body.data.token, {
       action: 'disable',
       currentPassword: 'Flo360@123',
     });
     expect(mfaOff.status).toBe(200);
     expect(mfaOff.body.data.mfa_enabled).toBe(false);
+
+    // Even with custom MFA disabled, login MUST still send and verify Email OTP + enforce 5-attempt lockout
+    const mandatoryStep1 = await req('POST', '/auth/login', undefined, {
+      email: 'ananya.das@coreenact.in',
+      password: 'Flo360@123',
+    });
+    expect(mandatoryStep1.status).toBe(200);
+    expect(mandatoryStep1.body.data.mfa_required).toBe(true);
+    expect(mandatoryStep1.body.data.mfa_method).toBe('email');
+    expect(mandatoryStep1.body.data.token).toBeUndefined();
+    const validOtp = mandatoryStep1.body.data.demo_mfa_code as string;
+    const wrongOtp = validOtp === '111111' ? '222222' : '111111';
+
+    for (let i = 0; i < 5; i++) {
+      const wrongTry = await req('POST', '/auth/login/mfa', undefined, {
+        challengeToken: mandatoryStep1.body.data.challenge_token,
+        code: wrongOtp,
+      });
+      expect(wrongTry.status).toBe(401);
+    }
+    // After 5 wrong attempts, even the real OTP is invalidated
+    const lockedTry = await req('POST', '/auth/login/mfa', undefined, {
+      challengeToken: mandatoryStep1.body.data.challenge_token,
+      code: validOtp,
+    });
+    expect(lockedTry.status).toBe(401);
+
+    // Requesting a fresh login OTP succeeds
+    const finalTok = await login('ananya.das@coreenact.in');
+    expect(finalTok).toBeTruthy();
   }, 20000);
 
   it('routes multi-level quotation decisions via /approvals/:id/decide and raises draft invoices from won sales orders', async () => {
