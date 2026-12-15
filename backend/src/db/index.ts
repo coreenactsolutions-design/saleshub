@@ -81,26 +81,79 @@ function loadSchemaSql(): string {
 }
 
 async function loadPgliteCtor(): Promise<any> {
+  let requireErr: unknown;
   try {
-    // Static require + require.resolve hints allow bundlers / Vercel NFT to trace
-    // @electric-sql/pglite AND its binary WASM/data files into /var/task/node_modules.
-    fs.existsSync(require.resolve('@electric-sql/pglite/pglite.data'));
-    fs.existsSync(require.resolve('@electric-sql/pglite/pglite.wasm'));
-    fs.existsSync(require.resolve('@electric-sql/pglite/initdb.wasm'));
+    // Static CJS require lets Node and bundlers/Vercel NFT resolve @electric-sql/pglite
+    // directly to its CommonJS entry (dist/index.cjs) without needing dist/index.js.
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const mod = require('@electric-sql/pglite');
     if (mod?.PGlite) return mod.PGlite;
-  } catch {
-    // Fall back to dynamic ESM import if needed
+    if (mod?.default?.PGlite) return mod.default.PGlite;
+  } catch (err) {
+    requireErr = err;
   }
-  const mod = await dynamicImport('@electric-sql/pglite');
-  return mod.PGlite;
+  try {
+    const mod = await dynamicImport('@electric-sql/pglite');
+    if (mod?.PGlite) return mod.PGlite;
+    if (mod?.default?.PGlite) return mod.default.PGlite;
+  } catch (importErr) {
+    if (requireErr) throw requireErr;
+    throw importErr;
+  }
+  throw requireErr ?? new Error('Unable to load PGlite constructor from @electric-sql/pglite');
+}
+
+async function resolvePgliteOptions(): Promise<Record<string, unknown>> {
+  const requiredAssets = ['pglite.data', 'pglite.wasm', 'initdb.wasm'] as const;
+
+  // If the binary assets are present next to @electric-sql/pglite's resolved entry,
+  // PGlite can load them natively without extra options.
+  try {
+    const pkgDistDir = path.dirname(require.resolve('@electric-sql/pglite'));
+    if (requiredAssets.every((file) => fs.existsSync(path.join(pkgDistDir, file)))) {
+      return {};
+    }
+  } catch {
+    // Fall through to check bundled asset directories below.
+  }
+
+  // On serverless platforms (e.g. Vercel NFT) where only dist/index.cjs is traced into
+  // node_modules, load the pre-bundled WASM and FS data files from dist/db/pglite-assets.
+  const candidateDirs = [
+    path.resolve(__dirname, 'pglite-assets'),
+    path.resolve(__dirname, '../../dist/db/pglite-assets'),
+    path.resolve(process.cwd(), 'dist/db/pglite-assets'),
+    path.resolve(process.cwd(), 'backend/dist/db/pglite-assets'),
+  ];
+
+  for (const dir of candidateDirs) {
+    const dataPath = path.join(dir, 'pglite.data');
+    const wasmPath = path.join(dir, 'pglite.wasm');
+    const initdbPath = path.join(dir, 'initdb.wasm');
+    if (fs.existsSync(dataPath) && fs.existsSync(wasmPath) && fs.existsSync(initdbPath)) {
+      const wasmBytes = new Uint8Array(fs.readFileSync(wasmPath));
+      const initdbBytes = new Uint8Array(fs.readFileSync(initdbPath));
+      const dataBytes = new Uint8Array(fs.readFileSync(dataPath));
+      const wasmApi = (globalThis as unknown as {
+        WebAssembly: { compile(bytes: Uint8Array): Promise<unknown> };
+      }).WebAssembly;
+      const [pgliteWasmModule, initdbWasmModule] = await Promise.all([
+        wasmApi.compile(wasmBytes),
+        wasmApi.compile(initdbBytes),
+      ]);
+      const fsBundle = new Blob([dataBytes]);
+      return { pgliteWasmModule, initdbWasmModule, fsBundle };
+    }
+  }
+
+  return {};
 }
 
 async function initPglite(): Promise<void> {
   console.log('[db] booting embedded PGlite database');
   const PGlite = await loadPgliteCtor();
-  const instance: PGliteLike = new PGlite();
+  const options = await resolvePgliteOptions();
+  const instance: PGliteLike = new PGlite(options);
   await instance.waitReady;
 
   await instance.exec(loadSchemaSql());

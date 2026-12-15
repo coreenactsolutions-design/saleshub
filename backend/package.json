@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "nodemon",
-    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/db',{recursive:true});fs.writeFileSync('dist/db/schema.json',JSON.stringify({sql:fs.readFileSync('db/schema.sql','utf8')}));\"",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs'),path=require('path');fs.mkdirSync('dist/db/pglite-assets',{recursive:true});fs.writeFileSync('dist/db/schema.json',JSON.stringify({sql:fs.readFileSync('db/schema.sql','utf8')}));const d=path.dirname(require.resolve('@electric-sql/pglite'));for(const f of['pglite.data','pglite.wasm','initdb.wasm']){const s=path.join(d,f);if(fs.existsSync(s))fs.copyFileSync(s,path.join('dist/db/pglite-assets',f));}\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
     "db:migrate": "tsx src/db/migrate.ts",
