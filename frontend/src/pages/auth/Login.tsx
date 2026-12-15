@@ -84,7 +84,9 @@ export default function Login() {
     setMfaInfo(null);
     setMfaResending(true);
     try {
-      const res = await api<{ data: { delivery_email_masked?: string; demo_mfa_code?: string } }>('/auth/login/mfa/resend', {
+      const res = await api<{
+        data: { challenge_token?: string; delivery_email_masked?: string; demo_mfa_code?: string };
+      }>('/auth/login/mfa/resend', {
         method: 'POST',
         body: { challengeToken: mfaChallenge.challenge_token },
       });
@@ -92,6 +94,7 @@ export default function Login() {
         prev
           ? {
               ...prev,
+              challenge_token: res.data?.challenge_token ?? prev.challenge_token,
               delivery_email_masked: res.data?.delivery_email_masked ?? prev.delivery_email_masked,
               demo_mfa_code: res.data?.demo_mfa_code,
             }

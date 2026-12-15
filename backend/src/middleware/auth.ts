@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
-import { one, query } from '../db';
+import { getDbMode, one, query } from '../db';
 import { can } from '../core/permissions';
 import { forbidden, unauthorized } from '../core/http';
 
@@ -40,6 +40,8 @@ export interface TokenPayload {
   sid?: string;
   tv?: number;
   purpose?: string;
+  otpDigest?: string;
+  jti?: string;
 }
 
 export function signToken(payload: TokenPayload) {
@@ -228,14 +230,36 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
           WHERE id = $1 AND user_id = $2`,
         [decoded.sid, decoded.sub],
       );
-      if (!sess || sess.is_revoked || sess.expired) {
+      if (sess && (sess.is_revoked || sess.expired)) {
         throw unauthorized('Your session has been signed out or expired. Please sign in again.');
       }
-      await query(
-        `UPDATE user_sessions SET last_seen_at = now()
-          WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'`,
-        [decoded.sid],
-      ).catch(() => undefined);
+      if (!sess) {
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded.sid);
+        if (getDbMode() === 'pglite' && isUuid) {
+          // On serverless platforms running ephemeral embedded PGlite, a concurrent request
+          // can hit a fresh instance that does not yet have the session row created on another
+          // instance. The JWT signature, expiry, and user token_version are already verified above.
+          await query(
+            `INSERT INTO user_sessions (id, user_id, tenant_id, device_name, user_agent)
+             VALUES ($1, $2, $3, 'Web Browser', $4)
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              decoded.sid,
+              decoded.sub,
+              decoded.tenantId,
+              String(req.headers['user-agent'] ?? '').slice(0, 300),
+            ],
+          ).catch(() => undefined);
+        } else {
+          throw unauthorized('Your session has been signed out or expired. Please sign in again.');
+        }
+      } else {
+        await query(
+          `UPDATE user_sessions SET last_seen_at = now()
+            WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'`,
+          [decoded.sid],
+        ).catch(() => undefined);
+      }
     }
 
     let tenantId = decoded.tenantId;

@@ -16,12 +16,19 @@ export const apiBase = (
 let memoryToken: string | null = null;
 let memoryTheme: 'light' | 'dark' = 'light';
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 export const tokenStore = {
   get: () => {
+    if (memoryToken) return memoryToken;
     try {
-      return localStorage.getItem(TOKEN_KEY) ?? memoryToken;
+      return localStorage.getItem(TOKEN_KEY);
     } catch {
-      return memoryToken;
+      return null;
     }
   },
   set: (t: string) => {
@@ -136,7 +143,11 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     const onPublicRoute =
       publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
     if (!path.startsWith('/auth/me') && !onPublicRoute) {
-      location.href = '/login';
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      } else {
+        location.href = '/login';
+      }
     }
     throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
   }

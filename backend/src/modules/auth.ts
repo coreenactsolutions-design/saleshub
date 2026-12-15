@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
-import { one, query, withTransaction } from '../db';
+import { getDbMode, one, query, withTransaction } from '../db';
 import { authenticate, loadContext, signToken, TokenPayload } from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
@@ -94,6 +94,13 @@ function maskEmail(email: string): string {
   return `${shown}${'*'.repeat(Math.max(2, local.length - shown.length))}@${domain}`;
 }
 
+function computeOtpChallengeDigest(userId: string, code: string, nonce: string): string {
+  return crypto
+    .createHmac('sha256', config.jwtSecret)
+    .update(`mfa-email:${userId}:${nonce}:${code}`)
+    .digest('hex');
+}
+
 async function issueEmailMfaCode(user: { id: string; email: string; full_name: string }) {
   const code = String(crypto.randomInt(100000, 1000000));
   const codeHash = crypto.createHash('sha256').update(code).digest('hex');
@@ -117,8 +124,11 @@ async function issueEmailMfaCode(user: { id: string; email: string; full_name: s
   });
 
   return {
-    delivery_email_masked: maskEmail(user.email),
-    ...(config.demoMode && !isSmtpConfigured() ? { demo_mfa_code: code, emailSent } : {}),
+    code,
+    publicMeta: {
+      delivery_email_masked: maskEmail(user.email),
+      ...(config.demoMode && !isSmtpConfigured() ? { demo_mfa_code: code, emailSent } : {}),
+    },
   };
 }
 
@@ -149,12 +159,20 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
   tenants: T[],
 ) {
   const method = user.mfa_method || 'email';
+  const emailIssued = method === 'email' ? await issueEmailMfaCode(user) : null;
+  const nonce = crypto.randomBytes(12).toString('hex');
   const challengeToken = jwt.sign(
-    { sub: user.id, tenantId: chosen.id, tv: user.token_version, purpose: 'mfa_challenge' },
+    {
+      sub: user.id,
+      tenantId: chosen.id,
+      tv: user.token_version,
+      purpose: 'mfa_challenge',
+      jti: nonce,
+      ...(emailIssued ? { otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce) } : {}),
+    },
     config.jwtSecret,
     { expiresIn: '10m' },
   );
-  const emailMeta = method === 'email' ? await issueEmailMfaCode(user) : {};
   return {
     mfa_required: true as const,
     mfa_method: method,
@@ -162,7 +180,7 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
     user: { id: user.id, name: user.full_name, email: user.email },
     tenant: chosen,
     tenants,
-    ...emailMeta,
+    ...(emailIssued?.publicMeta ?? {}),
   };
 }
 
@@ -260,8 +278,28 @@ router.post(
       throw badRequest('Resend is only available for email OTP verification.');
     }
 
-    const emailMeta = await issueEmailMfaCode(user);
-    res.json({ data: { ok: true, mfa_method: 'email', ...emailMeta } });
+    const emailIssued = await issueEmailMfaCode(user);
+    const nonce = crypto.randomBytes(12).toString('hex');
+    const nextChallengeToken = jwt.sign(
+      {
+        sub: user.id,
+        tenantId: decoded.tenantId,
+        tv: user.token_version,
+        purpose: 'mfa_challenge',
+        jti: nonce,
+        otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce),
+      },
+      config.jwtSecret,
+      { expiresIn: '10m' },
+    );
+    res.json({
+      data: {
+        ok: true,
+        mfa_method: 'email',
+        challenge_token: nextChallengeToken,
+        ...emailIssued.publicMeta,
+      },
+    });
   }),
 );
 
@@ -318,7 +356,36 @@ router.post(
             [user.id],
           );
           const row = codeRes.rows[0];
-          if (!row) return { matched: false, locked: false };
+          if (!row) {
+            // In ephemeral serverless PGlite mode, /login may have run on a different instance.
+            // Verify against the server-keyed HMAC digest inside the signed short-lived challengeToken.
+            if (getDbMode() === 'pglite' && decoded.otpDigest && decoded.jti) {
+              const alreadyUsed = await client.query<{ id: string }>(
+                `SELECT id FROM mfa_email_codes
+                  WHERE user_id = $1 AND code_hash = $2 AND used_at IS NOT NULL
+                  LIMIT 1`,
+                [user.id, codeHash],
+              );
+              if (alreadyUsed.rows[0]) return { matched: false, locked: false };
+              const expectedBuf = Buffer.from(decoded.otpDigest, 'hex');
+              const actualBuf = Buffer.from(
+                computeOtpChallengeDigest(user.id, cleanEmailDigits, decoded.jti),
+                'hex',
+              );
+              if (
+                expectedBuf.length === actualBuf.length &&
+                crypto.timingSafeEqual(expectedBuf, actualBuf)
+              ) {
+                await client.query(
+                  `INSERT INTO mfa_email_codes (user_id, code_hash, expires_at, used_at)
+                   VALUES ($1, $2, now() + interval '10 minutes', now())`,
+                  [user.id, codeHash],
+                );
+                return { matched: true, locked: false };
+              }
+            }
+            return { matched: false, locked: false };
+          }
           const expectedBuf = Buffer.from(row.code_hash, 'hex');
           const actualBuf = Buffer.from(codeHash, 'hex');
           const isEqual =

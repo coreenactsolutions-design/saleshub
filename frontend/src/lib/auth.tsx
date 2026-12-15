@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, themeStore, tokenStore } from './api';
+import { api, registerUnauthorizedHandler, themeStore, tokenStore } from './api';
 
 export interface UserPreferencesState {
   notifications?: {
@@ -172,11 +172,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      tokenStore.clear();
+      setMe(null);
+      queryClient.clear();
+      navigate('/login', { replace: true });
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, [navigate, queryClient]);
+
   const loadSessionFromToken = useCallback(async (token: string) => {
     tokenStore.set(token);
     setLoading(true);
     try {
       const meRes = await api<{ data: Me }>('/auth/me');
+      queryClient.clear();
       setMe(meRes.data);
       const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
       if (savedTheme === 'light' || savedTheme === 'dark') {
@@ -190,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [queryClient]);
 
   const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
     const res = await api<{ data: ({ token: string } & Partial<MfaChallengePayload>) }>('/auth/login', {
