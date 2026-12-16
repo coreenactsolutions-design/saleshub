@@ -12,6 +12,13 @@ import bcrypt from 'bcryptjs';
 import { pool, type DbRunner } from './index';
 import { bootstrapRolesForWorkspace, MODULE_ENTITLEMENTS } from '../core/permissions';
 import { computeTotals, isInterstate } from '../core/gst';
+import {
+  buildDefaultScopeItems,
+  buildDefaultSections,
+  ensureTenantContentMasters,
+  type DocumentType,
+  type ProposalCategory,
+} from '../core/proposalDefaults';
 
 function stableUuid(namespace: string, key: string): string {
   const hex = crypto
@@ -236,6 +243,8 @@ async function seedTenant(opts: {
     return;
   }
 
+  await ensureTenantContentMasters(tenantId, activeDb);
+
   const allUsers = Object.entries(userMap);
   const repEmails = opts.users.filter((u) => ['sales_rep', 'sales_manager', 'sales_director'].includes(u.role)).map((u) => u.email);
   const reps = repEmails.length ? repEmails : opts.users.map((u) => u.email);
@@ -412,28 +421,57 @@ async function seedTenant(opts: {
   // ---------------- quotations ----------------
   const quotations: any[] = [];
   const qStatuses = ['draft', 'sent', 'approved', 'approved', 'accepted', 'rejected'];
+  const docTypes: DocumentType[] = ['combined', 'commercial_quotation', 'technical_proposal', 'combined'];
+  const qCategories: ProposalCategory[] = ['erp_implementation', 'standard', 'amc_renewal', 'consulting'];
   for (let i = 0; i < Math.round(opts.scale * 0.8); i++) {
     const acc = pick(accounts);
     const opp = opportunities.find((o) => o.account_id === acc.id);
     const status = pick(qStatuses);
-    const items = pickMany(products, int(1, 3)).map((p) => ({
-      product_id: p.id, description: p.name, hsn_sac: p.hsn_sac,
-      quantity: p.type === 'subscription' ? int(10, 120) : int(1, 3),
-      unit_price: Number(p.list_price), discount_pct: pick([0, 0, 5, 10]), gst_rate: Number(p.gst_rate),
-    }));
+    const docType = docTypes[i % docTypes.length];
+    const proposalCategory = docType === 'technical_proposal' ? 'erp_implementation' : qCategories[i % qCategories.length];
+    const isTechOnly = docType === 'technical_proposal';
+    const items = isTechOnly
+      ? []
+      : pickMany(products, int(1, 3)).map((p) => ({
+          product_id: p.id, description: p.name, hsn_sac: p.hsn_sac,
+          quantity: p.type === 'subscription' ? int(10, 120) : int(1, 3),
+          unit_price: Number(p.list_price), discount_pct: pick([0, 0, 5, 10]), gst_rate: Number(p.gst_rate),
+        }));
     const interstate = isInterstate(opts.stateCode, acc.state_code);
     const totals = computeTotals(items as any, interstate);
+    const advancePct = pick([30, 50, 100]);
+    const termsText = 'Payment within 30 days of invoice. Prices exclusive of travel.';
+    const sectionsConfig = buildDefaultSections({
+      documentType: docType,
+      proposalCategory,
+      supplierName: opts.legalName,
+      customerRequirementsText: opp?.next_step ? `Customer objective: ${opp.next_step}` : undefined,
+      termsText,
+      advancePct,
+    });
+    const scopeItems =
+      docType !== 'commercial_quotation' || proposalCategory !== 'standard'
+        ? buildDefaultScopeItems(proposalCategory)
+        : [];
     const q = await insert('quotations', {
       tenant_id: tenantId, code: code(opts.code, 'QT'),
-      title: `${acc.trading_name} — ${pick(['ERP proposal', 'Licence + implementation', 'AMC renewal quote', 'Expansion proposal'])}`,
+      title: `${acc.trading_name} — ${
+        docType === 'technical_proposal'
+          ? 'ERP Technical Architecture & SOW'
+          : pick(['ERP proposal', 'Licence + implementation', 'AMC renewal quote', 'Expansion proposal'])
+      }`,
       account_id: acc.id, contact_id: contacts.find((c) => c.account_id === acc.id)?.id ?? null,
       opportunity_id: opp?.id ?? null, owner_id: acc.owner_id,
       status, valid_until: daysAhead(int(5, 45)), place_of_supply: acc.state_code,
       subtotal: totals.subtotal, discount_total: totals.discount_total, taxable_value: totals.taxable_value,
       cgst: totals.cgst, sgst: totals.sgst, igst: totals.igst, total: totals.total,
-      advance_pct: pick([30, 50, 100]), terms: 'Payment within 30 days of invoice. Prices exclusive of travel.',
+      advance_pct: advancePct, terms: termsText,
       notes: null, approved_by: ['approved', 'accepted'].includes(status) ? userMap['sales_director'] ?? userMap['tenant_admin'] : null,
       approved_at: ['approved', 'accepted'].includes(status) ? tsAgo(int(1, 20)) : null,
+      document_type: docType,
+      proposal_category: proposalCategory,
+      sections_config: JSON.stringify(sectionsConfig),
+      scope_items: JSON.stringify(scopeItems),
     });
     let order = 0;
     for (const item of items) {
@@ -451,7 +489,7 @@ async function seedTenant(opts: {
 
   // ---------------- sales orders ----------------
   const orders: any[] = [];
-  for (const q of quotations.filter((x) => x.status === 'accepted').slice(0, 6)) {
+  for (const q of quotations.filter((x) => x.status === 'accepted' && x.document_type !== 'technical_proposal').slice(0, 6)) {
     orders.push(
       await insert('sales_orders', {
         tenant_id: tenantId, code: code(opts.code, 'SO'), account_id: q.account_id,
@@ -1164,7 +1202,8 @@ export async function seedAll(
       ai_messages, ai_conversations, ai_actions, ai_usage_logs, ai_knowledge_docs,
       demo_registrations, portal_users, documents, approvals, workflows, deal_registrations, partners,
       campaign_members, campaigns, ticket_comments, tickets, project_tasks, project_milestones, projects,
-      payment_allocations, payments, invoice_items, invoices, contracts, sales_orders, quotation_items, quotations,
+      payment_allocations, payments, invoice_items, invoices, contracts, sales_orders,
+      quotation_items, quotations, quotation_content_masters,
       price_list_items, price_lists, products, activities, opportunities, leads, contacts, accounts,
       notifications, audit_log, sequences, subscriptions, tenant_users, roles, users, tenants
       RESTART IDENTITY CASCADE`);

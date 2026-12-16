@@ -36,11 +36,17 @@ router.get(
     const t = req.ctx.tenantId;
     const account = await one('SELECT * FROM accounts WHERE tenant_id = $1 AND id = $2', [t, req.params.accountId]);
     if (!account) throw notFound();
-    const [invoices, tickets, projects, contracts, contacts, documents] = await Promise.all([
+    const [invoices, quotations, tickets, projects, contracts, contacts, documents] = await Promise.all([
       query(
         `SELECT id, code, doc_type, invoice_date, due_date, total, amount_paid, balance, status
            FROM invoices WHERE tenant_id = $1 AND account_id = $2 AND status <> 'draft'
           ORDER BY invoice_date DESC`,
+        [t, req.params.accountId],
+      ),
+      query(
+        `SELECT id, code, title, document_type, proposal_category, status, total, valid_until, created_at
+           FROM quotations WHERE tenant_id = $1 AND account_id = $2 AND status IN ('sent','approved','accepted')
+          ORDER BY created_at DESC`,
         [t, req.params.accountId],
       ),
       query(
@@ -68,7 +74,7 @@ router.get(
         [t, req.params.accountId],
       ),
     ]);
-    res.json({ data: { account, invoices, tickets, projects, contracts, contacts, documents } });
+    res.json({ data: { account, invoices, quotations, tickets, projects, contracts, contacts, documents } });
   }),
 );
 

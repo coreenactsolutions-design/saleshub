@@ -1,4 +1,4 @@
-import { PoolClient } from 'pg';
+import { DbRunner } from '../db';
 
 export type DocumentType = 'commercial_quotation' | 'technical_proposal' | 'combined';
 export type ProposalCategory =
@@ -746,7 +746,7 @@ const SEED_MASTERS: Array<{
   },
 ];
 
-export async function ensureTenantContentMasters(tenantId: string, client: PoolClient) {
+export async function ensureTenantContentMasters(tenantId: string, client: DbRunner) {
   const countRes = await client.query<{ cnt: number }>(
     'SELECT COUNT(*)::int AS cnt FROM quotation_content_masters WHERE tenant_id = $1',
     [tenantId],

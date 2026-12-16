@@ -507,7 +507,19 @@ router.post(
         if (payload.title !== undefined && !String(payload.title ?? '').trim()) {
           throw badRequest('Quotation title cannot be empty');
         }
-        await assertQuotationRelations(req.ctx.tenantId, payload, client);
+        if (
+          payload.document_type !== undefined &&
+          !['commercial_quotation', 'technical_proposal', 'combined'].includes(payload.document_type)
+        ) {
+          throw badRequest('document_type must be commercial_quotation, technical_proposal, or combined');
+        }
+        if (payload.sections_config !== undefined && !Array.isArray(payload.sections_config)) {
+          throw badRequest('sections_config must be an array');
+        }
+        if (payload.scope_items !== undefined && !Array.isArray(payload.scope_items)) {
+          throw badRequest('scope_items must be an array');
+        }
+        await assertQuotationRelations(req.ctx.tenantId, payload, client, q.id);
         if (Array.isArray(payload.items)) {
           for (const item of payload.items) {
             if (!String(item?.description ?? '').trim()) {
@@ -681,12 +693,23 @@ router.post(
         ],
       );
 
+      const docLabel =
+        q.document_type === 'technical_proposal'
+          ? 'Technical proposal'
+          : q.document_type === 'combined'
+            ? 'Combined proposal & quotation'
+            : 'Quotation';
+
       if (selected.approverId) {
+        const detailLine =
+          q.document_type === 'technical_proposal'
+            ? `${q.code} (${q.title}) awaiting technical review${selected.delegatedFrom ? ' (delegated while primary approver is OOO)' : ''}`
+            : `${q.code} for ₹${Number(q.total).toLocaleString('en-IN')}${selected.delegatedFrom ? ' (delegated while primary approver is OOO)' : ''}`;
         await notify(
           req.ctx.tenantId,
           selected.approverId,
-          `Quotation awaiting approval (Level 1/${ruleEval.totalLevels})`,
-          `${q.code} for ₹${Number(q.total).toLocaleString('en-IN')}${selected.delegatedFrom ? ' (delegated while primary approver is OOO)' : ''}`,
+          `${docLabel} awaiting approval (Level 1/${ruleEval.totalLevels})`,
+          detailLine,
           `/quotations/${q.id}`,
           'warning',
           client,
@@ -700,8 +723,13 @@ router.post(
           entity: 'quotations',
           entityId: q.id,
           action: 'send',
-          summary: `Submitted quotation ${q.code} (${ruleEval.totalLevels}-level approval)`,
-          changes: { total_levels: ruleEval.totalLevels, triggers: ruleEval.triggers, delegated_from: selected.delegatedFrom },
+          summary: `Submitted ${docLabel.toLowerCase()} ${q.code} (${ruleEval.totalLevels}-level approval)`,
+          changes: {
+            document_type: q.document_type ?? 'commercial_quotation',
+            total_levels: ruleEval.totalLevels,
+            triggers: ruleEval.triggers,
+            delegated_from: selected.delegatedFrom,
+          },
         },
         client,
       );
@@ -950,6 +978,9 @@ router.post(
       ]);
       const q = qRes.rows[0];
       if (!q) throw notFound();
+      if (q.document_type === 'technical_proposal') {
+        throw conflict('Technical proposals cannot be converted directly to a sales order. Attach commercial pricing or convert a linked Commercial Quotation.');
+      }
       if (q.status !== 'approved') throw conflict('Only approved quotations can become sales orders');
       const code = await nextCode(req.ctx.tenantId, 'sales_order', client);
       const order = await client.query(
@@ -1290,6 +1321,22 @@ router.post(
   }),
 );
 
+function mapScopePhaseToMilestonePhase(
+  phaseName: string,
+  idx: number,
+  total: number,
+): 'advance' | 'frd' | 'development' | 'uat' | 'go_live' | 'support' {
+  const s = phaseName.toLowerCase();
+  if (/support|amc|maint|hypercare|sla/.test(s)) return 'support';
+  if (/go.?live|deploy|cutover|train|launch|handover/.test(s)) return 'go_live';
+  if (/test|uat|qa|verif/.test(s)) return 'uat';
+  if (/config|develop|design|build|migrat/.test(s)) return 'development';
+  if (/discovery|diagnostic|audit|requirement|study|frd/.test(s)) return 'frd';
+  if (idx === 0) return 'advance';
+  if (idx === total - 1) return 'go_live';
+  return 'development';
+}
+
 router.post(
   '/sales-orders/:id/create-project',
   requirePermission('projects:write'),
@@ -1316,19 +1363,78 @@ router.post(
           order.expected_delivery ?? null, Number(order.amount ?? 0),
         ],
       );
+      const projectRow = proj.rows[0];
+
+      // Seed project milestones & tasks from quotation (or linked technical proposal) Scope of Work
+      let sowItems: any[] = [];
+      if (order.quotation_id) {
+        const qRow = await client.query<{ scope_items: any; linked_proposal_id: string | null }>(
+          'SELECT scope_items, linked_proposal_id FROM quotations WHERE tenant_id = $1 AND id = $2',
+          [req.ctx.tenantId, order.quotation_id],
+        );
+        const primaryScope = qRow.rows[0]?.scope_items;
+        if (Array.isArray(primaryScope) && primaryScope.length > 0) {
+          sowItems = primaryScope;
+        } else if (qRow.rows[0]?.linked_proposal_id) {
+          const lpRow = await client.query<{ scope_items: any }>(
+            'SELECT scope_items FROM quotations WHERE tenant_id = $1 AND id = $2',
+            [req.ctx.tenantId, qRow.rows[0].linked_proposal_id],
+          );
+          if (Array.isArray(lpRow.rows[0]?.scope_items)) {
+            sowItems = lpRow.rows[0].scope_items;
+          }
+        }
+      }
+
+      const seededMilestones: any[] = [];
+      for (let i = 0; i < sowItems.length; i++) {
+        const item = sowItems[i] ?? {};
+        const phaseLabel = String(item.phase ?? '').trim();
+        const activityLabel = String(item.activity ?? '').trim();
+        const deliverableLabel = String(item.deliverable ?? '').trim();
+        const milestoneName = deliverableLabel
+          ? (phaseLabel ? `${phaseLabel}: ${deliverableLabel}` : deliverableLabel)
+          : (phaseLabel || activityLabel || `Phase ${i + 1}`);
+        const mappedPhase = mapScopePhaseToMilestonePhase(phaseLabel || activityLabel, i, sowItems.length);
+        const ms = await client.query(
+          `INSERT INTO project_milestones
+             (tenant_id, project_id, name, phase, amount, invoice_pct, status, sort_order)
+           VALUES ($1,$2,$3,$4,0,0,'pending',$5) RETURNING *`,
+          [req.ctx.tenantId, projectRow.id, milestoneName, mappedPhase, i + 1],
+        );
+        seededMilestones.push(ms.rows[0]);
+
+        if (activityLabel || deliverableLabel) {
+          const taskTitle = phaseLabel
+            ? `[${phaseLabel}] ${activityLabel || deliverableLabel}`
+            : (activityLabel || deliverableLabel);
+          await client.query(
+            `INSERT INTO project_tasks
+               (tenant_id, project_id, title, assignee_id, status, priority)
+             VALUES ($1,$2,$3,$4,'todo','medium')`,
+            [
+              req.ctx.tenantId,
+              projectRow.id,
+              taskTitle,
+              req.body?.manager_id ?? order.owner_id ?? req.ctx.userId,
+            ],
+          );
+        }
+      }
+
       await recordAudit(
         {
           tenantId: req.ctx.tenantId,
           userId: req.ctx.userId,
           userName: req.ctx.userName,
           entity: 'projects',
-          entityId: proj.rows[0].id,
+          entityId: projectRow.id,
           action: 'create',
-          summary: `Created project ${code} from sales order ${order.code}`,
+          summary: `Created project ${code} from sales order ${order.code}${seededMilestones.length ? ` (${seededMilestones.length} SOW milestones imported)` : ''}`,
         },
         client,
       );
-      return proj.rows[0];
+      return { ...projectRow, milestones_imported: seededMilestones.length };
     });
     res.status(201).json({ data: created });
   }),

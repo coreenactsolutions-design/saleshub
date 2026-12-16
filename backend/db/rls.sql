@@ -18,7 +18,7 @@ DECLARE
   t text;
   tables text[] := ARRAY[
     'accounts','contacts','leads','opportunities','activities',
-    'products','price_lists','price_list_items','quotations','quotation_items',
+    'products','price_lists','price_list_items','quotations','quotation_items','quotation_content_masters',
     'sales_orders','contracts','invoices','invoice_items','payments','payment_allocations',
     'projects','project_milestones','project_tasks','tickets','ticket_comments',
     'campaigns','campaign_members','partners','deal_registrations',

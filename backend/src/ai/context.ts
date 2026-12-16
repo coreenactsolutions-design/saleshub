@@ -994,10 +994,13 @@ async function loadSpecificRecordContext(
       [entityId, tid],
     );
     if (!q) return null;
+    const sections = Array.isArray(q.sections_config) ? q.sections_config : [];
+    const enabledSectionTitles = sections.filter((s: any) => s?.enabled).map((s: any) => s.title);
+    const scopeItems = Array.isArray(q.scope_items) ? q.scope_items : [];
     return {
       label: `Quotation ${q.code}`,
       route: `/quotations/${q.id}`,
-      text: `Quotation [${q.code}] ${q.title} | Account=${q.account_name ?? 'N/A'} | Status=${q.status} | Total=${q.total} | ValidUntil=${q.valid_until}`,
+      text: `Quotation [${q.code}] ${q.title} | Format=${q.document_type ?? 'commercial_quotation'} | Category=${q.proposal_category ?? 'standard'} | Account=${q.account_name ?? 'N/A'} | Status=${q.status} | Total=${q.total} | ValidUntil=${q.valid_until} | ActiveSections=${enabledSectionTitles.join(', ') || 'Default'} | ScopeOfWorkPhases=${scopeItems.length}`,
     };
   }
 

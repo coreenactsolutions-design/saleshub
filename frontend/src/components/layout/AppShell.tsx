@@ -817,58 +817,6 @@ export function AppShell() {
         ) : null}
 
         <nav className="flex-1 overflow-y-auto px-1 pb-3">
-          {me?.user?.is_platform_admin ? (
-            <div className="nav-group pb-1 mb-1" style={{ borderBottom: '1px solid var(--line)' }}>
-              {isSidebarCollapsed ? (
-                <NavLink
-                  to="/admin/registrations"
-                  onClick={() => setMobileNavOpen(false)}
-                  className={() =>
-                    `nav-group-toggle relative ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'has-active' : ''}`
-                  }
-                  title={
-                    (me?.pending_registrations ?? 0) > 0
-                      ? `Demo & Free Trial Requests (${me.pending_registrations} pending)`
-                      : 'Demo & Free Trial Requests'
-                  }
-                >
-                  <span className="nav-group-icon"><UserCheck size={16} /></span>
-                  {(me?.pending_registrations ?? 0) > 0 ? (
-                    <span
-                      className="absolute top-1 right-1 grid place-items-center rounded-full text-[9px] font-bold text-white"
-                      style={{ minWidth: 15, height: 15, padding: '0 3px', background: 'var(--danger)' }}
-                    >
-                      {(me.pending_registrations ?? 0) > 9 ? '9+' : me.pending_registrations}
-                    </span>
-                  ) : null}
-                </NavLink>
-              ) : (
-                <NavLink
-                  to="/admin/registrations"
-                  onClick={() => setMobileNavOpen(false)}
-                  className={() =>
-                    `nav-item ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'active' : ''}`
-                  }
-                >
-                  <UserCheck size={15} />
-                  <span className="truncate font-medium">Demo &amp; Free Trial</span>
-                  {(me?.pending_registrations ?? 0) > 0 ? (
-                    <span
-                      className="count"
-                      style={
-                        isNavItemActive('/admin/registrations', location.pathname, location.search)
-                          ? undefined
-                          : { background: 'var(--danger)', color: '#ffffff' }
-                      }
-                    >
-                      {me.pending_registrations}
-                    </span>
-                  ) : null}
-                </NavLink>
-              )}
-            </div>
-          ) : null}
-
           {groups.map((group) => {
             const groupItems = flattenGroupItems(group);
             const groupHasActive = groupItems.some((item) =>
@@ -981,6 +929,57 @@ export function AppShell() {
             );
           })}
 
+          {me?.user?.is_platform_admin ? (
+            <div className="nav-group pt-1 mt-1" style={{ borderTop: '1px solid var(--line)' }}>
+              {isSidebarCollapsed ? (
+                <NavLink
+                  to="/admin/registrations"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={() =>
+                    `nav-group-toggle relative ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'has-active' : ''}`
+                  }
+                  title={
+                    (me?.pending_registrations ?? 0) > 0
+                      ? `Demo & Free Trial Requests (${me.pending_registrations} pending)`
+                      : 'Demo & Free Trial Requests'
+                  }
+                >
+                  <span className="nav-group-icon"><UserCheck size={16} /></span>
+                  {(me?.pending_registrations ?? 0) > 0 ? (
+                    <span
+                      className="absolute top-1 right-1 grid place-items-center rounded-full text-[9px] font-bold text-white"
+                      style={{ minWidth: 15, height: 15, padding: '0 3px', background: 'var(--danger)' }}
+                    >
+                      {(me.pending_registrations ?? 0) > 9 ? '9+' : me.pending_registrations}
+                    </span>
+                  ) : null}
+                </NavLink>
+              ) : (
+                <NavLink
+                  to="/admin/registrations"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={() =>
+                    `nav-item ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'active' : ''}`
+                  }
+                >
+                  <UserCheck size={15} />
+                  <span className="truncate font-medium">Demo &amp; Free Trial</span>
+                  {(me?.pending_registrations ?? 0) > 0 ? (
+                    <span
+                      className="count"
+                      style={
+                        isNavItemActive('/admin/registrations', location.pathname, location.search)
+                          ? undefined
+                          : { background: 'var(--danger)', color: '#ffffff' }
+                      }
+                    >
+                      {me.pending_registrations}
+                    </span>
+                  ) : null}
+                </NavLink>
+              )}
+            </div>
+          ) : null}
         </nav>
 
         <div className="sidebar-footer space-y-2.5 relative">

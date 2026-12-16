@@ -74,6 +74,7 @@ export const TENANT_DATA_TABLES = [
   'sales_orders',
   'quotation_items',
   'quotations',
+  'quotation_content_masters',
   'price_list_items',
   'price_lists',
   'products',

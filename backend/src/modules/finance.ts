@@ -555,6 +555,9 @@ router.post(
       ]);
       if (!q.rows[0]) throw notFound();
       const quotation = q.rows[0];
+      if (quotation.document_type === 'technical_proposal') {
+        throw conflict('Technical proposals cannot be invoiced directly. Attach commercial pricing or invoice from a linked Commercial Quotation.');
+      }
       if (!quotation.account_id) {
         throw badRequest('Attach a customer account to the quotation before invoicing it');
       }
