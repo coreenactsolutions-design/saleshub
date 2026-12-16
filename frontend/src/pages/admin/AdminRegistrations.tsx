@@ -129,7 +129,7 @@ export default function AdminRegistrations() {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Trial &amp; Demo Approvals</h1>
+          <h1 className="page-title">Demo &amp; Free Trial Requests</h1>
           <p className="page-sub">
             {pendingCount} pending Super Admin approval · {rows.length} total requests submitted via Start Free Trial or Request Demo
           </p>
@@ -191,6 +191,15 @@ export default function AdminRegistrations() {
                         value={reg.status === 'approved' ? 'active' : reg.status === 'rejected' ? 'danger' : 'warning'}
                         label={reg.status === 'pending' ? 'Pending Approval' : reg.status}
                       />
+                      <span
+                        className={`badge ${
+                          String(reg.focus_area ?? '').toLowerCase().includes('trial')
+                            ? 'badge-info'
+                            : 'badge'
+                        }`}
+                      >
+                        {String(reg.focus_area ?? '').toLowerCase().includes('trial') ? 'Free Trial' : 'Demo Request'}
+                      </span>
                       {reg.requested_plan ? (
                         <span className="badge badge-brand">
                           {titleCase(reg.requested_plan)} · {titleCase(reg.billing_cycle || 'annual')}
@@ -235,7 +244,7 @@ export default function AdminRegistrations() {
                       className="btn btn-primary btn-sm"
                       onClick={() => openApprove(reg)}
                     >
-                      <Check size={14} /> Approve &amp; Provision
+                      <Check size={14} /> Approve
                     </button>
                     <button
                       type="button"
@@ -246,7 +255,7 @@ export default function AdminRegistrations() {
                         setRejectReason('');
                       }}
                     >
-                      <X size={14} /> Decline
+                      <X size={14} /> Reject
                     </button>
                   </div>
                 ) : null}
@@ -345,7 +354,7 @@ export default function AdminRegistrations() {
       {/* Reject Modal */}
       <Modal
         open={Boolean(rejectTarget)}
-        title={`Decline ${rejectTarget?.full_name ?? ''}`}
+        title={`Reject ${rejectTarget?.full_name ?? ''}`}
         onClose={() => setRejectTarget(null)}
         footer={
           <>
@@ -356,13 +365,13 @@ export default function AdminRegistrations() {
               disabled={reject.isPending}
               onClick={() => reject.mutate()}
             >
-              {reject.isPending ? 'Declining…' : 'Decline Registration'}
+              {reject.isPending ? 'Rejecting…' : 'Reject Request'}
             </button>
           </>
         }
       >
         <p className="text-[13px] muted mb-2">
-          Optional note explaining why {rejectTarget?.company_name} was declined:
+          Optional note explaining why {rejectTarget?.company_name} was rejected:
         </p>
         <textarea
           className="textarea"

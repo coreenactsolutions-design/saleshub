@@ -198,7 +198,8 @@ const NAV: NavGroup[] = [
     icon: <Package size={16} />,
     items: [
       { to: '/products', label: 'Products', icon: <Package size={15} />, permission: 'products:read', module: 'commercial' },
-      { to: '/quotations', label: 'Quotations', icon: <FileText size={15} />, permission: 'quotations:read', module: 'commercial' },
+      { to: '/quotations', label: 'Quotations & Proposals', icon: <FileText size={15} />, permission: 'quotations:read', module: 'commercial' },
+      { to: '/content-masters', label: 'Content Masters', icon: <FileStack size={15} />, permission: 'quotations:read', module: 'commercial' },
       { to: '/sales-orders', label: 'Sales orders', icon: <ClipboardList size={15} />, permission: 'orders:read', module: 'commercial' },
       { to: '/contracts', label: 'Contracts & AMC', icon: <ShieldCheck size={15} />, permission: 'contracts:read', module: 'commercial' },
     ],
@@ -268,7 +269,7 @@ const NAV: NavGroup[] = [
       { to: '/reports', label: 'Reports & BI', icon: <BarChart3 size={15} />, permission: 'reports:read', module: 'analytics' },
       { to: '/presentation', label: 'Process Presentation', icon: <Presentation size={15} />, permission: 'dashboard:read' },
       { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
-      { to: '/admin/registrations', label: 'Trial & demo approvals', icon: <CheckSquare size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
+      { to: '/admin/registrations', label: 'Demo & Free Trial Requests', icon: <UserCheck size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read' },
@@ -693,11 +694,14 @@ export function AppShell() {
     return me.entitlements.includes(moduleKey);
   };
 
-  const canSeeItem = (i: NavItem) =>
-    canWith(me?.permissions ?? [], i.permission) &&
-    (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p))) &&
-    hasEntitlement(i.module) &&
-    (!i.superAdminOnly || Boolean(me?.user?.is_platform_admin));
+  const canSeeItem = (i: NavItem) => {
+    if (i.superAdminOnly) return Boolean(me?.user?.is_platform_admin);
+    return (
+      canWith(me?.permissions ?? [], i.permission) &&
+      (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p))) &&
+      hasEntitlement(i.module)
+    );
+  };
 
   const groups = NAV.map((g) => {
     if (g.subgroups) {
@@ -813,6 +817,58 @@ export function AppShell() {
         ) : null}
 
         <nav className="flex-1 overflow-y-auto px-1 pb-3">
+          {me?.user?.is_platform_admin ? (
+            <div className="nav-group pb-1 mb-1" style={{ borderBottom: '1px solid var(--line)' }}>
+              {isSidebarCollapsed ? (
+                <NavLink
+                  to="/admin/registrations"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={() =>
+                    `nav-group-toggle relative ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'has-active' : ''}`
+                  }
+                  title={
+                    (me?.pending_registrations ?? 0) > 0
+                      ? `Demo & Free Trial Requests (${me.pending_registrations} pending)`
+                      : 'Demo & Free Trial Requests'
+                  }
+                >
+                  <span className="nav-group-icon"><UserCheck size={16} /></span>
+                  {(me?.pending_registrations ?? 0) > 0 ? (
+                    <span
+                      className="absolute top-1 right-1 grid place-items-center rounded-full text-[9px] font-bold text-white"
+                      style={{ minWidth: 15, height: 15, padding: '0 3px', background: 'var(--danger)' }}
+                    >
+                      {(me.pending_registrations ?? 0) > 9 ? '9+' : me.pending_registrations}
+                    </span>
+                  ) : null}
+                </NavLink>
+              ) : (
+                <NavLink
+                  to="/admin/registrations"
+                  onClick={() => setMobileNavOpen(false)}
+                  className={() =>
+                    `nav-item ${isNavItemActive('/admin/registrations', location.pathname, location.search) ? 'active' : ''}`
+                  }
+                >
+                  <UserCheck size={15} />
+                  <span className="truncate font-medium">Demo &amp; Free Trial</span>
+                  {(me?.pending_registrations ?? 0) > 0 ? (
+                    <span
+                      className="count"
+                      style={
+                        isNavItemActive('/admin/registrations', location.pathname, location.search)
+                          ? undefined
+                          : { background: 'var(--danger)', color: '#ffffff' }
+                      }
+                    >
+                      {me.pending_registrations}
+                    </span>
+                  ) : null}
+                </NavLink>
+              )}
+            </div>
+          ) : null}
+
           {groups.map((group) => {
             const groupItems = flattenGroupItems(group);
             const groupHasActive = groupItems.some((item) =>

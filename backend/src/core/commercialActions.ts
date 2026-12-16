@@ -107,6 +107,7 @@ export async function assertQuotationRelations(
   tenantId: string,
   b: Record<string, any>,
   client: PoolClient,
+  currentQuotationId?: string,
 ) {
   if (b.account_id) {
     const acc = await client.query('SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2', [
@@ -128,6 +129,16 @@ export async function assertQuotationRelations(
       b.opportunity_id,
     ]);
     if (!o.rows[0]) throw badRequest('Opportunity not found in this workspace');
+  }
+  if (b.linked_proposal_id) {
+    if (currentQuotationId && b.linked_proposal_id === currentQuotationId) {
+      throw badRequest('A quotation cannot link to itself');
+    }
+    const lp = await client.query('SELECT id FROM quotations WHERE tenant_id = $1 AND id = $2', [
+      tenantId,
+      b.linked_proposal_id,
+    ]);
+    if (!lp.rows[0]) throw badRequest('Linked proposal not found in this workspace');
   }
 }
 
@@ -204,7 +215,7 @@ export async function applyQuotationEdit(
   }
 
   const normalized: Record<string, any> = { ...payload };
-  for (const nullableUuid of ['account_id', 'contact_id', 'opportunity_id']) {
+  for (const nullableUuid of ['account_id', 'contact_id', 'opportunity_id', 'linked_proposal_id']) {
     if (normalized[nullableUuid] === '') normalized[nullableUuid] = null;
   }
   if (normalized.valid_until === '') normalized.valid_until = null;
@@ -213,8 +224,19 @@ export async function applyQuotationEdit(
     if (!trimmed) throw badRequest('Quotation title cannot be empty');
     normalized.title = trimmed;
   }
+  if (normalized.document_type !== undefined) {
+    if (!['commercial_quotation', 'technical_proposal', 'combined'].includes(normalized.document_type)) {
+      throw badRequest('Invalid document_type');
+    }
+  }
+  if (normalized.sections_config !== undefined && !Array.isArray(normalized.sections_config)) {
+    throw badRequest('sections_config must be an array');
+  }
+  if (normalized.scope_items !== undefined && !Array.isArray(normalized.scope_items)) {
+    throw badRequest('scope_items must be an array');
+  }
 
-  await assertQuotationRelations(ctx.tenantId, normalized, client);
+  await assertQuotationRelations(ctx.tenantId, normalized, client, quotationId);
 
   const fields = [
     'title',
@@ -226,6 +248,9 @@ export async function applyQuotationEdit(
     'advance_pct',
     'terms',
     'notes',
+    'document_type',
+    'proposal_category',
+    'linked_proposal_id',
   ];
   const sets: string[] = [];
   const values: unknown[] = [ctx.tenantId, quotationId];
@@ -234,6 +259,14 @@ export async function applyQuotationEdit(
       values.push(normalized[f]);
       sets.push(`${f} = $${values.length}`);
     }
+  }
+  if (normalized.sections_config !== undefined) {
+    values.push(JSON.stringify(normalized.sections_config));
+    sets.push(`sections_config = $${values.length}::jsonb`);
+  }
+  if (normalized.scope_items !== undefined) {
+    values.push(JSON.stringify(normalized.scope_items));
+    sets.push(`scope_items = $${values.length}::jsonb`);
   }
   if (sets.length) {
     await client.query(

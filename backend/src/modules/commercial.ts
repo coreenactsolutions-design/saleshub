@@ -23,10 +23,23 @@ import {
   getQuotationApprovalPolicy,
   selectEligibleApprover,
 } from '../core/approvalEngine';
+import {
+  buildDefaultScopeItems,
+  buildDefaultSections,
+  DocumentType,
+  ensureTenantContentMasters,
+  MASTER_TYPE_META,
+  MasterType,
+  ProposalCategory,
+  SECTION_CATALOG,
+} from '../core/proposalDefaults';
 
 const router = Router();
 router.use(authenticate);
-router.use(['/products', '/price-lists', '/quotations', '/sales-orders', '/contracts'], requireModule('commercial'));
+router.use(
+  ['/products', '/price-lists', '/quotations', '/quotation-masters', '/quotation-presets', '/sales-orders', '/contracts'],
+  requireModule('commercial'),
+);
 
 /* ------------------------------ PRODUCTS ----------------------------- */
 router.use(
@@ -157,6 +170,10 @@ router.get(
       params.push(req.query.status);
       where.push(`q.status = $${params.length}`);
     }
+    if (req.query.document_type && req.query.document_type !== 'all') {
+      params.push(req.query.document_type);
+      where.push(`q.document_type = $${params.length}`);
+    }
     if (req.query.q) {
       params.push(`%${req.query.q}%`);
       where.push(`(q.code ILIKE $${params.length} OR q.title ILIKE $${params.length})`);
@@ -164,11 +181,16 @@ router.get(
     const rows = await query(
       `SELECT q.*, a.legal_name AS account_name, o.name AS opportunity_name,
               COALESCE(a.legal_name, o.name) AS display_account_name,
-              u.full_name AS owner_name
+              u.full_name AS owner_name,
+              lp.code AS linked_proposal_code,
+              lp.title AS linked_proposal_title,
+              lp.document_type AS linked_proposal_type,
+              (SELECT COUNT(*)::int FROM quotations cq WHERE cq.tenant_id = q.tenant_id AND cq.linked_proposal_id = q.id) AS linked_commercial_count
          FROM quotations q
          LEFT JOIN accounts a ON a.id = q.account_id
          LEFT JOIN opportunities o ON o.id = q.opportunity_id
          LEFT JOIN users u ON u.id = q.owner_id
+         LEFT JOIN quotations lp ON lp.id = q.linked_proposal_id
         WHERE ${where.join(' AND ')}
         ORDER BY q.created_at DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params,
@@ -229,19 +251,24 @@ router.get(
   '/quotations/:id',
   requirePermission('quotations:read'),
   asyncHandler(async (req, res) => {
-    const head = await one(
+    const head = await one<any>(
       `SELECT q.*, a.legal_name AS account_name, a.gstin AS account_gstin, a.billing_address,
               a.city AS account_city, a.state AS account_state, a.state_code AS account_state_code,
-              u.full_name AS owner_name, o.name AS opportunity_name
+              u.full_name AS owner_name, o.name AS opportunity_name,
+              COALESCE(l.requirement, o.next_step) AS opportunity_notes, o.amount AS opportunity_amount, o.stage AS opportunity_stage,
+              lp.code AS linked_proposal_code, lp.title AS linked_proposal_title,
+              lp.document_type AS linked_proposal_type, lp.status AS linked_proposal_status
          FROM quotations q
          LEFT JOIN accounts a ON a.id = q.account_id
          LEFT JOIN users u ON u.id = q.owner_id
          LEFT JOIN opportunities o ON o.id = q.opportunity_id
+         LEFT JOIN leads l ON l.id = o.lead_id
+         LEFT JOIN quotations lp ON lp.id = q.linked_proposal_id
         WHERE q.tenant_id = $1 AND q.id = $2`,
       [req.ctx.tenantId, req.params.id],
     );
     if (!head) throw notFound();
-    const [items, tenant, pendingApprovals, linkedOrders, linkedInvoices] = await Promise.all([
+    const [items, tenant, pendingApprovals, linkedOrders, linkedInvoices, linkedCommercialQuotations] = await Promise.all([
       query(
         'SELECT * FROM quotation_items WHERE tenant_id = $1 AND quotation_id = $2 ORDER BY sort_order',
         [req.ctx.tenantId, req.params.id],
@@ -270,15 +297,25 @@ router.get(
         `SELECT id, code, status FROM invoices WHERE tenant_id = $1 AND quotation_id = $2`,
         [req.ctx.tenantId, req.params.id],
       ),
+      query(
+        `SELECT id, code, title, document_type, status, total, created_at
+           FROM quotations
+          WHERE tenant_id = $1 AND linked_proposal_id = $2
+          ORDER BY created_at DESC`,
+        [req.ctx.tenantId, req.params.id],
+      ),
     ]);
     res.json({
       data: {
         ...head,
+        sections_config: Array.isArray(head.sections_config) ? head.sections_config : [],
+        scope_items: Array.isArray(head.scope_items) ? head.scope_items : [],
         items,
         supplier: tenant,
         pendingApprovals,
         linkedOrders,
         linkedInvoices,
+        linkedCommercialQuotations,
       },
     });
   }),
@@ -290,29 +327,83 @@ router.post(
   asyncHandler(async (req, res) => {
     const b = req.body ?? {};
     if (!b.title) throw badRequest('A quotation title is required');
+    const docType: DocumentType = b.document_type ?? 'commercial_quotation';
+    if (!['commercial_quotation', 'technical_proposal', 'combined'].includes(docType)) {
+      throw badRequest('document_type must be commercial_quotation, technical_proposal, or combined');
+    }
+    const proposalCategory: ProposalCategory = b.proposal_category ?? 'standard';
+    if (b.sections_config !== undefined && !Array.isArray(b.sections_config)) {
+      throw badRequest('sections_config must be an array');
+    }
+    if (b.scope_items !== undefined && !Array.isArray(b.scope_items)) {
+      throw badRequest('scope_items must be an array');
+    }
+
     const created = await withTransaction(async (client) => {
       await assertQuotationRelations(req.ctx.tenantId, b, client);
       let accountId: string | null = b.account_id || null;
       let contactId: string | null = b.contact_id || null;
-      if (b.opportunity_id && (!accountId || !contactId)) {
+      let oppNotes: string | undefined;
+      if (b.opportunity_id) {
         const oppRow = await client.query(
-          'SELECT account_id, contact_id FROM opportunities WHERE tenant_id = $1 AND id = $2',
+          `SELECT o.account_id, o.contact_id, o.name, COALESCE(l.requirement, o.next_step) AS opp_req
+             FROM opportunities o LEFT JOIN leads l ON l.id = o.lead_id
+            WHERE o.tenant_id = $1 AND o.id = $2`,
           [req.ctx.tenantId, b.opportunity_id],
         );
         if (oppRow.rows[0]) {
           accountId = accountId ?? oppRow.rows[0].account_id ?? null;
           contactId = contactId ?? oppRow.rows[0].contact_id ?? null;
+          oppNotes = oppRow.rows[0].opp_req || undefined;
         }
       }
+      const tenantRes = await client.query<{ legal_name: string | null; name: string | null }>(
+        'SELECT legal_name, name FROM tenants WHERE id = $1',
+        [req.ctx.tenantId],
+      );
+      const supplierName = tenantRes.rows[0]?.legal_name || tenantRes.rows[0]?.name || undefined;
+
+      const sectionsConfig = Array.isArray(b.sections_config)
+        ? b.sections_config
+        : buildDefaultSections({
+            documentType: docType,
+            proposalCategory,
+            supplierName,
+            customerRequirementsText: oppNotes,
+            termsText: b.terms ?? undefined,
+            advancePct: b.advance_pct !== undefined ? Number(b.advance_pct) : 100,
+          });
+
+      const scopeItems = Array.isArray(b.scope_items)
+        ? b.scope_items
+        : docType !== 'commercial_quotation' || proposalCategory !== 'standard'
+          ? buildDefaultScopeItems(proposalCategory)
+          : [];
+
       const code = await nextCode(req.ctx.tenantId, 'quotation', client);
       const res2 = await client.query(
         `INSERT INTO quotations (tenant_id, code, title, account_id, contact_id, opportunity_id,
-              owner_id, status, valid_until, place_of_supply, advance_pct, terms, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12) RETURNING *`,
+              owner_id, status, valid_until, place_of_supply, advance_pct, terms, notes,
+              document_type, proposal_category, sections_config, scope_items, linked_proposal_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17) RETURNING *`,
         [
-          req.ctx.tenantId, code, b.title, accountId, contactId,
-          b.opportunity_id || null, b.owner_id ?? req.ctx.userId, b.valid_until || null,
-          b.place_of_supply ?? req.ctx.tenantStateCode, b.advance_pct ?? 100, b.terms ?? null, b.notes ?? null,
+          req.ctx.tenantId,
+          code,
+          b.title,
+          accountId,
+          contactId,
+          b.opportunity_id || null,
+          b.owner_id ?? req.ctx.userId,
+          b.valid_until || null,
+          b.place_of_supply ?? req.ctx.tenantStateCode,
+          b.advance_pct ?? 100,
+          b.terms ?? null,
+          b.notes ?? null,
+          docType,
+          proposalCategory,
+          JSON.stringify(sectionsConfig),
+          JSON.stringify(scopeItems),
+          b.linked_proposal_id || null,
         ],
       );
       await writeQuotationItems(req.ctx.tenantId, res2.rows[0].id, b.items ?? [], client);
@@ -320,7 +411,7 @@ router.post(
       await recordAudit(
         { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
           entity: 'quotations', entityId: res2.rows[0].id, action: 'create',
-          summary: `Created quotation ${code}` },
+          summary: `Created ${docType.replace('_', ' ')} ${code}` },
         client,
       );
       return { ...res2.rows[0], ...totals };
@@ -886,6 +977,187 @@ router.post(
   }),
 );
 
+router.post(
+  '/quotations/:id/attach-commercial',
+  requirePermission('quotations:write'),
+  asyncHandler(async (req, res) => {
+    const { mode = 'merge', title, advance_pct, place_of_supply, terms, items, commercial_quotation_id } = req.body ?? {};
+    if (!['merge', 'create_linked', 'link_existing'].includes(mode)) {
+      throw badRequest('mode must be merge, create_linked, or link_existing');
+    }
+
+    const result = await withTransaction(async (client) => {
+      const qRes = await client.query<any>(
+        'SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const proposal = qRes.rows[0];
+      if (!proposal) throw notFound('Proposal not found');
+      if (proposal.status === 'reversed') throw conflict('Reversed proposals cannot have commercial schedules attached');
+
+      if (mode === 'link_existing') {
+        if (!commercial_quotation_id) throw badRequest('commercial_quotation_id is required');
+        if (commercial_quotation_id === proposal.id) throw badRequest('Cannot link a proposal to itself');
+        const cRes = await client.query<any>(
+          'SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+          [req.ctx.tenantId, commercial_quotation_id],
+        );
+        const cq = cRes.rows[0];
+        if (!cq) throw notFound('Commercial quotation not found');
+        await client.query(
+          `UPDATE quotations SET linked_proposal_id = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
+          [req.ctx.tenantId, cq.id, proposal.id],
+        );
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'quotations',
+            entityId: cq.id,
+            action: 'link_proposal',
+            summary: `Linked commercial quotation ${cq.code} to technical proposal ${proposal.code}`,
+          },
+          client,
+        );
+        return { mode, quotation: { ...cq, linked_proposal_id: proposal.id } };
+      }
+
+      if (mode === 'create_linked') {
+        const code = await nextCode(req.ctx.tenantId, 'quotation', client);
+        const newTitle = String(title ?? '').trim() || `${proposal.title} — Commercial Quotation`;
+        const sectionsConfig = buildDefaultSections({
+          documentType: 'commercial_quotation',
+          proposalCategory: (proposal.proposal_category as ProposalCategory) || 'standard',
+          termsText: terms ?? proposal.terms ?? undefined,
+          advancePct: advance_pct !== undefined ? Number(advance_pct) : Number(proposal.advance_pct ?? 100),
+        });
+        const createdRes = await client.query<any>(
+          `INSERT INTO quotations (
+             tenant_id, code, title, account_id, contact_id, opportunity_id, owner_id,
+             status, valid_until, place_of_supply, advance_pct, terms, notes,
+             document_type, proposal_category, sections_config, scope_items, linked_proposal_id
+           )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12,'commercial_quotation',$13,$14::jsonb,'[]'::jsonb,$15)
+           RETURNING *`,
+          [
+            req.ctx.tenantId,
+            code,
+            newTitle,
+            proposal.account_id,
+            proposal.contact_id,
+            proposal.opportunity_id,
+            req.ctx.userId,
+            proposal.valid_until,
+            place_of_supply ?? proposal.place_of_supply ?? req.ctx.tenantStateCode,
+            advance_pct ?? proposal.advance_pct ?? 100,
+            terms ?? proposal.terms ?? null,
+            `Commercial quotation linked to technical proposal ${proposal.code}`,
+            proposal.proposal_category ?? 'standard',
+            JSON.stringify(sectionsConfig),
+            proposal.id,
+          ],
+        );
+        if (Array.isArray(items) && items.length > 0) {
+          await writeQuotationItems(req.ctx.tenantId, createdRes.rows[0].id, items, client);
+        }
+        const totals = await recalcQuotation(req.ctx.tenantId, createdRes.rows[0].id, client);
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'quotations',
+            entityId: createdRes.rows[0].id,
+            action: 'create',
+            summary: `Created commercial quotation ${code} linked to proposal ${proposal.code}`,
+          },
+          client,
+        );
+        return { mode, quotation: { ...createdRes.rows[0], ...totals } };
+      }
+
+      // mode === 'merge' -> convert to combined proposal & quotation
+      if (['approved', 'accepted'].includes(proposal.status) && !can(req.ctx.permissions, 'quotations:approve')) {
+        throw conflict('Approved technical proposals require approval rights to merge pricing; create a linked commercial quotation instead.');
+      }
+      if (['approved', 'accepted'].includes(proposal.status)) {
+        await assertQuotationDownstreamClear(req.ctx.tenantId, proposal.id, 'edit', client);
+      }
+
+      const existingSections: any[] = Array.isArray(proposal.sections_config) && proposal.sections_config.length > 0
+        ? proposal.sections_config
+        : buildDefaultSections({
+            documentType: 'combined',
+            proposalCategory: (proposal.proposal_category as ProposalCategory) || 'standard',
+          });
+
+      const mergedKeys = new Set(['commercial_proposal', 'payment_terms', 'taxes']);
+      const nextSections = existingSections.map((sec) =>
+        mergedKeys.has(sec.key) ? { ...sec, enabled: true } : sec,
+      );
+      // Add any missing catalog commercial sections
+      for (const cat of SECTION_CATALOG) {
+        if (mergedKeys.has(cat.key) && !nextSections.some((s) => s.key === cat.key)) {
+          nextSections.push({
+            key: cat.key,
+            title: cat.title,
+            enabled: true,
+            mandatory: cat.defaultMandatory,
+            order: nextSections.length,
+            data_source: cat.data_source,
+            master_type: cat.master_type,
+            master_id: null,
+            content: cat.defaultContent,
+          });
+        }
+      }
+
+      await client.query(
+        `UPDATE quotations
+            SET document_type = 'combined',
+                sections_config = $3::jsonb,
+                advance_pct = COALESCE($4, advance_pct),
+                place_of_supply = COALESCE($5, place_of_supply),
+                terms = COALESCE($6, terms),
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2`,
+        [
+          req.ctx.tenantId,
+          proposal.id,
+          JSON.stringify(nextSections),
+          advance_pct ?? null,
+          place_of_supply ?? null,
+          terms ?? null,
+        ],
+      );
+      if (Array.isArray(items) && items.length > 0) {
+        await writeQuotationItems(req.ctx.tenantId, proposal.id, items, client);
+      }
+      await recalcQuotation(req.ctx.tenantId, proposal.id, client);
+      const updated = await client.query('SELECT * FROM quotations WHERE tenant_id = $1 AND id = $2', [
+        req.ctx.tenantId,
+        proposal.id,
+      ]);
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotations',
+          entityId: proposal.id,
+          action: 'attach_commercial',
+          summary: `Attached commercial schedule to ${proposal.code} (Combined Proposal & Quotation)`,
+        },
+        client,
+      );
+      return { mode, quotation: updated.rows[0] };
+    });
+
+    res.status(200).json({ data: result });
+  }),
+);
+
 /* ---------------------------- SALES ORDERS --------------------------- */
 router.use(
   '/sales-orders',
@@ -1097,6 +1369,202 @@ router.get(
       [req.ctx.tenantId],
     );
     res.json({ data: rows });
+  }),
+);
+
+/* ---------------------- PROPOSAL PRESETS & MASTERS ------------------- */
+const VALID_MASTER_TYPES: MasterType[] = [
+  'scope_of_work',
+  'deliverables',
+  'implementation_methodology',
+  'assumptions',
+  'exclusions',
+  'payment_terms',
+  'support_sla',
+  'terms_conditions',
+  'customer_responsibilities',
+  'introduction',
+  'solution_overview',
+  'functional_coverage',
+  'project_timeline',
+];
+
+router.get(
+  '/quotation-presets',
+  requirePermission('quotations:read'),
+  asyncHandler(async (_req, res) => {
+    res.json({
+      data: {
+        sections: SECTION_CATALOG,
+        masterTypes: MASTER_TYPE_META,
+        categories: [
+          { key: 'standard', label: 'Standard Commercial' },
+          { key: 'erp_implementation', label: 'ERP Implementation' },
+          { key: 'amc_renewal', label: 'AMC & Managed Support' },
+          { key: 'consulting', label: 'Advisory & Consulting' },
+          { key: 'service_agreement', label: 'Service Agreement' },
+        ],
+      },
+    });
+  }),
+);
+
+router.get(
+  '/quotation-masters',
+  requirePermission('quotations:read'),
+  asyncHandler(async (req, res) => {
+    await withTransaction((client) => ensureTenantContentMasters(req.ctx.tenantId, client));
+
+    const params: unknown[] = [req.ctx.tenantId];
+    const where = ['tenant_id = $1'];
+    if (req.query.master_type && req.query.master_type !== 'all') {
+      params.push(req.query.master_type);
+      where.push(`master_type = $${params.length}`);
+    }
+    if (req.query.category && req.query.category !== 'all') {
+      params.push(req.query.category);
+      where.push(`category = $${params.length}`);
+    }
+    if (req.query.active_only === 'true') {
+      where.push('is_active = true');
+    }
+    if (req.query.q) {
+      params.push(`%${req.query.q}%`);
+      where.push(`(title ILIKE $${params.length} OR COALESCE(summary,'') ILIKE $${params.length} OR content ILIKE $${params.length})`);
+    }
+    const rows = await query(
+      `SELECT * FROM quotation_content_masters
+        WHERE ${where.join(' AND ')}
+        ORDER BY master_type ASC, is_default DESC, title ASC`,
+      params,
+    );
+    res.json({ data: rows });
+  }),
+);
+
+router.post(
+  '/quotation-masters',
+  requirePermission('quotations:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const masterType = b.master_type as MasterType;
+    if (!VALID_MASTER_TYPES.includes(masterType)) {
+      throw badRequest('Invalid master_type');
+    }
+    const title = String(b.title ?? '').trim();
+    if (!title) throw badRequest('Master title is required');
+    if (b.scope_items !== undefined && !Array.isArray(b.scope_items)) {
+      throw badRequest('scope_items must be an array');
+    }
+
+    const created = await withTransaction(async (client) => {
+      if (b.is_default === true) {
+        await client.query(
+          'UPDATE quotation_content_masters SET is_default = false WHERE tenant_id = $1 AND master_type = $2',
+          [req.ctx.tenantId, masterType],
+        );
+      }
+      const inserted = await client.query(
+        `INSERT INTO quotation_content_masters
+           (tenant_id, master_type, title, category, summary, content, scope_items, is_default, is_active, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) RETURNING *`,
+        [
+          req.ctx.tenantId,
+          masterType,
+          title,
+          String(b.category ?? 'general').trim() || 'general',
+          b.summary ? String(b.summary).trim() : null,
+          String(b.content ?? ''),
+          JSON.stringify(Array.isArray(b.scope_items) ? b.scope_items : []),
+          Boolean(b.is_default),
+          b.is_active !== false,
+          req.ctx.userId,
+        ],
+      );
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'quotation_content_masters',
+          entityId: inserted.rows[0].id,
+          action: 'create',
+          summary: `Created ${masterType} master "${title}"`,
+        },
+        client,
+      );
+      return inserted.rows[0];
+    });
+    res.status(201).json({ data: created });
+  }),
+);
+
+router.patch(
+  '/quotation-masters/:id',
+  requirePermission('quotations:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    if (b.scope_items !== undefined && !Array.isArray(b.scope_items)) {
+      throw badRequest('scope_items must be an array');
+    }
+    const updated = await withTransaction(async (client) => {
+      const existing = await client.query<any>(
+        'SELECT * FROM quotation_content_masters WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const cur = existing.rows[0];
+      if (!cur) throw notFound('Content master not found');
+
+      if (b.is_default === true) {
+        await client.query(
+          'UPDATE quotation_content_masters SET is_default = false WHERE tenant_id = $1 AND master_type = $2 AND id <> $3',
+          [req.ctx.tenantId, cur.master_type, cur.id],
+        );
+      }
+
+      const title = b.title !== undefined ? String(b.title).trim() : cur.title;
+      if (!title) throw badRequest('Master title cannot be empty');
+
+      const row = await client.query(
+        `UPDATE quotation_content_masters
+            SET title = $3,
+                category = $4,
+                summary = $5,
+                content = $6,
+                scope_items = $7::jsonb,
+                is_default = $8,
+                is_active = $9,
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+          RETURNING *`,
+        [
+          req.ctx.tenantId,
+          cur.id,
+          title,
+          b.category !== undefined ? String(b.category).trim() || 'general' : cur.category,
+          b.summary !== undefined ? (b.summary ? String(b.summary).trim() : null) : cur.summary,
+          b.content !== undefined ? String(b.content) : cur.content,
+          JSON.stringify(b.scope_items !== undefined ? b.scope_items : cur.scope_items ?? []),
+          b.is_default !== undefined ? Boolean(b.is_default) : cur.is_default,
+          b.is_active !== undefined ? Boolean(b.is_active) : cur.is_active,
+        ],
+      );
+      return row.rows[0];
+    });
+    res.json({ data: updated });
+  }),
+);
+
+router.delete(
+  '/quotation-masters/:id',
+  requirePermission('quotations:write'),
+  asyncHandler(async (req, res) => {
+    const deleted = await query(
+      'DELETE FROM quotation_content_masters WHERE tenant_id = $1 AND id = $2 RETURNING id',
+      [req.ctx.tenantId, req.params.id],
+    );
+    if (!deleted.length) throw notFound('Content master not found');
+    res.status(204).send();
   }),
 );
 

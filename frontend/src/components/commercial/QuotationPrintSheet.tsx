@@ -1,6 +1,14 @@
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { CompanyLogoMark, contrastOnHex, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
 import { fmtDate, gstStateLabel, inr, inrWords, titleCase } from '@/lib/format';
+import {
+  DOCUMENT_TYPE_LABELS,
+  type DocumentType,
+  filterSectionsForFormat,
+  normalizeSections,
+  type ProposalSection,
+  type ScopeOfWorkItem,
+} from '@/lib/proposalTemplates';
 
 export interface PrintableQuotationItem {
   id?: string;
@@ -28,12 +36,18 @@ export interface QuotationPrintSheetProps {
   quotation: any;
   itemsOverride?: PrintableQuotationItem[];
   totalsOverride?: PrintableQuotationTotals;
+  sectionsOverride?: ProposalSection[];
+  scopeItemsOverride?: ScopeOfWorkItem[];
+  formatOverride?: DocumentType;
 }
 
 export function QuotationPrintSheet({
   quotation: q,
   itemsOverride,
   totalsOverride,
+  sectionsOverride,
+  scopeItemsOverride,
+  formatOverride,
 }: QuotationPrintSheetProps) {
   const supplier = q.supplier ?? {};
   const settings = (supplier.settings && typeof supplier.settings === 'object' ? supplier.settings : {}) as Record<string, any>;
@@ -41,6 +55,19 @@ export function QuotationPrintSheet({
   const _brandInk = contrastOnHex(brandColor);
   void _brandInk;
   const brandTint = `color-mix(in srgb, ${brandColor} 9%, #ffffff)`;
+
+  const activeFormat: DocumentType =
+    formatOverride ?? (q.document_type as DocumentType) ?? 'commercial_quotation';
+  const showCommercialPricing = activeFormat !== 'technical_proposal';
+
+  const normalizedSections = normalizeSections(
+    sectionsOverride ?? q.sections_config,
+    activeFormat,
+  );
+  const renderedSections = filterSectionsForFormat(normalizedSections, activeFormat);
+  const scopeItems: ScopeOfWorkItem[] = Array.isArray(scopeItemsOverride ?? q.scope_items)
+    ? (scopeItemsOverride ?? q.scope_items)
+    : [];
 
   const legalName = supplier.legal_name || supplier.name || 'Workspace';
   const tradeName = supplier.name && supplier.name !== legalName ? supplier.name : null;
@@ -99,6 +126,151 @@ export function QuotationPrintSheet({
     .join('\n');
 
   const showFloColophon = settings.show_flo_badge !== false;
+  const docLabel = DOCUMENT_TYPE_LABELS[activeFormat];
+  const mainTitle =
+    activeFormat === 'technical_proposal'
+      ? 'Technical Proposal'
+      : activeFormat === 'combined'
+        ? 'Proposal & Quotation'
+        : 'Quotation';
+
+  const hasCoverPage = renderedSections.some((s) => s.key === 'cover_page');
+  const coverSection = renderedSections.find((s) => s.key === 'cover_page');
+  const bodySections = renderedSections.filter((s) => s.key !== 'cover_page');
+  const hasCommercialSectionInConfig = bodySections.some((s) => s.key === 'commercial_proposal');
+
+  let secNumber = 0;
+
+  const renderCommercialSchedule = (introText?: string) => (
+    <>
+      {introText ? <p className="proposal-body-text mb-3">{introText}</p> : null}
+      <table className="invoice-table">
+        <thead>
+          <tr>
+            <th style={{ width: 28 }}>#</th>
+            <th>Item &amp; description</th>
+            <th style={{ width: 78 }}>HSN/SAC</th>
+            <th className="num" style={{ width: 46 }}>Qty</th>
+            <th className="num" style={{ width: 88 }}>Rate</th>
+            <th className="num" style={{ width: 52 }}>Disc</th>
+            <th className="num" style={{ width: 92 }}>Taxable</th>
+            <th className="num" style={{ width: 96 }}>{interstate ? 'IGST' : 'CGST + SGST'}</th>
+            <th className="num" style={{ width: 98 }}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.length ? (
+            items.map((it, idx) => {
+              const qty = Number(it.quantity || 0);
+              const rate = Number(it.unit_price || 0);
+              const discPct = Number(it.discount_pct || 0);
+              const gstPct = Number(it.gst_rate ?? 18);
+              const netTaxable = qty * rate * (1 - discPct / 100);
+              const taxAmt = (netTaxable * gstPct) / 100;
+              const lineTotal = netTaxable + taxAmt;
+              return (
+                <tr key={it.id ?? idx} className="print-avoid-break">
+                  <td className="muted mono">{idx + 1}</td>
+                  <td>
+                    <div className="invoice-item-desc">{it.description || '—'}</div>
+                  </td>
+                  <td className="mono muted">{it.hsn_sac || '—'}</td>
+                  <td className="num mono">{qty}</td>
+                  <td className="num mono">{inr(rate, 2)}</td>
+                  <td className="num mono">{discPct > 0 ? `${discPct}%` : '—'}</td>
+                  <td className="num mono">{inr(netTaxable, 2)}</td>
+                  <td className="num mono">
+                    <div>{inr(taxAmt, 2)}</div>
+                    <div className="invoice-tax-sub">
+                      {interstate ? `${gstPct}%` : `${gstPct / 2}%+${gstPct / 2}%`}
+                    </div>
+                  </td>
+                  <td className="num mono font-semibold">{inr(lineTotal, 2)}</td>
+                </tr>
+              );
+            })
+          ) : (
+            <tr>
+              <td colSpan={9} className="text-center py-5 muted">
+                No commercial line items attached yet.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <div className="invoice-summary-grid print-avoid-break">
+        <div className="invoice-summary-left">
+          <div className="invoice-words-box">
+            <div className="invoice-section-kicker">Quoted value (in words)</div>
+            <div className="invoice-words-val">{inrWords(total)}</div>
+          </div>
+
+          {hsnRows.length > 0 ? (
+            <div className="mt-4">
+              <div className="invoice-section-kicker mb-1.5">Estimated GST / HSN breakdown</div>
+              <table className="invoice-hsn-table">
+                <thead>
+                  <tr>
+                    <th>HSN/SAC</th>
+                    <th className="num">Taxable</th>
+                    {interstate ? (
+                      <th className="num">IGST</th>
+                    ) : (
+                      <>
+                        <th className="num">CGST</th>
+                        <th className="num">SGST</th>
+                      </>
+                    )}
+                    <th className="num">Total tax</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hsnRows.map((r, i) => (
+                    <tr key={i}>
+                      <td className="mono">{r.hsn} ({r.rate}%)</td>
+                      <td className="num mono">{inr(r.taxable, 2)}</td>
+                      {interstate ? (
+                        <td className="num mono">{inr(r.igst, 2)}</td>
+                      ) : (
+                        <>
+                          <td className="num mono">{inr(r.cgst, 2)}</td>
+                          <td className="num mono">{inr(r.sgst, 2)}</td>
+                        </>
+                      )}
+                      <td className="num mono font-medium">{inr(r.tax, 2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="invoice-totals-col">
+          <div className="invoice-totals-rows">
+            <Row label="Subtotal" value={inr(subtotal, 2)} />
+            {discountTotal > 0 ? <Row label="Discount" value={`− ${inr(discountTotal, 2)}`} /> : null}
+            <Row label="Taxable value" value={inr(taxableValue, 2)} />
+            {interstate || igst > 0 ? (
+              <Row label="IGST" value={inr(igst, 2)} />
+            ) : (
+              <>
+                <Row label="CGST" value={inr(cgst, 2)} />
+                <Row label="SGST" value={inr(sgst, 2)} />
+              </>
+            )}
+            <Row label="Round off" value={inr(roundOff, 2)} />
+          </div>
+
+          <div className="invoice-grand-total" style={{ background: brandTint, borderColor: brandColor }}>
+            <span>Quotation total</span>
+            <span className="mono">{inr(total, 2)}</span>
+          </div>
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <article
@@ -168,8 +340,8 @@ export function QuotationPrintSheet({
           </div>
 
           <div className="invoice-doc-meta">
-            <div className="invoice-copy-label">Commercial Proposal</div>
-            <h1 className="invoice-doc-title">Quotation</h1>
+            <div className="invoice-copy-label">{docLabel}</div>
+            <h1 className="invoice-doc-title">{mainTitle}</h1>
             <div className="invoice-doc-number mono">{q.code}</div>
 
             <dl className="invoice-meta-grid">
@@ -179,14 +351,41 @@ export function QuotationPrintSheet({
               <dd className="mono">{fmtDate(q.valid_until)}</dd>
               <dt>Status</dt>
               <dd>{titleCase(q.status)}</dd>
+              {q.linked_proposal_code ? (
+                <>
+                  <dt>Ref. Proposal</dt>
+                  <dd className="mono">{q.linked_proposal_code}</dd>
+                </>
+              ) : null}
             </dl>
           </div>
         </header>
 
+        {hasCoverPage && coverSection ? (
+          <section className="proposal-cover-card print-avoid-break" style={{ background: brandTint, borderColor: brandColor }}>
+            <div className="proposal-cover-kicker">{docLabel}</div>
+            <h2 className="proposal-cover-title">{q.title}</h2>
+            <div className="proposal-cover-meta">
+              <span>Prepared for <strong>{q.account_name || q.opportunity_name || 'Customer'}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>Prepared by <strong>{legalName}</strong></span>
+              {q.owner_name ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Account Lead: <strong>{q.owner_name}</strong></span>
+                </>
+              ) : null}
+            </div>
+            {coverSection.content ? (
+              <p className="proposal-cover-note">{coverSection.content}</p>
+            ) : null}
+          </section>
+        ) : null}
+
         <section className="invoice-parties">
           <div className="invoice-party-col">
             <div className="invoice-section-kicker">Prepared for</div>
-            <div className="invoice-party-name">{q.account_name || '—'}</div>
+            <div className="invoice-party-name">{q.account_name || q.opportunity_name || '—'}</div>
             {buyerAddress ? (
               <div className="invoice-address whitespace-pre-line">{buyerAddress}</div>
             ) : null}
@@ -196,16 +395,29 @@ export function QuotationPrintSheet({
           </div>
 
           <div className="invoice-party-col">
-            <div className="invoice-section-kicker">Commercial & supply details</div>
+            <div className="invoice-section-kicker">
+              {showCommercialPricing ? 'Commercial & supply details' : 'Proposal reference'}
+            </div>
             <dl className="invoice-supply-grid">
-              <dt>Proposal title</dt>
+              <dt>Document title</dt>
               <dd>{q.title || '—'}</dd>
-              <dt>Place of supply</dt>
-              <dd>{gstStateLabel(q.place_of_supply, q.account_state)}</dd>
-              <dt>Tax regime</dt>
-              <dd>{interstate ? 'Interstate (IGST)' : 'Intra-state (CGST + SGST)'}</dd>
-              <dt>Advance required</dt>
-              <dd className="mono">{Number(q.advance_pct ?? 100)}%</dd>
+              {showCommercialPricing ? (
+                <>
+                  <dt>Place of supply</dt>
+                  <dd>{gstStateLabel(q.place_of_supply, q.account_state)}</dd>
+                  <dt>Tax regime</dt>
+                  <dd>{interstate ? 'Interstate (IGST)' : 'Intra-state (CGST + SGST)'}</dd>
+                  <dt>Advance required</dt>
+                  <dd className="mono">{Number(q.advance_pct ?? 100)}%</dd>
+                </>
+              ) : (
+                <>
+                  <dt>Scope phases</dt>
+                  <dd className="mono">{scopeItems.length} phase(s)</dd>
+                  <dt>Commercial quote</dt>
+                  <dd>{q.linkedCommercialQuotations?.length ? q.linkedCommercialQuotations.map((c: any) => c.code).join(', ') : 'To be attached'}</dd>
+                </>
+              )}
               {q.owner_name ? (
                 <>
                   <dt>Prepared by</dt>
@@ -216,157 +428,126 @@ export function QuotationPrintSheet({
           </div>
         </section>
 
-        <section className="mt-5">
-          <table className="invoice-table">
-            <thead>
-              <tr>
-                <th style={{ width: 28 }}>#</th>
-                <th>Item & description</th>
-                <th style={{ width: 78 }}>HSN/SAC</th>
-                <th className="num" style={{ width: 46 }}>Qty</th>
-                <th className="num" style={{ width: 88 }}>Rate</th>
-                <th className="num" style={{ width: 52 }}>Disc</th>
-                <th className="num" style={{ width: 92 }}>Taxable</th>
-                <th className="num" style={{ width: 96 }}>{interstate ? 'IGST' : 'CGST + SGST'}</th>
-                <th className="num" style={{ width: 98 }}>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length ? (
-                items.map((it, idx) => {
-                  const qty = Number(it.quantity || 0);
-                  const rate = Number(it.unit_price || 0);
-                  const discPct = Number(it.discount_pct || 0);
-                  const gstPct = Number(it.gst_rate ?? 18);
-                  const netTaxable = qty * rate * (1 - discPct / 100);
-                  const taxAmt = (netTaxable * gstPct) / 100;
-                  const lineTotal = netTaxable + taxAmt;
-                  return (
-                    <tr key={it.id ?? idx} className="print-avoid-break">
-                      <td className="muted mono">{idx + 1}</td>
-                      <td>
-                        <div className="invoice-item-desc">{it.description || '—'}</div>
-                      </td>
-                      <td className="mono muted">{it.hsn_sac || '—'}</td>
-                      <td className="num mono">{qty}</td>
-                      <td className="num mono">{inr(rate, 2)}</td>
-                      <td className="num mono">{discPct > 0 ? `${discPct}%` : '—'}</td>
-                      <td className="num mono">{inr(netTaxable, 2)}</td>
-                      <td className="num mono">
-                        <div>{inr(taxAmt, 2)}</div>
-                        <div className="invoice-tax-sub">
-                          {interstate ? `${gstPct}%` : `${gstPct / 2}%+${gstPct / 2}%`}
-                        </div>
-                      </td>
-                      <td className="num mono font-semibold">{inr(lineTotal, 2)}</td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={9} className="text-center py-6 muted">
-                    No line items attached to this quotation.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </section>
+        {/* Render configured sections in exact order */}
+        {bodySections.map((sec) => {
+          secNumber += 1;
+          if (sec.key === 'commercial_proposal') {
+            return (
+              <section key={sec.key} className="proposal-section">
+                <div className="proposal-section-header">
+                  <span className="proposal-section-num">{String(secNumber).padStart(2, '0')}</span>
+                  <h3>{sec.title}</h3>
+                </div>
+                {renderCommercialSchedule(sec.content)}
+              </section>
+            );
+          }
 
-        <section className="invoice-summary-grid print-avoid-break">
-          <div className="invoice-summary-left">
-            <div className="invoice-words-box">
-              <div className="invoice-section-kicker">Quoted value (in words)</div>
-              <div className="invoice-words-val">{inrWords(total)}</div>
-            </div>
-
-            {hsnRows.length > 0 ? (
-              <div className="mt-4">
-                <div className="invoice-section-kicker mb-1.5">Estimated GST / HSN breakdown</div>
-                <table className="invoice-hsn-table">
-                  <thead>
-                    <tr>
-                      <th>HSN/SAC</th>
-                      <th className="num">Taxable</th>
-                      {interstate ? (
-                        <th className="num">IGST</th>
-                      ) : (
-                        <>
-                          <th className="num">CGST</th>
-                          <th className="num">SGST</th>
-                        </>
-                      )}
-                      <th className="num">Total tax</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {hsnRows.map((r, i) => (
-                      <tr key={i}>
-                        <td className="mono">{r.hsn} ({r.rate}%)</td>
-                        <td className="num mono">{inr(r.taxable, 2)}</td>
-                        {interstate ? (
-                          <td className="num mono">{inr(r.igst, 2)}</td>
-                        ) : (
-                          <>
-                            <td className="num mono">{inr(r.cgst, 2)}</td>
-                            <td className="num mono">{inr(r.sgst, 2)}</td>
-                          </>
-                        )}
-                        <td className="num mono font-medium">{inr(r.tax, 2)}</td>
+          if (sec.key === 'scope_of_work') {
+            return (
+              <section key={sec.key} className="proposal-section">
+                <div className="proposal-section-header">
+                  <span className="proposal-section-num">{String(secNumber).padStart(2, '0')}</span>
+                  <h3>{sec.title}</h3>
+                </div>
+                {sec.content ? <p className="proposal-body-text mb-3">{sec.content}</p> : null}
+                {scopeItems.length > 0 ? (
+                  <table className="proposal-sow-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '14%' }}>Phase</th>
+                        <th style={{ width: '28%' }}>Activities &amp; Details</th>
+                        <th style={{ width: '16%' }}>Responsible</th>
+                        <th style={{ width: '11%' }}>Duration</th>
+                        <th style={{ width: '16%' }}>Deliverable</th>
+                        <th style={{ width: '15%' }}>Dependencies / Remarks</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {scopeItems.map((row, idx) => (
+                        <tr key={row.id || idx} className="print-avoid-break">
+                          <td className="font-semibold">{row.phase || `Phase ${idx + 1}`}</td>
+                          <td>
+                            <div className="font-medium text-[#111827]">{row.activity || '—'}</div>
+                            {row.description ? <div className="proposal-sow-sub">{row.description}</div> : null}
+                            {row.sub_description ? <div className="proposal-sow-sub muted">{row.sub_description}</div> : null}
+                          </td>
+                          <td>{row.responsible_party || '—'}</td>
+                          <td className="mono">{row.duration || '—'}</td>
+                          <td>{row.deliverable || '—'}</td>
+                          <td>
+                            {row.dependencies ? <div><strong>Dep:</strong> {row.dependencies}</div> : null}
+                            {row.remarks ? <div className="mt-0.5"><strong>Note:</strong> {row.remarks}</div> : null}
+                            {!row.dependencies && !row.remarks ? '—' : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : null}
+              </section>
+            );
+          }
+
+          if (sec.key === 'acceptance') {
+            return (
+              <section key={sec.key} className="proposal-section print-avoid-break">
+                <div className="proposal-section-header">
+                  <span className="proposal-section-num">{String(secNumber).padStart(2, '0')}</span>
+                  <h3>{sec.title}</h3>
+                </div>
+                {sec.content ? <p className="proposal-body-text mb-4">{sec.content}</p> : null}
+                <div className="proposal-acceptance-grid">
+                  <div className="proposal-sign-box">
+                    <div className="invoice-section-kicker">For {legalName} (Supplier)</div>
+                    <div className="invoice-sign-space" />
+                    <div className="proposal-sign-meta">
+                      <div><strong>{settings.signatory_name || q.owner_name || 'Authorised Signatory'}</strong></div>
+                      <div>{settings.signatory_title || 'Authorised Representative'}</div>
+                      <div className="mt-1">Date: ______________________</div>
+                    </div>
+                  </div>
+                  <div className="proposal-sign-box">
+                    <div className="invoice-section-kicker">For {q.account_name || 'Customer'} (Acceptance)</div>
+                    <div className="invoice-sign-space" />
+                    <div className="proposal-sign-meta">
+                      <div><strong>Authorised Signatory &amp; Stamp</strong></div>
+                      <div>Name &amp; Designation: ______________________</div>
+                      <div className="mt-1">PO / Ref &amp; Date: ______________________</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          }
+
+          return (
+            <section key={sec.key} className="proposal-section print-avoid-break">
+              <div className="proposal-section-header">
+                <span className="proposal-section-num">{String(secNumber).padStart(2, '0')}</span>
+                <h3>{sec.title}</h3>
               </div>
-            ) : null}
-          </div>
-
-          <div className="invoice-totals-col">
-            <div className="invoice-totals-rows">
-              <Row label="Subtotal" value={inr(subtotal, 2)} />
-              {discountTotal > 0 ? <Row label="Discount" value={`− ${inr(discountTotal, 2)}`} /> : null}
-              <Row label="Taxable value" value={inr(taxableValue, 2)} />
-              {interstate || igst > 0 ? (
-                <Row label="IGST" value={inr(igst, 2)} />
-              ) : (
-                <>
-                  <Row label="CGST" value={inr(cgst, 2)} />
-                  <Row label="SGST" value={inr(sgst, 2)} />
-                </>
-              )}
-              <Row label="Round off" value={inr(roundOff, 2)} />
-            </div>
-
-            <div className="invoice-grand-total" style={{ background: brandTint, borderColor: brandColor }}>
-              <span>Quotation total</span>
-              <span className="mono">{inr(total, 2)}</span>
-            </div>
-          </div>
-        </section>
-
-        <footer className="invoice-footer print-avoid-break">
-          <div className="invoice-declaration">
-            <div className="invoice-section-kicker mb-1">Commercial terms & notes</div>
-            {q.notes ? <p className="mb-1.5">{q.notes}</p> : null}
-            <p className="mb-1.5">
-              {q.terms || settings.invoice_terms || `Prices quoted in INR. Advance ${Number(q.advance_pct ?? 100)}% upon order confirmation. Taxes as applicable on date of invoicing.`}
-            </p>
-            <p className="muted">This quotation is valid until {fmtDate(q.valid_until)} unless extended in writing.</p>
-          </div>
-
-          <div className="invoice-signatory">
-            <div className="text-[11px] font-medium">For {legalName}</div>
-            <div className="invoice-sign-space" />
-            <div className="invoice-sign-line">
-              {settings.signatory_name ? (
-                <div className="text-[11.5px] font-semibold">{settings.signatory_name}</div>
+              <div className="proposal-body-text whitespace-pre-line">{sec.content || '—'}</div>
+              {sec.key === 'terms_conditions' && q.terms && q.terms !== sec.content ? (
+                <div className="proposal-body-text whitespace-pre-line mt-2">{q.terms}</div>
               ) : null}
-              <div className="text-[10.5px] muted">
-                {settings.signatory_title || 'Authorised Signatory'}
-              </div>
+              {sec.key === 'terms_conditions' && q.notes ? (
+                <div className="proposal-body-text whitespace-pre-line mt-2 muted">{q.notes}</div>
+              ) : null}
+            </section>
+          );
+        })}
+
+        {/* Fallback if commercial format selected without commercial_proposal section enabled */}
+        {showCommercialPricing && !hasCommercialSectionInConfig ? (
+          <section className="proposal-section">
+            <div className="proposal-section-header">
+              <span className="proposal-section-num">{String(secNumber + 1).padStart(2, '0')}</span>
+              <h3>Commercial Proposal</h3>
             </div>
-          </div>
-        </footer>
+            {renderCommercialSchedule()}
+          </section>
+        ) : null}
 
         <div className="invoice-colophon">
           <div className="flex items-center gap-2">
@@ -380,7 +561,7 @@ export function QuotationPrintSheet({
             ) : null}
             <span className="mono">{q.code}</span>
           </div>
-          <div>Commercial proposal</div>
+          <div>{docLabel} · Valid until {fmtDate(q.valid_until)}</div>
         </div>
       </div>
     </article>

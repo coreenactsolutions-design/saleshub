@@ -26,6 +26,7 @@ import Opportunities from '@/pages/crm/Opportunities';
 import Products from '@/pages/commercial/Products';
 import Quotations from '@/pages/commercial/Quotations';
 import QuotationDetail from '@/pages/commercial/QuotationDetail';
+import ContentMasters from '@/pages/commercial/ContentMasters';
 import SalesOrders from '@/pages/commercial/SalesOrders';
 import Contracts from '@/pages/commercial/Contracts';
 
@@ -80,14 +81,27 @@ function Guarded({
   permission,
   anyPermissions,
   module: moduleKey,
+  superAdminOnly,
   children,
 }: {
   permission: string;
   anyPermissions?: string[];
   module?: string;
+  superAdminOnly?: boolean;
   children: React.ReactNode;
 }) {
   const { can, me } = useAuth();
+  if (superAdminOnly) {
+    if (!me?.user?.is_platform_admin) {
+      return (
+        <div className="card empty">
+          <div className="serif text-[22px]">Super Admin access required</div>
+          <div className="text-[13px] mt-1">Only platform administrators can review demo and free trial requests.</div>
+        </div>
+      );
+    }
+    return <>{children}</>;
+  }
   const hasModule =
     !moduleKey ||
     me?.tenant?.mode === 'internal' ||
@@ -185,6 +199,7 @@ export default function App() {
         <Route path="/products" element={<Guarded permission="products:read" module="commercial"><Products /></Guarded>} />
         <Route path="/quotations" element={<Guarded permission="quotations:read" module="commercial"><Quotations /></Guarded>} />
         <Route path="/quotations/:id" element={<Guarded permission="quotations:read" module="commercial"><QuotationDetail /></Guarded>} />
+        <Route path="/content-masters" element={<Guarded permission="quotations:read" module="commercial"><ContentMasters /></Guarded>} />
         <Route path="/sales-orders" element={<Guarded permission="orders:read" module="commercial"><SalesOrders /></Guarded>} />
         <Route path="/contracts" element={<Guarded permission="contracts:read" module="commercial"><Contracts /></Guarded>} />
 
@@ -209,7 +224,7 @@ export default function App() {
         <Route path="/reports" element={<Guarded permission="reports:read" module="analytics"><Reports /></Guarded>} />
         <Route path="/portal" element={<Guarded permission="portal:read" module="portal"><Portal /></Guarded>} />
 
-        <Route path="/admin/registrations" element={<Guarded permission="tenants:read"><AdminRegistrations /></Guarded>} />
+        <Route path="/admin/registrations" element={<Guarded permission="tenants:read" superAdminOnly><AdminRegistrations /></Guarded>} />
         <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
         <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
         <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />

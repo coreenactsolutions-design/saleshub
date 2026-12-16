@@ -1548,6 +1548,39 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         is_active    boolean NOT NULL DEFAULT true,
         updated_at   timestamptz NOT NULL DEFAULT now()
       );
+
+      -- Section-based Commercial & Technical Proposal Quotation Upgrades
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS document_type text NOT NULL DEFAULT 'commercial_quotation';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS proposal_category text NOT NULL DEFAULT 'standard';
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS sections_config jsonb NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS scope_items jsonb NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE quotations ADD COLUMN IF NOT EXISTS linked_proposal_id uuid REFERENCES quotations(id) ON DELETE SET NULL;
+      ALTER TABLE quotations DROP CONSTRAINT IF EXISTS quotations_document_type_check;
+      ALTER TABLE quotations ADD CONSTRAINT quotations_document_type_check
+        CHECK (document_type IN ('commercial_quotation','technical_proposal','combined'));
+      CREATE INDEX IF NOT EXISTS idx_quotations_linked_proposal ON quotations(tenant_id, linked_proposal_id);
+
+      CREATE TABLE IF NOT EXISTS quotation_content_masters (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        master_type text NOT NULL CHECK (master_type IN (
+          'scope_of_work','deliverables','implementation_methodology',
+          'assumptions','exclusions','payment_terms','support_sla',
+          'terms_conditions','customer_responsibilities',
+          'introduction','solution_overview','functional_coverage','project_timeline'
+        )),
+        title       text NOT NULL,
+        category    text NOT NULL DEFAULT 'general',
+        summary     text,
+        content     text NOT NULL DEFAULT '',
+        scope_items jsonb NOT NULL DEFAULT '[]'::jsonb,
+        is_default  boolean NOT NULL DEFAULT false,
+        is_active   boolean NOT NULL DEFAULT true,
+        created_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        updated_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_qcm_tenant_type ON quotation_content_masters(tenant_id, master_type, is_active);
     `);
 
   // Idempotently migrate primary platform admin email to shalv@coreenact.com
