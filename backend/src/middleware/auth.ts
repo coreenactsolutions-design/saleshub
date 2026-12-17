@@ -34,6 +34,8 @@ declare global {
   }
 }
 
+export const SESSION_COOKIE_NAME = 'flo360_session';
+
 export interface TokenPayload {
   sub: string;
   tenantId: string;
@@ -46,6 +48,72 @@ export interface TokenPayload {
 
 export function signToken(payload: TokenPayload) {
   return jwt.sign(payload, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+}
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export function extractTokenFromRequest(req: Request): string | null {
+  const header = req.headers.authorization ?? '';
+  if (header.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const fwdProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
+  if (fwdProto === 'https') return true;
+  const origin = String(req.headers.origin ?? '');
+  return origin.startsWith('https://');
+}
+
+function parseMaxAgeMs(expiresIn: string): number {
+  const m = /^(\d+)\s*([smhd])$/i.exec(expiresIn.trim());
+  if (!m) return 12 * 60 * 60 * 1000;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const mult = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
+  return n * mult;
+}
+
+export function setSessionCookie(req: Request, res: Response, token: string) {
+  const secure = isSecureRequest(req);
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    path: '/',
+    maxAge: parseMaxAgeMs(config.jwtExpiresIn),
+    sameSite: secure ? 'none' : 'lax',
+    secure,
+  });
+}
+
+export function clearSessionCookie(req: Request, res: Response) {
+  const secure = isSecureRequest(req);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    path: '/',
+    sameSite: secure ? 'none' : 'lax',
+    secure,
+  });
 }
 
 const SCOPE_PERMISSION_MAP: Record<string, string[]> = {
@@ -166,8 +234,7 @@ export async function loadContext(userId: string, tenantId: string): Promise<Aut
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {
-    const header = req.headers.authorization ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
+    const token = extractTokenFromRequest(req);
     if (!token) throw unauthorized();
 
     if (token.startsWith('flo_pat_')) {

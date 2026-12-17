@@ -4,7 +4,15 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { getDbMode, one, query, withTransaction } from '../db';
-import { authenticate, loadContext, signToken, TokenPayload } from '../middleware/auth';
+import {
+  authenticate,
+  clearSessionCookie,
+  extractTokenFromRequest,
+  loadContext,
+  setSessionCookie,
+  signToken,
+  TokenPayload,
+} from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
 import { getDbPlanSpec } from '../core/plans';
@@ -409,6 +417,7 @@ router.post(
     });
 
     const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
+    setSessionCookie(req, res, token);
     res.json({
       data: {
         token,
@@ -708,9 +717,11 @@ router.post(
       summary: `Switched workspace to ${ctx.tenantName}`,
       ip: clientIp(req),
     });
+    const nextToken = signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid, tv: userVer?.token_version ?? 1 });
+    setSessionCookie(req, res, nextToken);
     res.json({
       data: {
-        token: signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid, tv: userVer?.token_version ?? 1 }),
+        token: nextToken,
         tenant: { id: ctx.tenantId, name: ctx.tenantName, code: ctx.tenantCode },
       },
     });
@@ -719,24 +730,37 @@ router.post(
 
 router.post(
   '/logout',
-  authenticate,
   asyncHandler(async (req, res) => {
-    if (req.ctx.sessionId) {
-      await query(
-        'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
-        [req.ctx.sessionId, req.ctx.userId],
-      );
+    const token = extractTokenFromRequest(req);
+    if (token && !token.startsWith('flo_pat_')) {
+      try {
+        const decoded = jwt.verify(token, config.jwtSecret, { ignoreExpiration: true }) as TokenPayload;
+        if (decoded?.sub) {
+          if (decoded.sid) {
+            await query(
+              'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+              [decoded.sid, decoded.sub],
+            );
+          }
+          const ctx = decoded.tenantId ? await loadContext(decoded.sub, decoded.tenantId).catch(() => null) : null;
+          if (ctx) {
+            await recordAudit({
+              tenantId: ctx.tenantId,
+              userId: ctx.userId,
+              userName: ctx.userName,
+              entity: 'auth',
+              entityId: decoded.sid ?? ctx.userId,
+              action: 'logout',
+              summary: 'Signed out of active session',
+              ip: clientIp(req),
+            });
+          }
+        }
+      } catch {
+        // Invalid token — still clear cookie cleanly
+      }
     }
-    await recordAudit({
-      tenantId: req.ctx.tenantId,
-      userId: req.ctx.userId,
-      userName: req.ctx.userName,
-      entity: 'auth',
-      entityId: req.ctx.sessionId ?? req.ctx.userId,
-      action: 'logout',
-      summary: 'Signed out of active session',
-      ip: clientIp(req),
-    });
+    clearSessionCookie(req, res);
     res.json({ data: { ok: true } });
   }),
 );
@@ -800,6 +824,7 @@ router.post(
       sid,
       tv: updated?.token_version ?? (user.token_version + 1),
     });
+    setSessionCookie(req, res, freshToken);
 
     res.json({ data: { ok: true, token: freshToken } });
   }),

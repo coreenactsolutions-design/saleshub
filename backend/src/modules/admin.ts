@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, loadContext, requireAnyPermission, requirePermission, signToken } from '../middleware/auth';
+import { authenticate, loadContext, requireAnyPermission, requirePermission, setSessionCookie, signToken } from '../middleware/auth';
 import { bootstrapRolesForWorkspace, can, isValidPermission, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import {
   getDbPlanSpec,
@@ -659,6 +659,7 @@ router.post(
       tv: userVer?.token_version ?? 1,
     });
 
+    setSessionCookie(req, res, token);
     res.json({
       data: {
         token,

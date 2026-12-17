@@ -47,7 +47,7 @@ export function createApp() {
         if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
           return callback(null, true);
         }
-        if (/^https:\/\/[a-z0-9-]+\.(run|vercel)\.app$/i.test(origin)) {
+        if (/^https:\/\/[a-z0-9.-]+\.(run|vercel)\.app$/i.test(origin)) {
           return callback(null, true);
         }
         return callback(null, false);

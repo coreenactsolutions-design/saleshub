@@ -103,6 +103,7 @@ export function ResourcePage({
     const token = tokenStore.get();
     const res = await fetch(`${apiBase}${config.endpoint}/export${qs(params)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
     });
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

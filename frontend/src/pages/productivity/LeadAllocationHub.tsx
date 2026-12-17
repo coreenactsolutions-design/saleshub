@@ -288,8 +288,10 @@ export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
 
   const downloadBatchCsv = async (batchId: string, code: string) => {
     try {
+      const token = tokenStore.get();
       const res = await fetch(`${apiBase}/leads/allocation-batches/${batchId}/export.csv`, {
-        headers: { Authorization: `Bearer ${tokenStore.get() ?? ''}` },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
       });
       if (!res.ok) throw new Error('CSV download failed');
       const blob = await res.blob();

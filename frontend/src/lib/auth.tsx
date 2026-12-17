@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, registerUnauthorizedHandler, themeStore, tokenStore } from './api';
+import { ApiError, api, registerUnauthorizedHandler, themeStore, tokenStore } from './api';
 
 export interface UserPreferencesState {
   notifications?: {
@@ -131,12 +131,18 @@ export function canWith(permissions: string[], required: string): boolean {
   return permissions.includes(`${mod}:*`);
 }
 
+function isTransientAuthError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  return err.transport || err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
+  const authEpochRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -148,35 +154,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!tokenStore.get()) {
-      setMe(null);
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await api<{ data: Me }>('/auth/me');
-      setMe(res.data);
-      const savedTheme = res.data?.user?.preferences?.appearance?.theme;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        themeStore.set(savedTheme);
-        setTheme(savedTheme);
+    const epoch = authEpochRef.current;
+    const maxAttempts = 3;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (authEpochRef.current !== epoch) return;
+      try {
+        const res = await api<{ data: Me }>('/auth/me');
+        if (authEpochRef.current !== epoch) return;
+        setMe(res.data);
+        const savedTheme = res.data?.user?.preferences?.appearance?.theme;
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          themeStore.set(savedTheme);
+          setTheme(savedTheme);
+        }
+        setLoading(false);
+        return;
+      } catch (err: any) {
+        if (authEpochRef.current !== epoch) return;
+        if (attempt < maxAttempts - 1 && isTransientAuthError(err)) {
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          continue;
+        }
+        if (err instanceof ApiError && err.status === 401) {
+          tokenStore.clear();
+          setMe(null);
+        } else if (!isTransientAuthError(err)) {
+          setMe(null);
+        } else {
+          // Keep stored token intact on transient network failure; only drop view if no prior user
+          setMe((prev) => prev ?? null);
+        }
+        setLoading(false);
+        return;
       }
-    } catch {
-      setMe(null);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   const refreshSilent = useCallback(async () => {
-    if (!tokenStore.get()) return;
+    const epoch = authEpochRef.current;
     try {
       const res = await api<{ data: Me }>('/auth/me');
+      if (authEpochRef.current !== epoch) return;
       setMe(res.data);
-    } catch {
-      // Ignore transient background polling errors; 401 is handled globally.
+    } catch (err: any) {
+      if (authEpochRef.current !== epoch) return;
+      if (err instanceof ApiError && err.status === 401) {
+        authEpochRef.current += 1;
+        tokenStore.clear();
+        setMe(null);
+        queryClient.clear();
+        navigate('/login', { replace: true });
+      }
+      // Ignore transient background polling errors.
     }
-  }, []);
+  }, [navigate, queryClient]);
 
   useEffect(() => {
     void refresh();
@@ -205,6 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {
+      authEpochRef.current += 1;
       tokenStore.clear();
       setMe(null);
       queryClient.clear();
@@ -214,10 +247,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [navigate, queryClient]);
 
   const loadSessionFromToken = useCallback(async (token: string) => {
+    const epoch = ++authEpochRef.current;
     tokenStore.set(token);
     setLoading(true);
     try {
       const meRes = await api<{ data: Me }>('/auth/me');
+      if (authEpochRef.current !== epoch) return;
       queryClient.clear();
       setMe(meRes.data);
       const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
@@ -226,16 +261,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setTheme(savedTheme);
       }
     } catch (err) {
-      tokenStore.clear();
-      setMe(null);
+      if (authEpochRef.current === epoch) {
+        tokenStore.clear();
+        setMe(null);
+      }
       throw err;
     } finally {
-      setLoading(false);
+      if (authEpochRef.current === epoch) {
+        setLoading(false);
+      }
     }
   }, [queryClient]);
 
   const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
-    const res = await api<{ data: ({ token: string } & Partial<MfaChallengePayload>) }>('/auth/login', {
+    const res = await api<{ data: ({ token?: string } & Partial<MfaChallengePayload>) }>('/auth/login', {
       method: 'POST',
       body: { email, password },
     });
@@ -252,7 +291,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         tenants: res.data.tenants ?? [],
       };
     }
-    await loadSessionFromToken(res.data.token);
+    if (res.data?.token) {
+      await loadSessionFromToken(res.data.token);
+    }
     return { mfaRequired: false };
   }, [loadSessionFromToken]);
 
@@ -270,26 +311,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: input,
     });
     if (res.data?.token) {
-      tokenStore.set(res.data.token);
-      setLoading(true);
-      await refresh();
+      await loadSessionFromToken(res.data.token);
     }
     return res.data;
-  }, [refresh]);
+  }, [loadSessionFromToken]);
 
   const logout = useCallback(() => {
+    authEpochRef.current += 1;
     const finishLogout = () => {
       tokenStore.clear();
       setMe(null);
       queryClient.clear();
       navigate('/login', { replace: true });
     };
-    const currentToken = tokenStore.get();
-    if (currentToken) {
-      void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(finishLogout);
-    } else {
-      finishLogout();
-    }
+    void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(finishLogout);
   }, [navigate, queryClient]);
 
   const switchTenant = useCallback(async (tenantId: string) => {
@@ -297,21 +332,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: { tenantId },
     });
-    tokenStore.set(res.data.token);
-    queryClient.clear();
-    await refresh();
+    await loadSessionFromToken(res.data.token);
     navigate('/');
-  }, [navigate, queryClient, refresh]);
+  }, [loadSessionFromToken, navigate]);
 
   const directLoginTenant = useCallback(async (tenantId: string) => {
     const res = await api<{ data: { token: string } }>(`/admin/tenants/${tenantId}/login`, {
       method: 'POST',
     });
-    tokenStore.set(res.data.token);
-    queryClient.clear();
-    await refresh();
+    await loadSessionFromToken(res.data.token);
     navigate('/');
-  }, [navigate, queryClient, refresh]);
+  }, [loadSessionFromToken, navigate]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {

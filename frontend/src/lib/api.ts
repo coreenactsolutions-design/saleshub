@@ -22,27 +22,53 @@ export function registerUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
+const SESSION_KEY = 'peoplehub.session.token';
+
 export const tokenStore = {
   get: () => {
     if (memoryToken) return memoryToken;
     try {
-      return localStorage.getItem(TOKEN_KEY);
+      const fromLocal = localStorage.getItem(TOKEN_KEY);
+      if (fromLocal) {
+        memoryToken = fromLocal;
+        return fromLocal;
+      }
     } catch {
-      return null;
+      // Ignore storage restriction errors
     }
+    try {
+      const fromSession = sessionStorage.getItem(SESSION_KEY);
+      if (fromSession) {
+        memoryToken = fromSession;
+        return fromSession;
+      }
+    } catch {
+      // Ignore storage restriction errors
+    }
+    return null;
   },
   set: (t: string) => {
     memoryToken = t;
     try {
       localStorage.setItem(TOKEN_KEY, t);
     } catch {
-      // Fall back to in-memory token when storage is restricted
+      // Fall back to sessionStorage / in-memory token when storage is restricted
+    }
+    try {
+      sessionStorage.setItem(SESSION_KEY, t);
+    } catch {
+      // Ignore storage restriction errors
     }
   },
   clear: () => {
     memoryToken = null;
     try {
       localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore storage restriction errors
+    }
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // Ignore storage restriction errors
     }
@@ -125,6 +151,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     res = await fetch(`${apiBase}${path}`, {
       method: opts.method ?? 'GET',
       headers,
+      credentials: 'include',
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
@@ -137,7 +164,40 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     );
   }
 
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
+  if (res.status === 204) return undefined as T;
+
+  const contentType = res.headers.get('content-type') ?? '';
+  const text = await res.text();
+
+  if (!contentType.includes('application/json')) {
+    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/integrations/google')) {
+      tokenStore.clear();
+      const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
+      const onPublicRoute =
+        publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
+      if (!path.startsWith('/auth/me') && !onPublicRoute) {
+        if (unauthorizedHandler) {
+          unauthorizedHandler();
+        } else {
+          location.href = '/login';
+        }
+      }
+      throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
+    }
+    throw unreachable(path, text, res.status, contentType);
+  }
+
+  let payload: any;
+  try {
+    payload = text ? JSON.parse(text) : {};
+  } catch {
+    throw unreachable(path, text, res.status, contentType);
+  }
+
+  const errorCode = String(payload?.error?.code ?? 'error');
+  const isGoogleAuthError = path.startsWith('/integrations/google') || errorCode.startsWith('google_');
+
+  if (res.status === 401 && !path.startsWith('/auth/login') && !isGoogleAuthError) {
     tokenStore.clear();
     const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
     const onPublicRoute =
@@ -149,29 +209,18 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
         location.href = '/login';
       }
     }
-    throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
-  }
-  if (res.status === 204) return undefined as T;
-
-  const contentType = res.headers.get('content-type') ?? '';
-  const text = await res.text();
-
-  if (!contentType.includes('application/json')) {
-    throw unreachable(path, text, res.status, contentType);
-  }
-
-  let payload: any;
-  try {
-    payload = text ? JSON.parse(text) : {};
-  } catch {
-    throw unreachable(path, text, res.status, contentType);
+    throw new ApiError(
+      401,
+      payload?.error?.message ?? 'Your session has expired. Please sign in again.',
+      errorCode === 'error' ? 'unauthorized' : errorCode,
+    );
   }
 
   if (!res.ok) {
     throw new ApiError(
       res.status,
       payload?.error?.message ?? `Request failed (HTTP ${res.status})`,
-      payload?.error?.code ?? 'error',
+      errorCode,
     );
   }
   return payload as T;
@@ -191,7 +240,7 @@ export async function checkApi(): Promise<ApiHealth> {
     const res = await fetch(`${apiBase}/health`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
-      credentials: 'same-origin',
+      credentials: 'include',
     });
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('application/json')) {

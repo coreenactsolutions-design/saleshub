@@ -107,8 +107,10 @@ export default function CalendarScheduling() {
 
   const downloadIcs = async () => {
     try {
+      const token = tokenStore.get();
       const res = await fetch(`${apiBase}/tasks/calendar.ics`, {
-        headers: { Authorization: `Bearer ${tokenStore.get() ?? ''}` },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
       });
       if (!res.ok) throw new Error('Calendar export failed');
       const blob = await res.blob();
