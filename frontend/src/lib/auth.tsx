@@ -386,7 +386,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => clearScheduledRefresh();
   }, [restoreSession, clearScheduledRefresh]);
 
-  // Keep active sessions fresh when returning to a tab or while working.
+  // Keep active sessions fresh when returning to a tab or while working without hammering /auth/me.
+  const lastAuthSyncRef = useRef<number>(Date.now());
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -394,6 +395,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState !== 'visible') return;
       const expiresAt = tokenStore.getExpiresAt();
       if (!tokenStore.get() || !expiresAt || expiresAt - Date.now() < 90_000) {
+        lastAuthSyncRef.current = Date.now();
         void refreshSessionToken()
           .then((refreshed) => {
             if (!refreshed) {
@@ -402,7 +404,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           })
           .catch(() => undefined);
-      } else {
+      } else if (Date.now() - lastAuthSyncRef.current > 2 * 60_000) {
+        lastAuthSyncRef.current = Date.now();
         void refresh();
       }
     };
@@ -411,9 +414,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener('visibilitychange', syncOnFocus);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
+        lastAuthSyncRef.current = Date.now();
         void refresh();
       }
-    }, 60_000);
+    }, 5 * 60_000);
 
     return () => {
       window.removeEventListener('focus', syncOnFocus);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,9 +15,12 @@ import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { FloCopilotDrawer } from '@/components/ai/FloCopilotDrawer';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
+
+const FloCopilotDrawer = lazy(() =>
+  import('@/components/ai/FloCopilotDrawer').then((m) => ({ default: m.FloCopilotDrawer })),
+);
 
 interface NavItem {
   to: string;
@@ -643,6 +646,8 @@ export function AppShell() {
 
   const { data: teamRes } = useQuery({
     queryKey: ['ref', 'team'],
+    enabled: assignOpen,
+    staleTime: 5 * 60_000,
     queryFn: () => api<{ data: any[] }>('/team'),
   });
   const team = teamRes?.data ?? [];
@@ -1283,7 +1288,11 @@ export function AppShell() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
-      <FloCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
+      {copilotOpen ? (
+        <Suspense fallback={null}>
+          <FloCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

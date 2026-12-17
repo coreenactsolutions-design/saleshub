@@ -2090,6 +2090,58 @@ export async function buildTeamAiDashboard(ctx: AuthContext) {
  * Non-blocking event-driven intelligence hook called whenever CRM mutations happen
  * (new lead, new remark/activity, stage change, task delay/completion, ticket/milestone update).
  */
+const INTEL_DEBOUNCE_MS = 3500;
+const intelTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const intelInFlight = new Set<string>();
+const intelPendingParams = new Map<
+  string,
+  { tenantId: string; event: string; entityType?: string; entityId?: string; actorId?: string }
+>();
+
+async function runDeferredIntelligenceRefresh(tenantId: string) {
+  const params = intelPendingParams.get(tenantId);
+  intelPendingParams.delete(tenantId);
+  if (!params) return;
+
+  if (intelInFlight.has(tenantId)) {
+    intelPendingParams.set(tenantId, params);
+    return;
+  }
+  intelInFlight.add(tenantId);
+  try {
+    await generateWorkspaceRecommendations(params.tenantId, {
+      userId: params.actorId,
+      triggerEvent: params.event,
+    });
+    await query(
+      `INSERT INTO ai_analysis_history
+         (tenant_id, entity_type, entity_id, analysis_type, trigger_event, triggered_by, summary, snapshot, model)
+       VALUES ($1,$2,$3,'recommendation_refresh',$4,$5,$6,$7::jsonb,'flo-event-engine-v1')`,
+      [
+        params.tenantId,
+        params.entityType ?? 'workspace',
+        params.entityId ?? null,
+        params.event,
+        params.actorId ?? null,
+        `Event-driven intelligence refresh triggered by ${params.event}`,
+        JSON.stringify({ event: params.event }),
+      ],
+    );
+  } catch {
+    // Never block or crash primary CRM API mutations
+  } finally {
+    intelInFlight.delete(tenantId);
+    if (intelPendingParams.has(tenantId) && !intelTimers.has(tenantId)) {
+      const followUp = setTimeout(() => {
+        intelTimers.delete(tenantId);
+        void runDeferredIntelligenceRefresh(tenantId);
+      }, INTEL_DEBOUNCE_MS);
+      followUp.unref?.();
+      intelTimers.set(tenantId, followUp);
+    }
+  }
+}
+
 export function emitIntelligenceEvent(params: {
   tenantId: string;
   event: string;
@@ -2097,30 +2149,18 @@ export function emitIntelligenceEvent(params: {
   entityId?: string;
   actorId?: string;
 }) {
-  setImmediate(async () => {
-    try {
-      await generateWorkspaceRecommendations(params.tenantId, {
-        userId: params.actorId,
-        triggerEvent: params.event,
-      });
-      await query(
-        `INSERT INTO ai_analysis_history
-           (tenant_id, entity_type, entity_id, analysis_type, trigger_event, triggered_by, summary, snapshot, model)
-         VALUES ($1,$2,$3,'recommendation_refresh',$4,$5,$6,$7::jsonb,'flo-event-engine-v1')`,
-        [
-          params.tenantId,
-          params.entityType ?? 'workspace',
-          params.entityId ?? null,
-          params.event,
-          params.actorId ?? null,
-          `Event-driven intelligence refresh triggered by ${params.event}`,
-          JSON.stringify({ event: params.event }),
-        ],
-      );
-    } catch {
-      // Never block or crash primary CRM API mutations
-    }
-  });
+  // Coalesce burst CRM writes per tenant so background intelligence scans never contend
+  // with the save response or the immediate post-save list refresh.
+  intelPendingParams.set(params.tenantId, params);
+  const existing = intelTimers.get(params.tenantId);
+  if (existing) clearTimeout(existing);
+
+  const timer = setTimeout(() => {
+    intelTimers.delete(params.tenantId);
+    void runDeferredIntelligenceRefresh(params.tenantId);
+  }, INTEL_DEBOUNCE_MS);
+  timer.unref?.();
+  intelTimers.set(params.tenantId, timer);
 }
 
 /**

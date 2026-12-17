@@ -11,7 +11,8 @@ import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 15_000,
+      staleTime: 60_000,
+      gcTime: 10 * 60_000,
       retry: (failureCount, error: any) =>
         error?.status === 401 || error?.status === 403 ? false : failureCount < 1,
       refetchOnWindowFocus: false,

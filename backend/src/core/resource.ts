@@ -160,19 +160,43 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
       const sort = sortable.includes(sortRaw) ? sortRaw : defaultSort.split(' ')[0];
       const dir = String(req.query.dir ?? (defaultSort.split(' ')[1] ?? 'desc')).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
-      const countRow = await one<{ count: string }>(
-        `SELECT COUNT(*)::text AS count FROM ${cfg.table} t ${joins} WHERE ${where}`,
-        params,
-      );
-      const rows = await query(
-        `SELECT ${select} FROM ${cfg.table} t ${joins} WHERE ${where}
-         ORDER BY t.${quote(sort)} ${dir} NULLS LAST
-         LIMIT ${pageSize} OFFSET ${offset}`,
-        params,
-      );
+      let rows: unknown[];
+      let total: number;
+      if (offset === 0) {
+        rows = await query(
+          `SELECT ${select} FROM ${cfg.table} t ${joins} WHERE ${where}
+           ORDER BY t.${quote(sort)} ${dir} NULLS LAST
+           LIMIT ${pageSize} OFFSET ${offset}`,
+          params,
+        );
+        if (rows.length < pageSize) {
+          total = rows.length;
+        } else {
+          const countRow = await one<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM ${cfg.table} t ${joins} WHERE ${where}`,
+            params,
+          );
+          total = Number(countRow?.count ?? rows.length);
+        }
+      } else {
+        const [countRow, pagedRows] = await Promise.all([
+          one<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM ${cfg.table} t ${joins} WHERE ${where}`,
+            params,
+          ),
+          query(
+            `SELECT ${select} FROM ${cfg.table} t ${joins} WHERE ${where}
+             ORDER BY t.${quote(sort)} ${dir} NULLS LAST
+             LIMIT ${pageSize} OFFSET ${offset}`,
+            params,
+          ),
+        ]);
+        rows = pagedRows;
+        total = Number(countRow?.count ?? 0);
+      }
       res.json({
         data: rows,
-        meta: { page, pageSize, total: Number(countRow?.count ?? 0) },
+        meta: { page, pageSize, total },
       });
     }),
   );

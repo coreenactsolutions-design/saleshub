@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { api, apiBlob, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -45,7 +45,18 @@ export function ResourcePage({
   const { can } = useAuth();
   const { push } = useToast();
   const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setDebouncedQ('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQ(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [sort, setSort] = useState<string | undefined>(config.defaultSort?.key);
   const [dir, setDir] = useState<'asc' | 'desc'>(config.defaultSort?.dir ?? 'desc');
@@ -80,10 +91,11 @@ export function ResourcePage({
     }
   }, [initialRecordId, deepLinkRecord.data, deepLinkRecord.isError, config.singular, onCloseDeepLink, push]);
 
-  const params = { q, page, pageSize, sort, dir, ...filters, ...extraQuery };
+  const params = { q: debouncedQ, page, pageSize, sort, dir, ...filters, ...extraQuery };
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: [config.key, params],
+    placeholderData: keepPreviousData,
     queryFn: () => api<{ data: any[]; meta: { total: number; page: number; pageSize: number } }>(
       `${config.endpoint}${qs(params)}`,
     ),

@@ -387,6 +387,22 @@ export async function loadContext(userId: string, tenantId: string): Promise<Aut
   };
 }
 
+const LAST_SEEN_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
+const lastSeenTouchMap = new Map<string, number>();
+
+function shouldTouchLastSeen(key: string): boolean {
+  const now = Date.now();
+  const prev = lastSeenTouchMap.get(key);
+  if (prev !== undefined && now - prev < LAST_SEEN_TOUCH_INTERVAL_MS) {
+    return false;
+  }
+  if (lastSeenTouchMap.size > 2000) {
+    lastSeenTouchMap.clear();
+  }
+  lastSeenTouchMap.set(key, now);
+  return true;
+}
+
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {
     assertCsrfForCookieRequest(req);
@@ -416,11 +432,13 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       ctx.permissions = narrowPermissionsForTokenScopes(ctx.permissions, pat.scopes ?? []);
       ctx.authMethod = 'api_token';
       ctx.tokenId = pat.id;
-      await query(
-        `UPDATE user_api_tokens SET last_used_at = now()
-          WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')`,
-        [pat.id],
-      ).catch(() => undefined);
+      if (shouldTouchLastSeen(`pat:${pat.id}`)) {
+        void query(
+          `UPDATE user_api_tokens SET last_used_at = now()
+            WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')`,
+          [pat.id],
+        ).catch(() => undefined);
+      }
       req.ctx = ctx;
       return next();
     }
@@ -436,27 +454,60 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       throw unauthorized('Complete multi-factor authentication first.');
     }
 
+    const overrideHeader = req.headers['x-tenant-id'];
+    const overrideTenantId = typeof overrideHeader === 'string' && overrideHeader ? overrideHeader : null;
+
+    type VerifyRow = {
+      token_version: number;
+      is_platform_admin: boolean;
+      sess_id?: string | null;
+      sess_revoked?: boolean | null;
+      sess_expired?: boolean | null;
+    };
+
+    const verifyPromise: Promise<VerifyRow | null> = decoded.sid
+      ? one<VerifyRow>(
+          `SELECT u.token_version, u.is_platform_admin,
+                  s.id AS sess_id, s.is_revoked AS sess_revoked, (s.expires_at <= now()) AS sess_expired
+             FROM users u
+             LEFT JOIN user_sessions s ON s.id = $2 AND s.user_id = u.id
+            WHERE u.id = $1 AND u.status = 'active'`,
+          [decoded.sub, decoded.sid],
+        )
+      : decoded.tv !== undefined || overrideTenantId
+        ? one<VerifyRow>(
+            `SELECT token_version, is_platform_admin FROM users WHERE id = $1 AND status = 'active'`,
+            [decoded.sub],
+          )
+        : Promise.resolve(null);
+
+    // When no x-tenant-id override is present (99%+ of requests), load auth context in parallel
+    const [checkRow, parallelCtx] = overrideTenantId
+      ? [await verifyPromise, null]
+      : await Promise.all([verifyPromise, loadContext(decoded.sub, decoded.tenantId)]);
+
     if (decoded.tv !== undefined) {
-      const userVer = await one<{ token_version: number }>(
-        'SELECT token_version FROM users WHERE id = $1 AND status = \'active\'',
-        [decoded.sub],
-      );
-      if (!userVer || Number(userVer.token_version ?? 1) !== Number(decoded.tv)) {
+      if (!checkRow || Number(checkRow.token_version ?? 1) !== Number(decoded.tv)) {
         throw unauthorized('Your session is no longer valid. Please sign in again.');
       }
     }
 
     if (decoded.sid) {
-      const sess = await one<{ id: string; is_revoked: boolean; expired: boolean }>(
-        `SELECT id, is_revoked, (expires_at <= now()) AS expired
-           FROM user_sessions
-          WHERE id = $1 AND user_id = $2`,
-        [decoded.sid, decoded.sub],
-      );
-      if (sess && (sess.is_revoked || sess.expired)) {
-        throw unauthorized('Your session has been signed out or expired. Please sign in again.');
+      if (!checkRow) {
+        throw unauthorized('Your session is no longer valid. Please sign in again.');
       }
-      if (!sess) {
+      if (checkRow.sess_id) {
+        if (checkRow.sess_revoked || checkRow.sess_expired) {
+          throw unauthorized('Your session has been signed out or expired. Please sign in again.');
+        }
+        if (shouldTouchLastSeen(`sess:${decoded.sid}`)) {
+          void query(
+            `UPDATE user_sessions SET last_seen_at = now()
+              WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'`,
+            [decoded.sid],
+          ).catch(() => undefined);
+        }
+      } else {
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded.sid);
         if (getDbMode() === 'pglite' && isUuid) {
           // On serverless platforms running ephemeral embedded PGlite, a concurrent request
@@ -476,26 +527,14 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
         } else {
           throw unauthorized('Your session has been signed out or expired. Please sign in again.');
         }
-      } else {
-        await query(
-          `UPDATE user_sessions SET last_seen_at = now()
-            WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'`,
-          [decoded.sid],
-        ).catch(() => undefined);
       }
     }
 
-    let tenantId = decoded.tenantId;
-    // Platform administrators may inspect another tenant by passing the header.
-    const override = req.headers['x-tenant-id'];
-    if (typeof override === 'string' && override) {
-      const u = await one<{ is_platform_admin: boolean }>(
-        'SELECT is_platform_admin FROM users WHERE id = $1',
-        [decoded.sub],
-      );
-      if (u?.is_platform_admin) tenantId = override;
+    let ctx = parallelCtx;
+    if (overrideTenantId) {
+      const targetTenantId = checkRow?.is_platform_admin ? overrideTenantId : decoded.tenantId;
+      ctx = await loadContext(decoded.sub, targetTenantId);
     }
-    const ctx = await loadContext(decoded.sub, tenantId);
     if (!ctx) throw unauthorized('Your access to this workspace has been removed.');
     ctx.sessionId = decoded.sid;
     ctx.authMethod = 'session';

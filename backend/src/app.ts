@@ -1,6 +1,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { config } from './config';
+import { compressionMiddleware } from './core/compression';
 import { ApiError } from './core/http';
 import { apiRouter } from './modules';
 import { getDbMode, getDbStatus, pool } from './db';
@@ -30,6 +31,7 @@ export function stopFrontendBuild() {
 export function createApp() {
   const app = express();
   app.set('trust proxy', true);
+  app.use(compressionMiddleware);
   // Allowed origins: WEB_ORIGIN, APP_URL, plus anything in CORS_ORIGINS.
   // Outside production any localhost or preview origin is accepted so the SPA works smoothly.
   const allowedOrigins = new Set(

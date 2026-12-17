@@ -181,7 +181,7 @@ async function initPglite(): Promise<void> {
   if (dataDir) {
     try {
       console.log(`[db] booting persistent embedded PGlite database at ${dataDir}`);
-      instance = new PGlite({ ...baseOptions, dataDir });
+      instance = new PGlite({ ...baseOptions, dataDir, relaxedDurability: true });
       await instance.waitReady;
     } catch (err: any) {
       console.warn('[db] persistent PGlite directory unavailable, falling back to in-memory PGlite:', err?.message ?? err);

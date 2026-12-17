@@ -319,6 +319,8 @@ export default function Dashboard() {
 
   const teamRes = useQuery({
     queryKey: ['ref', 'team'],
+    enabled: tab === 'pipeline',
+    staleTime: 5 * 60_000,
     queryFn: () => api<{ data: any[] }>('/team'),
   });
 

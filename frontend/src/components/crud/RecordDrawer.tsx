@@ -51,8 +51,26 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
       return res.data;
     },
     onSuccess: (row) => {
-      qc.invalidateQueries({ queryKey: [config.key] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      if (row?.id) {
+        qc.setQueriesData({ queryKey: [config.key] }, (old: any) => {
+          if (!old || !Array.isArray(old.data)) return old;
+          if (isEdit) {
+            return {
+              ...old,
+              data: old.data.map((item: any) => (item?.id === row.id ? { ...item, ...row } : item)),
+            };
+          }
+          const exists = old.data.some((item: any) => item?.id === row.id);
+          if (exists) return old;
+          return {
+            ...old,
+            data: [row, ...old.data],
+            meta: old.meta ? { ...old.meta, total: Number(old.meta.total ?? 0) + 1 } : old.meta,
+          };
+        });
+      }
+      qc.invalidateQueries({ queryKey: [config.key], refetchType: 'active' });
+      qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'active' });
       push(isEdit ? `${config.singular} updated` : `${config.singular} created`);
       onSaved?.(row);
       onClose();
@@ -63,7 +81,19 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
   const remove = useMutation({
     mutationFn: async () => api(`${config.endpoint}/${record.id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [config.key] });
+      if (record?.id) {
+        qc.setQueriesData({ queryKey: [config.key] }, (old: any) => {
+          if (!old || !Array.isArray(old.data)) return old;
+          const next = old.data.filter((item: any) => item?.id !== record.id);
+          return {
+            ...old,
+            data: next,
+            meta: old.meta ? { ...old.meta, total: Math.max(0, Number(old.meta.total ?? 1) - 1) } : old.meta,
+          };
+        });
+      }
+      qc.invalidateQueries({ queryKey: [config.key], refetchType: 'active' });
+      qc.invalidateQueries({ queryKey: ['dashboard'], refetchType: 'active' });
       push(`${config.singular} deleted`);
       onClose();
     },

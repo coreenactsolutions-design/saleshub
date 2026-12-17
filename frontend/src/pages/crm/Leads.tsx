@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,8 +10,11 @@ import { useAuth } from '@/lib/auth';
 import { RESOURCES } from '@/lib/resources';
 import { DataTable } from '@/components/crud/DataTable';
 import { ResourcePage } from '@/components/crud/ResourcePage';
-import { LeadBulkUploadModal } from '@/components/crm/LeadBulkUploadModal';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
+
+const LeadBulkUploadModal = lazy(() =>
+  import('@/components/crm/LeadBulkUploadModal').then((m) => ({ default: m.LeadBulkUploadModal })),
+);
 import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
 import { Avatar, Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, fmtDateTime, inr, inrShort, titleCase } from '@/lib/format';
@@ -1331,7 +1334,11 @@ export default function Leads() {
           setSelectedIds((prev) => prev.filter((id) => !doneSet.has(id)));
         }}
       />
-      <LeadBulkUploadModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
+      {bulkOpen ? (
+        <Suspense fallback={null}>
+          <LeadBulkUploadModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

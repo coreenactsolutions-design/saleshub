@@ -54,11 +54,32 @@ export function stopFrontendBuild() {
 
 export function mountFrontendAssets(app: Express) {
   if (fs.existsSync(rootPublicDir)) {
-    app.use(express.static(rootPublicDir));
+    app.use(express.static(rootPublicDir, { maxAge: '7d', etag: true }));
   }
 
-  // Always mount frontend/dist static middleware so it begins serving immediately once built
-  app.use(express.static(frontendDist));
+  // Content-hashed Vite JS/CSS chunks under /assets can be cached immutably for 1 year.
+  app.use(
+    '/assets',
+    express.static(path.join(frontendDist, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+      etag: true,
+    }),
+  );
+
+  // Always mount frontend/dist static middleware so it begins serving immediately once built,
+  // while ensuring index.html is always revalidated so new deployments take effect immediately.
+  app.use(
+    express.static(frontendDist, {
+      etag: true,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
+    }),
+  );
 
   app.get('*', (req, res) => {
     if (req.path.startsWith('/assets/')) {

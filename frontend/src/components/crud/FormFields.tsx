@@ -7,7 +7,7 @@ export function useRefOptions(ref?: string) {
   return useQuery({
     queryKey: ['ref', ref],
     enabled: Boolean(source),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
     queryFn: () => api<{ data: any[] }>(source!.endpoint),
     select: (res) => {
       const rows = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
