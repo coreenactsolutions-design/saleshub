@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { Spinner } from '@/components/ui/Primitives';
 import { ServiceHubHeroCanvas } from '@/components/marketing/ServiceHubHeroCanvas';
 import {
   type BillingCycle,
@@ -19,7 +20,7 @@ import {
 const VALID_PLANS: PlanCode[] = ['starter', 'growth', 'professional', 'enterprise'];
 
 export default function Register() {
-  const { me } = useAuth();
+  const { me, loading } = useAuth();
   const [searchParams] = useSearchParams();
   const { data: pricingData } = usePublicPricing();
   const catalog = pricingData ?? FALLBACK_PRICING_CATALOG;
@@ -51,6 +52,14 @@ export default function Register() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<any | null>(null);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-10" style={{ background: 'var(--surface-2)' }}>
+        <Spinner label="Checking session…" />
+      </div>
+    );
+  }
 
   if (me) return <Navigate to="/" replace />;
 

@@ -88,21 +88,27 @@ CREATE TABLE IF NOT EXISTS tenant_users (
 CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant ON tenant_users(tenant_id);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
-  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  tenant_id    uuid REFERENCES tenants(id) ON DELETE SET NULL,
-  device_name  text NOT NULL DEFAULT 'Web Browser',
-  browser      text,
-  os           text,
-  user_agent   text,
-  ip_address   text,
-  is_revoked   boolean NOT NULL DEFAULT false,
-  revoked_at   timestamptz,
-  last_seen_at timestamptz NOT NULL DEFAULT now(),
-  expires_at   timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
-  created_at   timestamptz NOT NULL DEFAULT now()
+  id                      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id                 uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id               uuid REFERENCES tenants(id) ON DELETE SET NULL,
+  device_name             text NOT NULL DEFAULT 'Web Browser',
+  browser                 text,
+  os                      text,
+  user_agent              text,
+  ip_address              text,
+  refresh_token_hash      text,
+  prev_refresh_token_hash text,
+  refresh_rotated_at      timestamptz,
+  token_version           int NOT NULL DEFAULT 1,
+  is_revoked              boolean NOT NULL DEFAULT false,
+  revoked_at              timestamptz,
+  last_seen_at            timestamptz NOT NULL DEFAULT now(),
+  expires_at              timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
+  created_at              timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, is_revoked, last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_refresh_hash ON user_sessions(refresh_token_hash) WHERE refresh_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_user_sessions_prev_refresh_hash ON user_sessions(prev_refresh_token_hash) WHERE prev_refresh_token_hash IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS user_api_tokens (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),

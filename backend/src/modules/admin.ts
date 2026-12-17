@@ -4,7 +4,19 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
 import { one, query, withTransaction } from '../db';
-import { authenticate, loadContext, requireAnyPermission, requirePermission, setSessionCookie, signToken } from '../middleware/auth';
+import {
+  authenticate,
+  generateRefreshToken,
+  getAccessTokenTtlMs,
+  getRefreshTokenTtlMs,
+  hashRefreshToken,
+  loadContext,
+  requireAnyPermission,
+  requirePermission,
+  setAuthCookies,
+  signToken,
+} from '../middleware/auth';
+import { buildMePayload } from './auth';
 import { bootstrapRolesForWorkspace, can, isValidPermission, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
 import {
   getDbPlanSpec,
@@ -647,17 +659,31 @@ router.post(
       'SELECT COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
       [ctx.userId],
     );
+    const tokenVersion = userVer?.token_version ?? 1;
     let sid = req.ctx.sessionId;
+    const refreshToken = generateRefreshToken();
+    const refreshHash = hashRefreshToken(refreshToken);
+    const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
     if (sid) {
-      await query('UPDATE user_sessions SET tenant_id = $1, last_seen_at = now() WHERE id = $2 AND user_id = $3', [
-        ctx.tenantId, sid, ctx.userId,
-      ]);
+      await query(
+        `UPDATE user_sessions
+            SET tenant_id = $1,
+                refresh_token_hash = $2,
+                prev_refresh_token_hash = NULL,
+                refresh_rotated_at = NULL,
+                token_version = $3,
+                expires_at = $4,
+                last_seen_at = now()
+          WHERE id = $5 AND user_id = $6`,
+        [ctx.tenantId, refreshHash, tokenVersion, expiresAt, sid, ctx.userId],
+      );
     } else {
       const inserted = await one<{ id: string }>(
-        `INSERT INTO user_sessions (user_id, tenant_id, device_name, user_agent)
-         VALUES ($1, $2, 'Web Browser', $3)
+        `INSERT INTO user_sessions
+           (user_id, tenant_id, device_name, user_agent, expires_at, refresh_token_hash, token_version)
+         VALUES ($1, $2, 'Web Browser', $3, $4, $5, $6)
          RETURNING id`,
-        [ctx.userId, ctx.tenantId, String(req.headers['user-agent'] ?? '').slice(0, 300)],
+        [ctx.userId, ctx.tenantId, String(req.headers['user-agent'] ?? '').slice(0, 300), expiresAt, refreshHash, tokenVersion],
       );
       sid = inserted?.id;
     }
@@ -665,14 +691,18 @@ router.post(
       sub: ctx.userId,
       tenantId: ctx.tenantId,
       sid,
-      tv: userVer?.token_version ?? 1,
+      tv: tokenVersion,
     });
 
-    setSessionCookie(req, res, token);
+    setAuthCookies(req, res, token, refreshToken);
+    const me = await buildMePayload(ctx);
     res.json({
       data: {
         token,
+        access_token: token,
+        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
         tenant: { id: tenant.id, code: tenant.code, name: tenant.name, mode: tenant.mode },
+        me,
       },
     });
   }),

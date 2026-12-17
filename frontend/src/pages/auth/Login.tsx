@@ -4,11 +4,11 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'luc
 import { api } from '@/lib/api';
 import { useAuth, type MfaChallengePayload } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
-import { Modal } from '@/components/ui/Primitives';
+import { Modal, Spinner } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export default function Login() {
-  const { login, completeMfaLogin, me } = useAuth();
+  const { login, completeMfaLogin, me, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const rawFrom = (location.state as { from?: string } | null)?.from;
@@ -39,6 +39,17 @@ export default function Login() {
   const [forgotBusy, setForgotBusy] = useState(false);
   const [forgotErr, setForgotErr] = useState<string | null>(null);
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+
+  if (loading) {
+    return (
+      <div
+        className="min-h-screen w-full flex items-center justify-center p-10"
+        style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}
+      >
+        <Spinner label="Checking session…" />
+      </div>
+    );
+  }
 
   if (me) return <Navigate to={redirectTo} replace />;
 

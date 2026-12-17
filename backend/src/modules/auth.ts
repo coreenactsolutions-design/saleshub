@@ -5,13 +5,22 @@ import jwt from 'jsonwebtoken';
 import { asyncHandler, badRequest, conflict, unauthorized } from '../core/http';
 import { getDbMode, one, query, withTransaction } from '../db';
 import {
+  assertCsrfForCookieRequest,
+  AuthContext,
   authenticate,
   clearSessionCookie,
+  extractRefreshTokenFromRequest,
   extractTokenFromRequest,
+  generateRefreshToken,
+  getAccessTokenTtlMs,
+  getRefreshTokenTtlMs,
+  hashRefreshToken,
   loadContext,
+  setAuthCookies,
   setSessionCookie,
   signToken,
   TokenPayload,
+  verifyAccessToken,
 } from '../middleware/auth';
 import { config } from '../config';
 import { MODULES } from '../core/permissions';
@@ -52,16 +61,25 @@ function clientIp(req: Request): string {
   return (raw ?? req.ip ?? '127.0.0.1').trim().slice(0, 64);
 }
 
-async function createUserSession(userId: string, tenantId: string, req: Request): Promise<string> {
+async function createUserSession(
+  userId: string,
+  tenantId: string,
+  tokenVersion: number,
+  req: Request,
+): Promise<{ sid: string; refreshToken: string }> {
   const ua = parseUserAgent(req.headers['user-agent']);
   const ip = clientIp(req);
+  const refreshToken = generateRefreshToken();
+  const refreshHash = hashRefreshToken(refreshToken);
+  const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
   const sess = await one<{ id: string }>(
-    `INSERT INTO user_sessions (user_id, tenant_id, device_name, browser, os, user_agent, ip_address)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)
+    `INSERT INTO user_sessions
+       (user_id, tenant_id, device_name, browser, os, user_agent, ip_address, expires_at, refresh_token_hash, token_version)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      RETURNING id`,
-    [userId, tenantId, ua.deviceName, ua.browser, ua.os, ua.userAgent, ip],
+    [userId, tenantId, ua.deviceName, ua.browser, ua.os, ua.userAgent, ip, expiresAt, refreshHash, tokenVersion],
   );
-  return sess!.id;
+  return { sid: sess!.id, refreshToken };
 }
 
 async function memberships(userId: string) {
@@ -161,12 +179,13 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
       sub: user.id,
       tenantId: chosen.id,
       tv: user.token_version,
+      type: 'mfa_challenge',
       purpose: 'mfa_challenge',
       jti: nonce,
       otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce),
     },
     config.jwtSecret,
-    { expiresIn: '10m' },
+    { algorithm: 'HS256', expiresIn: '10m' },
   );
   return {
     mfa_required: true as const,
@@ -241,7 +260,7 @@ router.post(
 
     let decoded: TokenPayload;
     try {
-      decoded = jwt.verify(String(challengeToken), config.jwtSecret) as TokenPayload;
+      decoded = jwt.verify(String(challengeToken), config.jwtSecret, { algorithms: ['HS256'] }) as TokenPayload;
     } catch {
       throw unauthorized('Your MFA challenge expired. Please sign in again.');
     }
@@ -270,12 +289,13 @@ router.post(
         sub: user.id,
         tenantId: decoded.tenantId,
         tv: user.token_version,
+        type: 'mfa_challenge',
         purpose: 'mfa_challenge',
         jti: nonce,
         otpDigest: computeOtpChallengeDigest(user.id, emailIssued.code, nonce),
       },
       config.jwtSecret,
-      { expiresIn: '10m' },
+      { algorithm: 'HS256', expiresIn: '10m' },
     );
     res.json({
       data: {
@@ -298,7 +318,7 @@ router.post(
 
     let decoded: TokenPayload;
     try {
-      decoded = jwt.verify(String(challengeToken), config.jwtSecret) as TokenPayload;
+      decoded = jwt.verify(String(challengeToken), config.jwtSecret, { algorithms: ['HS256'] }) as TokenPayload;
     } catch {
       throw unauthorized('Your MFA challenge expired. Please sign in again.');
     }
@@ -404,7 +424,7 @@ router.post(
     const chosen = preferredTenantId ? tenants.find((t) => t.id === preferredTenantId) ?? tenants[0] : tenants[0];
 
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const sid = await createUserSession(user.id, chosen.id, req);
+    const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
     await recordAudit({
       tenantId: chosen.id,
       userId: user.id,
@@ -417,13 +437,18 @@ router.post(
     });
 
     const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
-    setSessionCookie(req, res, token);
+    setAuthCookies(req, res, token, refreshToken);
+    const ctx = await loadContext(user.id, chosen.id);
+    const me = ctx ? await buildMePayload(ctx) : null;
     res.json({
       data: {
         token,
+        access_token: token,
+        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
         user: { id: user.id, name: user.full_name, email: user.email },
         tenant: chosen,
         tenants,
+        me,
       },
     });
   }),
@@ -601,89 +626,281 @@ router.all('/demo-login', (_req, res) => {
   });
 });
 
+export async function buildMePayload(ctx: AuthContext) {
+  const [tenant, subscription, unread, tenants, pendingReg, pendingAi, profileRow, workRow] = await Promise.all([
+    one(
+      `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, address_line1, city, state, pincode,
+              logo_initials, brand_color, settings, status, currency, trial_ends_on
+         FROM tenants WHERE id = $1`,
+      [ctx.tenantId],
+    ),
+    one(
+      'SELECT plan, modules, seats, seats_used, status, renews_on, mrr FROM subscriptions WHERE tenant_id = $1',
+      [ctx.tenantId],
+    ),
+    ctx.isPlatformAdmin
+      ? one<{ count: string }>(
+          `SELECT COUNT(*)::text AS count FROM notifications
+            WHERE ((tenant_id = $1 AND (user_id = $2 OR user_id IS NULL))
+                   OR (user_id = $2 AND link = '/admin/registrations'))
+              AND read_at IS NULL`,
+          [ctx.tenantId, ctx.userId],
+        )
+      : one<{ count: string }>(
+          `SELECT COUNT(*)::text AS count FROM notifications
+            WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
+          [ctx.tenantId, ctx.userId],
+        ),
+    accessibleTenants(ctx.userId, ctx.isPlatformAdmin),
+    ctx.isPlatformAdmin
+      ? one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
+      : Promise.resolve(null),
+    one<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
+      [ctx.tenantId],
+    ),
+    one<{
+      avatar_url: string | null; avatar_initials: string | null; phone: string | null; mobile: string | null;
+      mfa_enabled: boolean; mfa_method: string | null; preferences: Record<string, unknown> | null;
+    }>(
+      `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, mfa_method, preferences
+         FROM users WHERE id = $1`,
+      [ctx.userId],
+    ),
+    one<{ title: string | null; department: string | null; employee_code: string | null }>(
+      `SELECT title, department, employee_code
+         FROM tenant_users WHERE tenant_id = $1 AND user_id = $2`,
+      [ctx.tenantId, ctx.userId],
+    ),
+  ]);
+
+  return {
+    user: {
+      id: ctx.userId,
+      name: ctx.userName,
+      email: ctx.email,
+      is_platform_admin: ctx.isPlatformAdmin,
+      role_code: ctx.roleCode,
+      role_name: ctx.roleName,
+      avatar_url: profileRow?.avatar_url ?? null,
+      avatar_initials: profileRow?.avatar_initials ?? null,
+      phone: profileRow?.phone ?? null,
+      mobile: profileRow?.mobile ?? null,
+      title: workRow?.title ?? ctx.roleName,
+      department: workRow?.department ?? null,
+      employee_code: workRow?.employee_code ?? null,
+      mfa_enabled: true,
+      mfa_method: 'email',
+      preferences: profileRow?.preferences ?? {},
+    },
+    tenant,
+    subscription,
+    permissions: ctx.permissions,
+    entitlements: ctx.entitlements,
+    module_catalogue: MODULES,
+    unread_notifications: Number(unread?.count ?? 0),
+    pending_registrations: Number(pendingReg?.count ?? 0),
+    pending_ai_actions: Number(pendingAi?.count ?? 0),
+    tenants,
+  };
+}
+
 router.get(
   '/me',
   authenticate,
   asyncHandler(async (req, res) => {
-    const ctx = req.ctx;
-    const [tenant, subscription, unread, tenants, pendingReg, pendingAi, profileRow, workRow] = await Promise.all([
-      one(
-        `SELECT id, code, name, legal_name, mode, plan, gstin, pan, state_code, address_line1, city, state, pincode,
-                logo_initials, brand_color, settings, status, currency, trial_ends_on
-           FROM tenants WHERE id = $1`,
-        [ctx.tenantId],
-      ),
-      one(
-        'SELECT plan, modules, seats, seats_used, status, renews_on, mrr FROM subscriptions WHERE tenant_id = $1',
-        [ctx.tenantId],
-      ),
-      ctx.isPlatformAdmin
-        ? one<{ count: string }>(
-            `SELECT COUNT(*)::text AS count FROM notifications
-              WHERE ((tenant_id = $1 AND (user_id = $2 OR user_id IS NULL))
-                     OR (user_id = $2 AND link = '/admin/registrations'))
-                AND read_at IS NULL`,
-            [ctx.tenantId, ctx.userId],
-          )
-        : one<{ count: string }>(
-            `SELECT COUNT(*)::text AS count FROM notifications
-              WHERE tenant_id = $1 AND (user_id = $2 OR user_id IS NULL) AND read_at IS NULL`,
-            [ctx.tenantId, ctx.userId],
-          ),
-      accessibleTenants(ctx.userId, ctx.isPlatformAdmin),
-      ctx.isPlatformAdmin
-        ? one<{ count: string }>(`SELECT COUNT(*)::text AS count FROM demo_registrations WHERE status = 'pending'`)
-        : Promise.resolve(null),
-      one<{ count: string }>(
-        `SELECT COUNT(*)::text AS count FROM ai_actions WHERE tenant_id = $1 AND status = 'pending'`,
-        [ctx.tenantId],
-      ),
-      one<{
-        avatar_url: string | null; avatar_initials: string | null; phone: string | null; mobile: string | null;
-        mfa_enabled: boolean; mfa_method: string | null; preferences: Record<string, unknown> | null;
-      }>(
-        `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, mfa_method, preferences
-           FROM users WHERE id = $1`,
-        [ctx.userId],
-      ),
-      one<{ title: string | null; department: string | null; employee_code: string | null }>(
-        `SELECT title, department, employee_code
-           FROM tenant_users WHERE tenant_id = $1 AND user_id = $2`,
-        [ctx.tenantId, ctx.userId],
-      ),
-    ]);
+    const data = await buildMePayload(req.ctx);
+    res.json({ data });
+  }),
+);
 
-    res.json({
-      data: {
-        user: {
-          id: ctx.userId,
-          name: ctx.userName,
-          email: ctx.email,
-          is_platform_admin: ctx.isPlatformAdmin,
-          role_code: ctx.roleCode,
-          role_name: ctx.roleName,
-          avatar_url: profileRow?.avatar_url ?? null,
-          avatar_initials: profileRow?.avatar_initials ?? null,
-          phone: profileRow?.phone ?? null,
-          mobile: profileRow?.mobile ?? null,
-          title: workRow?.title ?? ctx.roleName,
-          department: workRow?.department ?? null,
-          employee_code: workRow?.employee_code ?? null,
-          mfa_enabled: true,
-          mfa_method: 'email',
-          preferences: profileRow?.preferences ?? {},
+router.post(
+  '/refresh',
+  asyncHandler(async (req, res) => {
+    assertCsrfForCookieRequest(req);
+    const rawRefresh = extractRefreshTokenFromRequest(req);
+
+    if (rawRefresh) {
+      const refreshHash = hashRefreshToken(rawRefresh);
+      const sess = await one<{
+        id: string;
+        user_id: string;
+        tenant_id: string;
+        is_revoked: boolean;
+        expired: boolean;
+        refresh_token_hash: string | null;
+        prev_refresh_token_hash: string | null;
+        within_grace: boolean;
+        session_token_version: number | null;
+        user_status: string;
+        user_token_version: number;
+      }>(
+        `SELECT s.id, s.user_id, s.tenant_id, s.is_revoked,
+                (s.expires_at <= now()) AS expired,
+                s.refresh_token_hash, s.prev_refresh_token_hash,
+                (s.refresh_rotated_at IS NOT NULL AND s.refresh_rotated_at > now() - interval '30 seconds') AS within_grace,
+                s.token_version AS session_token_version,
+                u.status AS user_status,
+                COALESCE(u.token_version, 1) AS user_token_version
+           FROM user_sessions s
+           JOIN users u ON u.id = s.user_id
+          WHERE s.refresh_token_hash = $1 OR s.prev_refresh_token_hash = $1
+          LIMIT 1`,
+        [refreshHash],
+      );
+
+      if (
+        !sess ||
+        sess.is_revoked ||
+        sess.expired ||
+        sess.user_status !== 'active' ||
+        (sess.session_token_version !== null && Number(sess.session_token_version) !== Number(sess.user_token_version))
+      ) {
+        clearSessionCookie(req, res);
+        throw unauthorized('Your session has expired. Please sign in again.');
+      }
+
+      const matchedCurrent = sess.refresh_token_hash === refreshHash;
+      if (!matchedCurrent && !sess.within_grace) {
+        // Refresh token reused outside the concurrent multi-tab grace window: revoke the entire session.
+        await query(
+          `UPDATE user_sessions
+              SET is_revoked = true,
+                  revoked_at = now(),
+                  refresh_token_hash = NULL,
+                  prev_refresh_token_hash = NULL
+            WHERE id = $1`,
+          [sess.id],
+        );
+        clearSessionCookie(req, res);
+        throw unauthorized('Your session was signed out for security. Please sign in again.');
+      }
+
+      const ctx = await loadContext(sess.user_id, sess.tenant_id);
+      if (!ctx) {
+        await query(
+          `UPDATE user_sessions
+              SET is_revoked = true,
+                  revoked_at = now(),
+                  refresh_token_hash = NULL,
+                  prev_refresh_token_hash = NULL
+            WHERE id = $1`,
+          [sess.id],
+        );
+        clearSessionCookie(req, res);
+        throw unauthorized('Your access to this workspace has been removed.');
+      }
+
+      const accessToken = signToken({
+        sub: ctx.userId,
+        tenantId: ctx.tenantId,
+        sid: sess.id,
+        tv: sess.user_token_version,
+      });
+
+      if (matchedCurrent) {
+        const nextRefreshToken = generateRefreshToken();
+        const nextRefreshHash = hashRefreshToken(nextRefreshToken);
+        await query(
+          `UPDATE user_sessions
+              SET prev_refresh_token_hash = refresh_token_hash,
+                  refresh_token_hash = $2,
+                  refresh_rotated_at = now(),
+                  last_seen_at = now(),
+                  token_version = $3
+            WHERE id = $1`,
+          [sess.id, nextRefreshHash, sess.user_token_version],
+        );
+        setAuthCookies(req, res, accessToken, nextRefreshToken);
+      } else {
+        // Within 30-second concurrent multi-tab grace window: issue a fresh access token without
+        // overwriting the newly rotated refresh hash or cookie.
+        await query('UPDATE user_sessions SET last_seen_at = now() WHERE id = $1', [sess.id]).catch(() => undefined);
+        setSessionCookie(req, res, accessToken);
+      }
+
+      const me = await buildMePayload(ctx);
+      return res.json({
+        data: {
+          token: accessToken,
+          access_token: accessToken,
+          expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
+          me,
         },
-        tenant,
-        subscription,
-        permissions: ctx.permissions,
-        entitlements: ctx.entitlements,
-        module_catalogue: MODULES,
-        unread_notifications: Number(unread?.count ?? 0),
-        pending_registrations: Number(pendingReg?.count ?? 0),
-        pending_ai_actions: Number(pendingAi?.count ?? 0),
-        tenants,
-      },
-    });
+      });
+    }
+
+    // Graceful one-time upgrade for pre-existing session cookies minted before refresh cookies existed.
+    const legacyToken = extractTokenFromRequest(req);
+    if (legacyToken && !legacyToken.startsWith('flo_pat_')) {
+      try {
+        const decoded = verifyAccessToken(legacyToken);
+        if (decoded.purpose !== 'mfa_challenge' && decoded.type !== 'mfa_challenge' && decoded.sub && decoded.tenantId) {
+          const userRow = await one<{ status: string; token_version: number }>(
+            `SELECT status, COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1`,
+            [decoded.sub],
+          );
+          if (userRow && userRow.status === 'active' && (decoded.tv === undefined || Number(decoded.tv) === Number(userRow.token_version))) {
+            let sid = decoded.sid;
+            let sessionAllowed = true;
+            if (sid) {
+              const sess = await one<{ is_revoked: boolean; expired: boolean; refresh_token_hash: string | null }>(
+                `SELECT is_revoked, (expires_at <= now()) AS expired, refresh_token_hash
+                   FROM user_sessions
+                  WHERE id = $1 AND user_id = $2`,
+                [sid, decoded.sub],
+              );
+              if (!sess || sess.is_revoked || sess.expired || sess.refresh_token_hash) {
+                sessionAllowed = false;
+              }
+            }
+            const ctx = sessionAllowed ? await loadContext(decoded.sub, decoded.tenantId) : null;
+            if (ctx) {
+              let nextRefreshToken: string;
+              if (sid) {
+                nextRefreshToken = generateRefreshToken();
+                const nextRefreshHash = hashRefreshToken(nextRefreshToken);
+                const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
+                await query(
+                  `UPDATE user_sessions
+                      SET refresh_token_hash = $2,
+                          token_version = $3,
+                          expires_at = $4,
+                          last_seen_at = now()
+                    WHERE id = $1`,
+                  [sid, nextRefreshHash, userRow.token_version, expiresAt],
+                );
+              } else {
+                const created = await createUserSession(ctx.userId, ctx.tenantId, userRow.token_version, req);
+                sid = created.sid;
+                nextRefreshToken = created.refreshToken;
+              }
+              const nextAccessToken = signToken({
+                sub: ctx.userId,
+                tenantId: ctx.tenantId,
+                sid,
+                tv: userRow.token_version,
+              });
+              setAuthCookies(req, res, nextAccessToken, nextRefreshToken);
+              const me = await buildMePayload(ctx);
+              return res.json({
+                data: {
+                  token: nextAccessToken,
+                  access_token: nextAccessToken,
+                  expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
+                  me,
+                },
+              });
+            }
+          }
+        }
+      } catch {
+        // Fall through to unauthorized below
+      }
+    }
+
+    clearSessionCookie(req, res);
+    throw unauthorized('Your session has expired. Please sign in again.');
   }),
 );
 
@@ -699,13 +916,29 @@ router.post(
       'SELECT COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
       [ctx.userId],
     );
+    const tokenVersion = userVer?.token_version ?? 1;
     let sid = req.ctx.sessionId;
+    let refreshToken: string;
     if (sid) {
-      await query('UPDATE user_sessions SET tenant_id = $1, last_seen_at = now() WHERE id = $2 AND user_id = $3', [
-        ctx.tenantId, sid, ctx.userId,
-      ]);
+      refreshToken = generateRefreshToken();
+      const refreshHash = hashRefreshToken(refreshToken);
+      const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
+      await query(
+        `UPDATE user_sessions
+            SET tenant_id = $1,
+                refresh_token_hash = $2,
+                prev_refresh_token_hash = NULL,
+                refresh_rotated_at = NULL,
+                token_version = $3,
+                expires_at = $4,
+                last_seen_at = now()
+          WHERE id = $5 AND user_id = $6`,
+        [ctx.tenantId, refreshHash, tokenVersion, expiresAt, sid, ctx.userId],
+      );
     } else {
-      sid = await createUserSession(ctx.userId, ctx.tenantId, req);
+      const created = await createUserSession(ctx.userId, ctx.tenantId, tokenVersion, req);
+      sid = created.sid;
+      refreshToken = created.refreshToken;
     }
     await recordAudit({
       tenantId: ctx.tenantId,
@@ -717,12 +950,16 @@ router.post(
       summary: `Switched workspace to ${ctx.tenantName}`,
       ip: clientIp(req),
     });
-    const nextToken = signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid, tv: userVer?.token_version ?? 1 });
-    setSessionCookie(req, res, nextToken);
+    const nextToken = signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid, tv: tokenVersion });
+    setAuthCookies(req, res, nextToken, refreshToken);
+    const me = await buildMePayload(ctx);
     res.json({
       data: {
         token: nextToken,
+        access_token: nextToken,
+        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
         tenant: { id: ctx.tenantId, name: ctx.tenantName, code: ctx.tenantCode },
+        me,
       },
     });
   }),
@@ -731,50 +968,99 @@ router.post(
 router.post(
   '/logout',
   asyncHandler(async (req, res) => {
+    assertCsrfForCookieRequest(req);
+    let revokedUserId: string | null = null;
+    let revokedTenantId: string | null = null;
+    let revokedSid: string | null = null;
+
+    const rawRefresh = extractRefreshTokenFromRequest(req);
+    if (rawRefresh) {
+      const refreshHash = hashRefreshToken(rawRefresh);
+      const revoked = await one<{ id: string; user_id: string; tenant_id: string }>(
+        `UPDATE user_sessions
+            SET is_revoked = true,
+                revoked_at = now(),
+                refresh_token_hash = NULL,
+                prev_refresh_token_hash = NULL
+          WHERE refresh_token_hash = $1 OR prev_refresh_token_hash = $1
+          RETURNING id, user_id, tenant_id`,
+        [refreshHash],
+      );
+      if (revoked) {
+        revokedSid = revoked.id;
+        revokedUserId = revoked.user_id;
+        revokedTenantId = revoked.tenant_id;
+      }
+    }
+
     const token = extractTokenFromRequest(req);
     if (token && !token.startsWith('flo_pat_')) {
       try {
-        const decoded = jwt.verify(token, config.jwtSecret, { ignoreExpiration: true }) as TokenPayload;
+        const decoded = jwt.verify(token, config.jwtSecret, {
+          algorithms: ['HS256'],
+          ignoreExpiration: true,
+        }) as TokenPayload;
         if (decoded?.sub) {
+          if (!revokedUserId) revokedUserId = decoded.sub;
+          if (!revokedTenantId && decoded.tenantId) revokedTenantId = decoded.tenantId;
+          if (!revokedSid && decoded.sid) revokedSid = decoded.sid;
           if (decoded.sid) {
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded.sid);
             if (isUuid && decoded.tenantId) {
               await query(
-                `INSERT INTO user_sessions (id, user_id, tenant_id, is_revoked, revoked_at)
-                 VALUES ($1, $2, $3, true, now())
-                 ON CONFLICT (id) DO UPDATE SET is_revoked = true, revoked_at = now()`,
+                `INSERT INTO user_sessions (id, user_id, tenant_id, is_revoked, revoked_at, refresh_token_hash, prev_refresh_token_hash)
+                 VALUES ($1, $2, $3, true, now(), NULL, NULL)
+                 ON CONFLICT (id) DO UPDATE
+                   SET is_revoked = true,
+                       revoked_at = now(),
+                       refresh_token_hash = NULL,
+                       prev_refresh_token_hash = NULL`,
                 [decoded.sid, decoded.sub, decoded.tenantId],
               ).catch(async () => {
                 await query(
-                  'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+                  `UPDATE user_sessions
+                      SET is_revoked = true,
+                          revoked_at = now(),
+                          refresh_token_hash = NULL,
+                          prev_refresh_token_hash = NULL
+                    WHERE id = $1 AND user_id = $2`,
                   [decoded.sid, decoded.sub],
                 );
               });
             } else {
               await query(
-                'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+                `UPDATE user_sessions
+                    SET is_revoked = true,
+                        revoked_at = now(),
+                        refresh_token_hash = NULL,
+                        prev_refresh_token_hash = NULL
+                  WHERE id = $1 AND user_id = $2`,
                 [decoded.sid, decoded.sub],
               );
             }
           }
-          const ctx = decoded.tenantId ? await loadContext(decoded.sub, decoded.tenantId).catch(() => null) : null;
-          if (ctx) {
-            await recordAudit({
-              tenantId: ctx.tenantId,
-              userId: ctx.userId,
-              userName: ctx.userName,
-              entity: 'auth',
-              entityId: decoded.sid ?? ctx.userId,
-              action: 'logout',
-              summary: 'Signed out of active session',
-              ip: clientIp(req),
-            });
-          }
         }
       } catch {
-        // Invalid token — still clear cookie cleanly
+        // Invalid token — still clear cookies cleanly
       }
     }
+
+    if (revokedUserId && revokedTenantId) {
+      const ctx = await loadContext(revokedUserId, revokedTenantId).catch(() => null);
+      if (ctx) {
+        await recordAudit({
+          tenantId: ctx.tenantId,
+          userId: ctx.userId,
+          userName: ctx.userName,
+          entity: 'auth',
+          entityId: revokedSid ?? ctx.userId,
+          action: 'logout',
+          summary: 'Signed out of active session',
+          ip: clientIp(req),
+        });
+      }
+    }
+
     clearSessionCookie(req, res);
     res.json({ data: { ok: true } });
   }),
@@ -804,22 +1090,53 @@ router.post(
         RETURNING token_version`,
       [hash, req.ctx.userId],
     );
+    const nextTokenVersion = updated?.token_version ?? (user.token_version + 1);
     let sid = req.ctx.sessionId;
+    let refreshToken: string;
+
     if (revokeOtherSessions !== false) {
       if (sid) {
         await query(
-          'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND id <> $2 AND is_revoked = false',
+          `UPDATE user_sessions
+              SET is_revoked = true,
+                  revoked_at = now(),
+                  refresh_token_hash = NULL,
+                  prev_refresh_token_hash = NULL
+            WHERE user_id = $1 AND id <> $2 AND is_revoked = false`,
           [req.ctx.userId, sid],
         );
       } else {
         await query(
-          'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND is_revoked = false',
+          `UPDATE user_sessions
+              SET is_revoked = true,
+                  revoked_at = now(),
+                  refresh_token_hash = NULL,
+                  prev_refresh_token_hash = NULL
+            WHERE user_id = $1 AND is_revoked = false`,
           [req.ctx.userId],
         );
-        sid = await createUserSession(req.ctx.userId, req.ctx.tenantId, req);
       }
-    } else if (!sid) {
-      sid = await createUserSession(req.ctx.userId, req.ctx.tenantId, req);
+    }
+
+    if (sid) {
+      refreshToken = generateRefreshToken();
+      const refreshHash = hashRefreshToken(refreshToken);
+      const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
+      await query(
+        `UPDATE user_sessions
+            SET refresh_token_hash = $2,
+                prev_refresh_token_hash = NULL,
+                refresh_rotated_at = NULL,
+                token_version = $3,
+                expires_at = $4,
+                last_seen_at = now()
+          WHERE id = $1 AND user_id = $5`,
+        [sid, refreshHash, nextTokenVersion, expiresAt, req.ctx.userId],
+      );
+    } else {
+      const created = await createUserSession(req.ctx.userId, req.ctx.tenantId, nextTokenVersion, req);
+      sid = created.sid;
+      refreshToken = created.refreshToken;
     }
 
     await recordAudit({
@@ -837,11 +1154,18 @@ router.post(
       sub: req.ctx.userId,
       tenantId: req.ctx.tenantId,
       sid,
-      tv: updated?.token_version ?? (user.token_version + 1),
+      tv: nextTokenVersion,
     });
-    setSessionCookie(req, res, freshToken);
+    setAuthCookies(req, res, freshToken, refreshToken);
 
-    res.json({ data: { ok: true, token: freshToken } });
+    res.json({
+      data: {
+        ok: true,
+        token: freshToken,
+        access_token: freshToken,
+        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
+      },
+    });
   }),
 );
 
@@ -946,7 +1270,12 @@ router.post(
         [user.id, hash],
       );
       await client.query(
-        'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE user_id = $1 AND is_revoked = false',
+        `UPDATE user_sessions
+            SET is_revoked = true,
+                revoked_at = now(),
+                refresh_token_hash = NULL,
+                prev_refresh_token_hash = NULL
+          WHERE user_id = $1 AND is_revoked = false`,
         [user.id],
       );
 

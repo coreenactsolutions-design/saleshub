@@ -1,4 +1,5 @@
-const TOKEN_KEY = 'peoplehub.token';
+const LEGACY_TOKEN_KEY = 'peoplehub.token';
+const LEGACY_SESSION_KEY = 'peoplehub.session.token';
 const THEME_KEY = 'peoplehub.theme';
 
 /**
@@ -13,65 +14,73 @@ export const apiBase = (
   (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
 ).replace(/\/+$/, '');
 
+// Access tokens are kept strictly in JavaScript memory (never localStorage/sessionStorage).
+// Long-lived refresh tokens live exclusively in HttpOnly cookies managed by the backend.
 let memoryToken: string | null = null;
+let memoryTokenExpiresAt: number | null = null;
 let memoryTheme: 'light' | 'dark' = 'light';
+let authEpoch = 0;
+
+export interface RefreshedSession {
+  token: string;
+  expiresInSec: number;
+  me: any;
+}
 
 let unauthorizedHandler: (() => void) | null = null;
+let sessionUpdateHandler: ((session: RefreshedSession) => void) | null = null;
+let inFlightRefresh: Promise<RefreshedSession | null> | null = null;
+
+function purgeLegacyStorageTokens() {
+  try {
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+    localStorage.removeItem(LEGACY_SESSION_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+  try {
+    sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+    sessionStorage.removeItem(LEGACY_SESSION_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+// Immediately scrub any tokens left behind by earlier builds.
+purgeLegacyStorageTokens();
 
 export function registerUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
-const SESSION_KEY = 'peoplehub.session.token';
+export function registerSessionUpdateHandler(handler: ((session: RefreshedSession) => void) | null) {
+  sessionUpdateHandler = handler;
+}
+
+export function getAuthEpoch(): number {
+  return authEpoch;
+}
+
+export function bumpAuthEpoch(): number {
+  authEpoch += 1;
+  return authEpoch;
+}
 
 export const tokenStore = {
-  get: () => {
-    if (memoryToken) return memoryToken;
-    try {
-      const fromLocal = localStorage.getItem(TOKEN_KEY);
-      if (fromLocal) {
-        memoryToken = fromLocal;
-        return fromLocal;
-      }
-    } catch {
-      // Ignore storage restriction errors
-    }
-    try {
-      const fromSession = sessionStorage.getItem(SESSION_KEY);
-      if (fromSession) {
-        memoryToken = fromSession;
-        return fromSession;
-      }
-    } catch {
-      // Ignore storage restriction errors
-    }
-    return null;
-  },
-  set: (t: string) => {
+  get: (): string | null => memoryToken,
+  getExpiresAt: (): number | null => memoryTokenExpiresAt,
+  set: (t: string, expiresInSec?: number) => {
     memoryToken = t;
-    try {
-      localStorage.setItem(TOKEN_KEY, t);
-    } catch {
-      // Fall back to sessionStorage / in-memory token when storage is restricted
-    }
-    try {
-      sessionStorage.setItem(SESSION_KEY, t);
-    } catch {
-      // Ignore storage restriction errors
-    }
+    memoryTokenExpiresAt =
+      typeof expiresInSec === 'number' && Number.isFinite(expiresInSec) && expiresInSec > 0
+        ? Date.now() + expiresInSec * 1000
+        : Date.now() + 15 * 60 * 1000;
+    purgeLegacyStorageTokens();
   },
   clear: () => {
     memoryToken = null;
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-    } catch {
-      // Ignore storage restriction errors
-    }
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Ignore storage restriction errors
-    }
+    memoryTokenExpiresAt = null;
+    purgeLegacyStorageTokens();
   },
 };
 
@@ -115,6 +124,7 @@ type Options = {
   tenantId?: string | null;
   headers?: Record<string, string>;
   raw?: boolean;
+  skipAuthRefresh?: boolean;
 };
 
 const looksLikeHtml = (body: string) => /^\s*</.test(body);
@@ -140,8 +150,136 @@ function unreachable(path: string, body: string, status: number, contentType: st
   );
 }
 
-export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(opts.headers ?? {}) };
+const PUBLIC_ROUTE_PREFIXES = ['/pricing', '/presentation', '/login', '/signup', '/register'];
+
+function isOnPublicRoute(): boolean {
+  if (typeof location === 'undefined') return false;
+  return PUBLIC_ROUTE_PREFIXES.some(
+    (p) => location.pathname === p || location.pathname.startsWith(`${p}/`),
+  );
+}
+
+function shouldSkipRefreshForPath(path: string, errorCode?: string): boolean {
+  if (path.startsWith('/auth/login')) return true;
+  if (path.startsWith('/auth/refresh')) return true;
+  if (path.startsWith('/auth/logout')) return true;
+  if (path.startsWith('/auth/signup')) return true;
+  if (path.startsWith('/auth/register-demo')) return true;
+  if (path.startsWith('/auth/forgot-password')) return true;
+  if (path.startsWith('/auth/reset-password')) return true;
+  if (errorCode && errorCode.startsWith('google_')) return true;
+  return false;
+}
+
+/**
+ * Single-flight session refresh using the backend-managed HttpOnly refresh cookie.
+ * Returns the new access token & hydrated `me` payload on success, `null` when
+ * genuinely unauthenticated (HTTP 401), or throws a transport `ApiError` on
+ * transient network / 502 / 503 / 504 failures so callers don't force logout.
+ */
+export async function refreshSessionToken(): Promise<RefreshedSession | null> {
+  if (inFlightRefresh) return inFlightRefresh;
+
+  const epochAtStart = authEpoch;
+  inFlightRefresh = (async (): Promise<RefreshedSession | null> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBase}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'include',
+        cache: 'no-store',
+      });
+    } catch {
+      throw new ApiError(
+        0,
+        `Cannot reach the Flo360 API at ${apiBase}/auth/refresh.`,
+        'network_error',
+        true,
+      );
+    }
+
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new ApiError(
+        res.status,
+        `The Flo360 API is temporarily unavailable (HTTP ${res.status}).`,
+        'service_unavailable',
+        true,
+      );
+    }
+
+    const contentType = res.headers.get('content-type') ?? '';
+    const text = await res.text();
+
+    if (res.status === 401 || res.status === 403) {
+      if (authEpoch === epochAtStart) {
+        tokenStore.clear();
+      }
+      return null;
+    }
+
+    if (!contentType.includes('application/json')) {
+      throw unreachable('/auth/refresh', text, res.status, contentType);
+    }
+
+    let payload: any;
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      throw unreachable('/auth/refresh', text, res.status, contentType);
+    }
+
+    if (!res.ok) {
+      throw new ApiError(
+        res.status,
+        payload?.error?.message ?? `Session refresh failed (HTTP ${res.status})`,
+        String(payload?.error?.code ?? 'refresh_failed'),
+        res.status >= 500,
+      );
+    }
+
+    const token: string | undefined = payload?.data?.access_token ?? payload?.data?.token;
+    const expiresInSec = Number(payload?.data?.expires_in ?? 900);
+    const me = payload?.data?.me ?? null;
+
+    if (!token) {
+      return null;
+    }
+
+    // Only apply refreshed credentials if no newer login/logout superseded this refresh.
+    if (authEpoch === epochAtStart) {
+      tokenStore.set(token, expiresInSec);
+      const session: RefreshedSession = { token, expiresInSec, me };
+      sessionUpdateHandler?.(session);
+      return session;
+    }
+
+    return { token, expiresInSec, me };
+  })().finally(() => {
+    inFlightRefresh = null;
+  });
+
+  return inFlightRefresh;
+}
+
+function handleDefinitiveUnauthorized(path: string, requestEpoch: number) {
+  if (requestEpoch !== authEpoch) return;
+  tokenStore.clear();
+  if (!path.startsWith('/auth/me') && !path.startsWith('/auth/refresh') && !isOnPublicRoute()) {
+    unauthorizedHandler?.();
+  }
+}
+
+async function apiInternal<T = any>(path: string, opts: Options = {}, retried = false): Promise<T> {
+  const requestEpoch = authEpoch;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+    ...(opts.headers ?? {}),
+  };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.tenantId) headers['X-Tenant-Id'] = opts.tenantId;
@@ -152,6 +290,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
       method: opts.method ?? 'GET',
       headers,
       credentials: 'include',
+      cache: 'no-store',
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
@@ -170,18 +309,17 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   const text = await res.text();
 
   if (!contentType.includes('application/json')) {
-    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/integrations/google')) {
-      tokenStore.clear();
-      const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
-      const onPublicRoute =
-        publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
-      if (!path.startsWith('/auth/me') && !onPublicRoute) {
-        if (unauthorizedHandler) {
-          unauthorizedHandler();
-        } else {
-          location.href = '/login';
+    if (res.status === 401 && !opts.skipAuthRefresh && !shouldSkipRefreshForPath(path)) {
+      if (requestEpoch !== authEpoch) {
+        throw new ApiError(401, 'Session state changed during request.', 'unauthorized');
+      }
+      if (!retried) {
+        const refreshed = await refreshSessionToken();
+        if (refreshed?.token) {
+          return apiInternal<T>(path, opts, true);
         }
       }
+      handleDefinitiveUnauthorized(path, requestEpoch);
       throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
     }
     throw unreachable(path, text, res.status, contentType);
@@ -195,20 +333,22 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   }
 
   const errorCode = String(payload?.error?.code ?? 'error');
-  const isGoogleAuthError = path.startsWith('/integrations/google') || errorCode.startsWith('google_');
 
-  if (res.status === 401 && !path.startsWith('/auth/login') && !isGoogleAuthError) {
-    tokenStore.clear();
-    const publicPrefixes = ['/pricing', '/login', '/signup', '/register'];
-    const onPublicRoute =
-      publicPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
-    if (!path.startsWith('/auth/me') && !onPublicRoute) {
-      if (unauthorizedHandler) {
-        unauthorizedHandler();
-      } else {
-        location.href = '/login';
+  if (res.status === 401 && !opts.skipAuthRefresh && !shouldSkipRefreshForPath(path, errorCode)) {
+    if (requestEpoch !== authEpoch) {
+      throw new ApiError(
+        401,
+        payload?.error?.message ?? 'Session state changed during request.',
+        errorCode === 'error' ? 'unauthorized' : errorCode,
+      );
+    }
+    if (!retried) {
+      const refreshed = await refreshSessionToken();
+      if (refreshed?.token) {
+        return apiInternal<T>(path, opts, true);
       }
     }
+    handleDefinitiveUnauthorized(path, requestEpoch);
     throw new ApiError(
       401,
       payload?.error?.message ?? 'Your session has expired. Please sign in again.',
@@ -224,6 +364,57 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     );
   }
   return payload as T;
+}
+
+export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
+  return apiInternal<T>(path, opts, false);
+}
+
+/**
+ * Authenticated binary/file download helper with the same credentials and
+ * single-flight 401 token refresh behavior as `api()`.
+ */
+export async function apiBlob(
+  path: string,
+  opts: { method?: 'GET' | 'POST'; headers?: Record<string, string> } = {},
+  retried = false,
+): Promise<Blob> {
+  const requestEpoch = authEpoch;
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+    ...(opts.headers ?? {}),
+  };
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}${path}`, {
+      method: opts.method ?? 'GET',
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError(0, `Cannot reach the Flo360 API at ${apiBase}${path}.`, 'network_error', true);
+  }
+
+  if (res.status === 401) {
+    if (requestEpoch === authEpoch && !retried) {
+      const refreshed = await refreshSessionToken();
+      if (refreshed?.token) {
+        return apiBlob(path, opts, true);
+      }
+    }
+    handleDefinitiveUnauthorized(path, requestEpoch);
+    throw new ApiError(401, 'Your session has expired. Please sign in again.', 'unauthorized');
+  }
+
+  if (!res.ok) {
+    throw new ApiError(res.status, `Download failed (HTTP ${res.status})`, 'download_failed');
+  }
+
+  return res.blob();
 }
 
 export interface ApiHealth {

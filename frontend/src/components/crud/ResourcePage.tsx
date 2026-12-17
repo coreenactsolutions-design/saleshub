@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal } from 'lucide-react';
-import { api, apiBase, qs, tokenStore } from '@/lib/api';
+import { api, apiBlob, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { Column, ResourceConfig } from '@/lib/resources';
 import { DataTable } from './DataTable';
@@ -100,18 +100,17 @@ export function ResourcePage({
   };
 
   const exportCsv = async () => {
-    const token = tokenStore.get();
-    const res = await fetch(`${apiBase}${config.endpoint}/export${qs(params)}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${config.key}-export.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const blob = await apiBlob(`${config.endpoint}/export${qs(params)}`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${config.key}-export.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      push(err?.message ?? 'Could not export CSV', 'error');
+    }
   };
 
   const activeFilters = useMemo(() => Object.values(filters).filter(Boolean).length, [filters]);

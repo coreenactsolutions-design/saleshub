@@ -65,6 +65,7 @@ export function mountFrontendAssets(app: Express) {
       return res.status(404).end();
     }
     if (fs.existsSync(frontendIndexHtml)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       return res.sendFile(frontendIndexHtml);
     }
     if (!process.env.VERCEL && fs.existsSync(path.join(frontendDir, 'package.json'))) {

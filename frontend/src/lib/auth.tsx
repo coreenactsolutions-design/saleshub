@@ -1,7 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, registerUnauthorizedHandler, themeStore, tokenStore } from './api';
+import {
+  ApiError,
+  api,
+  bumpAuthEpoch,
+  getAuthEpoch,
+  refreshSessionToken,
+  registerSessionUpdateHandler,
+  registerUnauthorizedHandler,
+  themeStore,
+  tokenStore,
+  type RefreshedSession,
+} from './api';
 
 export interface UserPreferencesState {
   notifications?: {
@@ -106,9 +117,13 @@ export interface SignupInput {
   stateCode?: string;
 }
 
+export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';
+
 interface AuthState {
   me: Me | null;
+  status: AuthStatus;
   loading: boolean;
+  isAuthenticated: boolean;
   theme: 'light' | 'dark';
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
@@ -117,6 +132,7 @@ interface AuthState {
   logout: () => void;
   switchTenant: (tenantId: string) => Promise<void>;
   directLoginTenant: (tenantId: string) => Promise<void>;
+  updateAccessToken: (token: string, expiresInSec?: number) => void;
   refresh: () => Promise<void>;
   toggleTheme: () => void;
   applyTheme: (next: 'light' | 'dark') => void;
@@ -136,13 +152,48 @@ function isTransientAuthError(err: unknown): boolean {
   return err.transport || err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
 }
 
+// Cross-tab event bus (contains ONLY event type + timestamp — never tokens or credentials).
+type AuthSyncEventType = 'login' | 'logout' | 'switch_tenant';
+const AUTH_CHANNEL_NAME = 'flo360-auth-sync';
+const AUTH_STORAGE_PING_KEY = 'flo360.auth.event';
+
+function broadcastAuthEvent(type: AuthSyncEventType, tabId: string) {
+  const payload = { type, tabId, ts: Date.now() };
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
+      ch.postMessage(payload);
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel restriction errors
+  }
+  try {
+    localStorage.setItem(AUTH_STORAGE_PING_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
+
   const [me, setMe] = useState<Me | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<AuthStatus>('initializing');
   const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
-  const authEpochRef = useRef(0);
+  const tabIdRef = useRef(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random()}`,
+  );
+  const refreshTimerRef = useRef<number | null>(null);
+
+  const loading = status === 'initializing';
+  const isAuthenticated = status === 'authenticated' && Boolean(me);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -153,196 +204,419 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTheme(next);
   }, []);
 
-  const refresh = useCallback(async () => {
-    const epoch = authEpochRef.current;
+  const clearScheduledRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }, []);
+
+  const applyUserPreferencesTheme = useCallback((nextMe: Me | null) => {
+    const savedTheme = nextMe?.user?.preferences?.appearance?.theme;
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      themeStore.set(savedTheme);
+      setTheme(savedTheme);
+    }
+  }, []);
+
+  const redirectToLogin = useCallback(() => {
+    const loc = locationRef.current;
+    const publicPrefixes = ['/pricing', '/presentation', '/login', '/signup', '/register'];
+    const onPublic = publicPrefixes.some(
+      (p) => loc.pathname === p || loc.pathname.startsWith(`${p}/`),
+    );
+    if (onPublic) return;
+    if (loc.pathname === '/') {
+      navigate('/login', { replace: true });
+      return;
+    }
+    const from = `${loc.pathname}${loc.search}${loc.hash}`;
+    navigate('/login', { state: { from }, replace: true });
+  }, [navigate]);
+
+  const clearAuthState = useCallback(
+    (shouldRedirect: boolean) => {
+      clearScheduledRefresh();
+      tokenStore.clear();
+      setMe(null);
+      setStatus('unauthenticated');
+      queryClient.clear();
+      if (shouldRedirect) {
+        redirectToLogin();
+      }
+    },
+    [clearScheduledRefresh, queryClient, redirectToLogin],
+  );
+
+  const scheduleProactiveRefresh = useCallback(
+    (expiresInSec?: number) => {
+      clearScheduledRefresh();
+      const ttlMs =
+        typeof expiresInSec === 'number' && Number.isFinite(expiresInSec) && expiresInSec > 0
+          ? expiresInSec * 1000
+          : 15 * 60 * 1000;
+      // Refresh 60 seconds before expiry (minimum 30s delay to avoid tight loops).
+      const delayMs = Math.max(30_000, ttlMs - 60_000);
+      refreshTimerRef.current = window.setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          void refreshSessionToken()
+            .then((refreshed) => {
+              if (!refreshed) {
+                bumpAuthEpoch();
+                clearAuthState(true);
+              }
+            })
+            .catch(() => {
+              // Retry again shortly on transient connectivity glitches.
+              scheduleProactiveRefresh(120);
+            });
+        }
+      }, delayMs);
+    },
+    [clearAuthState, clearScheduledRefresh],
+  );
+
+  const handleSessionUpdated = useCallback(
+    (session: RefreshedSession) => {
+      if (session.me) {
+        setMe(session.me as Me);
+        applyUserPreferencesTheme(session.me as Me);
+        setStatus('authenticated');
+      }
+      scheduleProactiveRefresh(session.expiresInSec);
+    },
+    [applyUserPreferencesTheme, scheduleProactiveRefresh],
+  );
+
+  useEffect(() => {
+    registerSessionUpdateHandler(handleSessionUpdated);
+    return () => registerSessionUpdateHandler(null);
+  }, [handleSessionUpdated]);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      bumpAuthEpoch();
+      clearAuthState(true);
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, [clearAuthState]);
+
+  /**
+   * Restores session on application startup using the HttpOnly refresh cookie
+   * via `POST /api/v1/auth/refresh`, with bounded retries for transient server restarts.
+   */
+  const restoreSession = useCallback(async () => {
+    const epoch = getAuthEpoch();
     const maxAttempts = 3;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      if (authEpochRef.current !== epoch) return;
+      if (getAuthEpoch() !== epoch) return;
       try {
-        const res = await api<{ data: Me }>('/auth/me');
-        if (authEpochRef.current !== epoch) return;
-        setMe(res.data);
-        const savedTheme = res.data?.user?.preferences?.appearance?.theme;
-        if (savedTheme === 'light' || savedTheme === 'dark') {
-          themeStore.set(savedTheme);
-          setTheme(savedTheme);
+        const refreshed = await refreshSessionToken();
+        if (getAuthEpoch() !== epoch) return;
+        if (refreshed?.token) {
+          if (refreshed.me) {
+            setMe(refreshed.me as Me);
+            applyUserPreferencesTheme(refreshed.me as Me);
+            setStatus('authenticated');
+            scheduleProactiveRefresh(refreshed.expiresInSec);
+            return;
+          }
+          // Fallback if server omitted `me`: fetch it with the freshly issued memory token.
+          const meRes = await api<{ data: Me }>('/auth/me');
+          if (getAuthEpoch() !== epoch) return;
+          setMe(meRes.data);
+          applyUserPreferencesTheme(meRes.data);
+          setStatus('authenticated');
+          scheduleProactiveRefresh(refreshed.expiresInSec);
+          return;
         }
-        setLoading(false);
+        // Definitively unauthenticated (no valid HttpOnly refresh cookie).
+        clearScheduledRefresh();
+        tokenStore.clear();
+        setMe(null);
+        setStatus('unauthenticated');
         return;
-      } catch (err: any) {
-        if (authEpochRef.current !== epoch) return;
+      } catch (err) {
+        if (getAuthEpoch() !== epoch) return;
         if (attempt < maxAttempts - 1 && isTransientAuthError(err)) {
           await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
           continue;
         }
         if (err instanceof ApiError && err.status === 401) {
+          clearScheduledRefresh();
           tokenStore.clear();
           setMe(null);
-        } else if (!isTransientAuthError(err)) {
-          setMe(null);
-        } else {
-          // Keep stored token intact on transient network failure; only drop view if no prior user
-          setMe((prev) => prev ?? null);
+          setStatus('unauthenticated');
+          return;
         }
-        setLoading(false);
+        // On persistent network failure during startup, preserve any existing auth state
+        // or finish initializing cleanly so the user sees the API banner instead of an infinite spinner.
+        setMe((prev) => prev ?? null);
+        setStatus((prev) => (prev === 'authenticated' ? 'authenticated' : 'unauthenticated'));
         return;
       }
     }
-  }, []);
+  }, [applyUserPreferencesTheme, clearScheduledRefresh, scheduleProactiveRefresh]);
 
-  const refreshSilent = useCallback(async () => {
-    const epoch = authEpochRef.current;
+  /**
+   * Public refresh method used by profile/settings pages after updating user or tenant info.
+   * Does not flip `status` back to `'initializing'` so active screens never unmount.
+   */
+  const refresh = useCallback(async () => {
+    const epoch = getAuthEpoch();
     try {
       const res = await api<{ data: Me }>('/auth/me');
-      if (authEpochRef.current !== epoch) return;
+      if (getAuthEpoch() !== epoch) return;
       setMe(res.data);
-    } catch (err: any) {
-      if (authEpochRef.current !== epoch) return;
+      applyUserPreferencesTheme(res.data);
+      setStatus('authenticated');
+    } catch (err) {
+      if (getAuthEpoch() !== epoch) return;
       if (err instanceof ApiError && err.status === 401) {
-        authEpochRef.current += 1;
-        tokenStore.clear();
-        setMe(null);
-        queryClient.clear();
-        navigate('/login', { replace: true });
+        bumpAuthEpoch();
+        clearAuthState(true);
       }
-      // Ignore transient background polling errors.
     }
-  }, [navigate, queryClient]);
+  }, [applyUserPreferencesTheme, clearAuthState]);
 
+  // Run startup restoration once on mount.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void restoreSession();
+    return () => clearScheduledRefresh();
+  }, [restoreSession, clearScheduledRefresh]);
 
+  // Keep active sessions fresh when returning to a tab or while working.
   useEffect(() => {
-    if (!me) return;
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshSilent();
+    if (!isAuthenticated) return;
+
+    const syncOnFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      const expiresAt = tokenStore.getExpiresAt();
+      if (!tokenStore.get() || !expiresAt || expiresAt - Date.now() < 90_000) {
+        void refreshSessionToken()
+          .then((refreshed) => {
+            if (!refreshed) {
+              bumpAuthEpoch();
+              clearAuthState(true);
+            }
+          })
+          .catch(() => undefined);
+      } else {
+        void refresh();
       }
     };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
+
+    window.addEventListener('focus', syncOnFocus);
+    document.addEventListener('visibilitychange', syncOnFocus);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void refreshSilent();
+        void refresh();
       }
-    }, 45_000);
+    }, 60_000);
+
     return () => {
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener('focus', syncOnFocus);
+      document.removeEventListener('visibilitychange', syncOnFocus);
       window.clearInterval(timer);
     };
-  }, [Boolean(me), refreshSilent]);
+  }, [isAuthenticated, refresh, clearAuthState]);
 
+  // Cross-tab synchronization for login, logout, and workspace switching.
   useEffect(() => {
-    registerUnauthorizedHandler(() => {
-      authEpochRef.current += 1;
-      tokenStore.clear();
-      setMe(null);
-      queryClient.clear();
-      navigate('/login', { replace: true });
-    });
-    return () => registerUnauthorizedHandler(null);
-  }, [navigate, queryClient]);
+    const handleSyncMessage = (data: { type?: AuthSyncEventType; tabId?: string } | null) => {
+      if (!data || !data.type || data.tabId === tabIdRef.current) return;
+      if (data.type === 'logout') {
+        bumpAuthEpoch();
+        clearAuthState(true);
+      } else if (data.type === 'login' || data.type === 'switch_tenant') {
+        bumpAuthEpoch();
+        queryClient.clear();
+        void restoreSession();
+      }
+    };
 
-  const loadSessionFromToken = useCallback(async (token: string) => {
-    const epoch = ++authEpochRef.current;
-    tokenStore.set(token);
-    setLoading(true);
+    let channel: BroadcastChannel | null = null;
     try {
-      const meRes = await api<{ data: Me }>('/auth/me');
-      if (authEpochRef.current !== epoch) return;
-      queryClient.clear();
-      setMe(meRes.data);
-      const savedTheme = meRes.data?.user?.preferences?.appearance?.theme;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        themeStore.set(savedTheme);
-        setTheme(savedTheme);
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+        channel.onmessage = (event) => handleSyncMessage(event.data);
       }
-    } catch (err) {
-      if (authEpochRef.current === epoch) {
-        tokenStore.clear();
-        setMe(null);
+    } catch {
+      channel = null;
+    }
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== AUTH_STORAGE_PING_KEY || !event.newValue) return;
+      try {
+        handleSyncMessage(JSON.parse(event.newValue));
+      } catch {
+        // Ignore malformed payloads
       }
-      throw err;
-    } finally {
-      if (authEpochRef.current === epoch) {
-        setLoading(false);
+    };
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      channel?.close();
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [clearAuthState, queryClient, restoreSession]);
+
+  const applyAuthenticatedSession = useCallback(
+    async (
+      token: string,
+      expiresInSec: number | undefined,
+      preloadedMe: Me | null | undefined,
+      eventType: AuthSyncEventType,
+    ) => {
+      const epoch = bumpAuthEpoch();
+      tokenStore.set(token, expiresInSec);
+      try {
+        const nextMe = preloadedMe ?? (await api<{ data: Me }>('/auth/me')).data;
+        if (getAuthEpoch() !== epoch) return;
+        queryClient.clear();
+        setMe(nextMe);
+        applyUserPreferencesTheme(nextMe);
+        setStatus('authenticated');
+        scheduleProactiveRefresh(expiresInSec);
+        broadcastAuthEvent(eventType, tabIdRef.current);
+      } catch (err) {
+        if (getAuthEpoch() === epoch) {
+          clearScheduledRefresh();
+          tokenStore.clear();
+          setMe(null);
+          setStatus('unauthenticated');
+        }
+        throw err;
       }
-    }
-  }, [queryClient]);
+    },
+    [applyUserPreferencesTheme, clearScheduledRefresh, queryClient, scheduleProactiveRefresh],
+  );
 
-  const login = useCallback(async (email: string, password: string): Promise<LoginResult> => {
-    const res = await api<{ data: ({ token?: string } & Partial<MfaChallengePayload>) }>('/auth/login', {
-      method: 'POST',
-      body: { email, password },
-    });
-    if (res.data?.mfa_required && res.data?.challenge_token) {
-      return {
-        mfaRequired: true,
-        mfa_required: true,
-        mfa_method: 'email',
-        challenge_token: res.data.challenge_token,
-        delivery_email_masked: res.data.delivery_email_masked,
-        demo_mfa_code: res.data.demo_mfa_code,
-        user: res.data.user!,
-        tenant: res.data.tenant!,
-        tenants: res.data.tenants ?? [],
-      };
-    }
-    if (res.data?.token) {
-      await loadSessionFromToken(res.data.token);
-    }
-    return { mfaRequired: false };
-  }, [loadSessionFromToken]);
+  const login = useCallback(
+    async (email: string, password: string): Promise<LoginResult> => {
+      const res = await api<{
+        data: { token?: string; access_token?: string; expires_in?: number; me?: Me | null } & Partial<MfaChallengePayload>;
+      }>('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+        skipAuthRefresh: true,
+      });
+      if (res.data?.mfa_required && res.data?.challenge_token) {
+        return {
+          mfaRequired: true,
+          mfa_required: true,
+          mfa_method: 'email',
+          challenge_token: res.data.challenge_token,
+          delivery_email_masked: res.data.delivery_email_masked,
+          demo_mfa_code: res.data.demo_mfa_code,
+          user: res.data.user!,
+          tenant: res.data.tenant!,
+          tenants: res.data.tenants ?? [],
+        };
+      }
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      if (nextToken) {
+        await applyAuthenticatedSession(nextToken, res.data?.expires_in, res.data?.me, 'login');
+      }
+      return { mfaRequired: false };
+    },
+    [applyAuthenticatedSession],
+  );
 
-  const completeMfaLogin = useCallback(async (challengeToken: string, code: string, tenantId?: string) => {
-    const res = await api<{ data: { token: string } }>('/auth/login/mfa', {
-      method: 'POST',
-      body: { challengeToken, code, ...(tenantId ? { tenantId } : {}) },
-    });
-    await loadSessionFromToken(res.data.token);
-  }, [loadSessionFromToken]);
+  const completeMfaLogin = useCallback(
+    async (challengeToken: string, code: string, tenantId?: string) => {
+      const res = await api<{
+        data: { token: string; access_token?: string; expires_in?: number; me?: Me | null };
+      }>('/auth/login/mfa', {
+        method: 'POST',
+        body: { challengeToken, code, ...(tenantId ? { tenantId } : {}) },
+        skipAuthRefresh: true,
+      });
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      await applyAuthenticatedSession(nextToken, res.data?.expires_in, res.data?.me, 'login');
+    },
+    [applyAuthenticatedSession],
+  );
 
-  const signup = useCallback(async (input: SignupInput) => {
-    const res = await api<{ data: { token?: string; requiresApproval?: boolean; email?: string; company_name?: string } }>('/auth/signup', {
-      method: 'POST',
-      body: input,
-    });
-    if (res.data?.token) {
-      await loadSessionFromToken(res.data.token);
-    }
-    return res.data;
-  }, [loadSessionFromToken]);
+  const signup = useCallback(
+    async (input: SignupInput) => {
+      const res = await api<{
+        data: {
+          token?: string;
+          access_token?: string;
+          expires_in?: number;
+          me?: Me | null;
+          requiresApproval?: boolean;
+          email?: string;
+          company_name?: string;
+        };
+      }>('/auth/signup', {
+        method: 'POST',
+        body: input,
+        skipAuthRefresh: true,
+      });
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      if (nextToken) {
+        await applyAuthenticatedSession(nextToken, res.data?.expires_in, res.data?.me, 'login');
+      }
+      return res.data;
+    },
+    [applyAuthenticatedSession],
+  );
 
   const logout = useCallback(() => {
-    authEpochRef.current += 1;
+    bumpAuthEpoch();
+    clearScheduledRefresh();
     const finishLogout = () => {
       tokenStore.clear();
       setMe(null);
+      setStatus('unauthenticated');
       queryClient.clear();
+      broadcastAuthEvent('logout', tabIdRef.current);
       navigate('/login', { replace: true });
     };
-    void api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(finishLogout);
-  }, [navigate, queryClient]);
+    void api('/auth/logout', { method: 'POST', skipAuthRefresh: true })
+      .catch(() => undefined)
+      .finally(finishLogout);
+  }, [clearScheduledRefresh, navigate, queryClient]);
 
-  const switchTenant = useCallback(async (tenantId: string) => {
-    const res = await api<{ data: { token: string } }>('/auth/switch-tenant', {
-      method: 'POST',
-      body: { tenantId },
-    });
-    await loadSessionFromToken(res.data.token);
-    navigate('/');
-  }, [loadSessionFromToken, navigate]);
+  const switchTenant = useCallback(
+    async (tenantId: string) => {
+      const res = await api<{
+        data: { token: string; access_token?: string; expires_in?: number; me?: Me | null };
+      }>('/auth/switch-tenant', {
+        method: 'POST',
+        body: { tenantId },
+      });
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      await applyAuthenticatedSession(nextToken, res.data?.expires_in, res.data?.me, 'switch_tenant');
+      navigate('/');
+    },
+    [applyAuthenticatedSession, navigate],
+  );
 
-  const directLoginTenant = useCallback(async (tenantId: string) => {
-    const res = await api<{ data: { token: string } }>(`/admin/tenants/${tenantId}/login`, {
-      method: 'POST',
-    });
-    await loadSessionFromToken(res.data.token);
-    navigate('/');
-  }, [loadSessionFromToken, navigate]);
+  const directLoginTenant = useCallback(
+    async (tenantId: string) => {
+      const res = await api<{
+        data: { token: string; access_token?: string; expires_in?: number; me?: Me | null };
+      }>(`/admin/tenants/${tenantId}/login`, {
+        method: 'POST',
+      });
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      await applyAuthenticatedSession(nextToken, res.data?.expires_in, res.data?.me, 'switch_tenant');
+      navigate('/');
+    },
+    [applyAuthenticatedSession, navigate],
+  );
+
+  const updateAccessToken = useCallback(
+    (token: string, expiresInSec?: number) => {
+      tokenStore.set(token, expiresInSec);
+      scheduleProactiveRefresh(expiresInSec);
+    },
+    [scheduleProactiveRefresh],
+  );
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -355,7 +629,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthState>(
     () => ({
       me,
+      status,
       loading,
+      isAuthenticated,
       theme,
       can: (permission: string) => canWith(me?.permissions ?? [], permission),
       login,
@@ -364,11 +640,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       switchTenant,
       directLoginTenant,
+      updateAccessToken,
       refresh,
       toggleTheme,
       applyTheme,
     }),
-    [me, loading, theme, login, completeMfaLogin, signup, logout, switchTenant, directLoginTenant, refresh, toggleTheme, applyTheme],
+    [
+      me,
+      status,
+      loading,
+      isAuthenticated,
+      theme,
+      login,
+      completeMfaLogin,
+      signup,
+      logout,
+      switchTenant,
+      directLoginTenant,
+      updateAccessToken,
+      refresh,
+      toggleTheme,
+      applyTheme,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -7,7 +7,7 @@ import {
   Link2, Lock, LogOut, Mail, Monitor, Palette, Phone, Plus, RefreshCw,
   Shield, ShieldCheck, Smartphone, Trash2, User, Users,
 } from 'lucide-react';
-import { api, tokenStore } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Avatar, Badge, EmptyState, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, fmtDateTime, relative, titleCase } from '@/lib/format';
@@ -105,7 +105,7 @@ export default function UserProfile() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { push } = useToast();
-  const { me, refresh, switchTenant, logout, applyTheme } = useAuth();
+  const { me, refresh, switchTenant, logout, applyTheme, updateAccessToken } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const activeSection: SectionKey =
@@ -264,7 +264,7 @@ export default function UserProfile() {
 
   const changePassword = useMutation({
     mutationFn: () =>
-      api<{ data: { ok: boolean; token?: string } }>('/auth/change-password', {
+      api<{ data: { ok: boolean; token?: string; access_token?: string; expires_in?: number } }>('/auth/change-password', {
         method: 'POST',
         body: {
           currentPassword: pwdForm.currentPassword,
@@ -273,8 +273,9 @@ export default function UserProfile() {
         },
       }),
     onSuccess: async (res) => {
-      if (res.data?.token) {
-        tokenStore.set(res.data.token);
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      if (nextToken) {
+        updateAccessToken(nextToken, res.data?.expires_in);
       }
       setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '', revokeOtherSessions: true });
       await Promise.all([

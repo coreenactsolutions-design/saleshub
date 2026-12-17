@@ -1,8 +1,17 @@
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
+
+// Never rely on a hardcoded literal JWT secret; fall back to an ephemeral 256-bit secret when unset.
+const resolvedJwtSecret = process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const resolvedAccessExpiresIn =
+  process.env.JWT_ACCESS_EXPIRES_IN?.trim() ||
+  process.env.JWT_EXPIRES_IN?.trim() ||
+  '15m';
+const resolvedRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN?.trim() || '7d';
 
 export const config = {
   env: process.env.NODE_ENV ?? 'development',
@@ -16,8 +25,10 @@ export const config = {
     password: process.env.PGPASSWORD ?? process.env.SUPABASE_DB_PASSWORD ?? '',
     ssl: process.env.PGSSL ?? process.env.PGSSLMODE ?? '',
   },
-  jwtSecret: process.env.JWT_SECRET ?? 'flo360-dev-secret-change-me',
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
+  jwtSecret: resolvedJwtSecret,
+  jwtAccessExpiresIn: resolvedAccessExpiresIn,
+  jwtRefreshExpiresIn: resolvedRefreshExpiresIn,
+  jwtExpiresIn: resolvedAccessExpiresIn,
   appUrl: process.env.APP_URL ?? '',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
   demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',

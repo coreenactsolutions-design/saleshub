@@ -1017,13 +1017,23 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
         os text,
         user_agent text,
         ip_address text,
+        refresh_token_hash text,
+        prev_refresh_token_hash text,
+        refresh_rotated_at timestamptz,
+        token_version int NOT NULL DEFAULT 1,
         is_revoked boolean NOT NULL DEFAULT false,
         revoked_at timestamptz,
         last_seen_at timestamptz NOT NULL DEFAULT now(),
         expires_at timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
         created_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS refresh_token_hash text;
+      ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS prev_refresh_token_hash text;
+      ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS refresh_rotated_at timestamptz;
+      ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 1;
       CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, is_revoked, last_seen_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_refresh_hash ON user_sessions(refresh_token_hash) WHERE refresh_token_hash IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_prev_refresh_hash ON user_sessions(prev_refresh_token_hash) WHERE prev_refresh_token_hash IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS user_api_tokens (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

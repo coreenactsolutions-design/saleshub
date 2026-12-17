@@ -35,22 +35,65 @@ declare global {
 }
 
 export const SESSION_COOKIE_NAME = 'flo360_session';
+export const REFRESH_COOKIE_NAME = 'flo360_refresh';
+export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 export interface TokenPayload {
   sub: string;
   tenantId: string;
   sid?: string;
   tv?: number;
+  type?: 'access' | 'mfa_challenge';
   purpose?: string;
   otpDigest?: string;
   jti?: string;
 }
 
-export function signToken(payload: TokenPayload) {
-  return jwt.sign(payload, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+export function parseDurationMs(raw: string, fallbackMs: number): number {
+  const m = /^(\d+)\s*([smhd])$/i.exec(raw.trim());
+  if (!m) return fallbackMs;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const mult = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
+  return n * mult;
 }
 
-function parseCookies(cookieHeader?: string): Record<string, string> {
+export function getAccessTokenTtlMs(): number {
+  return parseDurationMs(config.jwtAccessExpiresIn, 15 * 60 * 1000);
+}
+
+export function getRefreshTokenTtlMs(): number {
+  return parseDurationMs(config.jwtRefreshExpiresIn, 7 * 24 * 60 * 60 * 1000);
+}
+
+export function signToken(payload: TokenPayload) {
+  return jwt.sign(
+    {
+      ...payload,
+      type: payload.purpose === 'mfa_challenge' ? 'mfa_challenge' : 'access',
+      jti: payload.jti ?? crypto.randomUUID(),
+    },
+    config.jwtSecret,
+    {
+      algorithm: 'HS256',
+      expiresIn: config.jwtAccessExpiresIn,
+    } as jwt.SignOptions,
+  );
+}
+
+export function verifyAccessToken(token: string): TokenPayload {
+  return jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as TokenPayload;
+}
+
+export function generateRefreshToken(): string {
+  return crypto.randomBytes(48).toString('base64url');
+}
+
+export function hashRefreshToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function parseCookies(cookieHeader?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(';')) {
@@ -68,17 +111,29 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
   return out;
 }
 
-export function extractTokenFromRequest(req: Request): string | null {
+export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization ?? '';
   if (header.startsWith('Bearer ')) {
     const bearer = header.slice(7).trim();
     if (bearer) return bearer;
   }
+  return null;
+}
+
+export function extractTokenFromRequest(req: Request): string | null {
+  const bearer = extractBearerToken(req);
+  if (bearer) return bearer;
   const cookies = parseCookies(req.headers.cookie);
   return cookies[SESSION_COOKIE_NAME] || null;
 }
 
-function isSecureRequest(req: Request): boolean {
+export function extractRefreshTokenFromRequest(req: Request): string | null {
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[REFRESH_COOKIE_NAME];
+  return raw && raw.length >= 32 ? raw : null;
+}
+
+export function isSecureRequest(req: Request): boolean {
   if (req.secure) return true;
   const fwdProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
   if (fwdProto === 'https') return true;
@@ -88,34 +143,132 @@ function isSecureRequest(req: Request): boolean {
   return referer.startsWith('https://');
 }
 
-function parseMaxAgeMs(expiresIn: string): number {
-  const m = /^(\d+)\s*([smhd])$/i.exec(expiresIn.trim());
-  if (!m) return 12 * 60 * 60 * 1000;
-  const n = Number(m[1]);
-  const unit = m[2].toLowerCase();
-  const mult = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-  return n * mult;
+function formatCookieHeader(
+  name: string,
+  value: string,
+  opts: { path: string; maxAgeMs?: number; clear?: boolean; secure: boolean },
+): string {
+  const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path}`, 'HttpOnly'];
+  if (opts.clear) {
+    parts.push('Max-Age=0');
+    parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  } else if (typeof opts.maxAgeMs === 'number') {
+    const maxAgeSec = Math.max(0, Math.floor(opts.maxAgeMs / 1000));
+    parts.push(`Max-Age=${maxAgeSec}`);
+    parts.push(`Expires=${new Date(Date.now() + opts.maxAgeMs).toUTCString()}`);
+  }
+  if (opts.secure) {
+    parts.push('SameSite=None');
+    parts.push('Secure');
+    parts.push('Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
 }
 
 export function setSessionCookie(req: Request, res: Response, token: string) {
   const secure = isSecureRequest(req);
-  res.cookie(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    path: '/',
-    maxAge: parseMaxAgeMs(config.jwtExpiresIn),
-    sameSite: secure ? 'none' : 'lax',
-    secure,
-  });
+  res.append(
+    'Set-Cookie',
+    formatCookieHeader(SESSION_COOKIE_NAME, token, {
+      path: '/',
+      maxAgeMs: getAccessTokenTtlMs(),
+      secure,
+    }),
+  );
+}
+
+export function setRefreshCookie(req: Request, res: Response, refreshToken: string) {
+  const secure = isSecureRequest(req);
+  res.append(
+    'Set-Cookie',
+    formatCookieHeader(REFRESH_COOKIE_NAME, refreshToken, {
+      path: REFRESH_COOKIE_PATH,
+      maxAgeMs: getRefreshTokenTtlMs(),
+      secure,
+    }),
+  );
+}
+
+export function setAuthCookies(req: Request, res: Response, accessToken: string, refreshToken?: string | null) {
+  setSessionCookie(req, res, accessToken);
+  if (refreshToken) {
+    setRefreshCookie(req, res, refreshToken);
+  }
 }
 
 export function clearSessionCookie(req: Request, res: Response) {
   const secure = isSecureRequest(req);
-  res.clearCookie(SESSION_COOKIE_NAME, {
-    httpOnly: true,
-    path: '/',
-    sameSite: secure ? 'none' : 'lax',
-    secure,
-  });
+  res.append(
+    'Set-Cookie',
+    formatCookieHeader(SESSION_COOKIE_NAME, '', {
+      path: '/',
+      clear: true,
+      secure,
+    }),
+  );
+  res.append(
+    'Set-Cookie',
+    formatCookieHeader(REFRESH_COOKIE_NAME, '', {
+      path: REFRESH_COOKIE_PATH,
+      clear: true,
+      secure,
+    }),
+  );
+}
+
+function isTrustedOrigin(req: Request, originHeader: string): boolean {
+  const normalizedOrigin = originHeader.trim().replace(/\/$/, '');
+  if (!normalizedOrigin) return true;
+  try {
+    const parsed = new URL(normalizedOrigin);
+    const reqHost = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (reqHost && parsed.host.toLowerCase() === reqHost) return true;
+    const configured = [
+      config.webOrigin,
+      config.appUrl,
+      ...(process.env.CORS_ORIGINS ?? '').split(','),
+    ]
+      .map((o) => o.trim().replace(/\/$/, ''))
+      .filter(Boolean);
+    if (configured.includes(normalizedOrigin)) return true;
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedOrigin)) return true;
+    if (/^https:\/\/[a-z0-9.-]+\.(run|vercel)\.app$/i.test(normalizedOrigin)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function assertCsrfForCookieRequest(req: Request) {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
+  // Bearer-authenticated API requests are immune to ambient cookie CSRF.
+  if (extractBearerToken(req)) return;
+  const origin = String(req.headers.origin ?? '').trim();
+  const referer = String(req.headers.referer ?? '').trim();
+  const hasCustomHeader = Boolean(req.headers['x-requested-with']);
+  if (origin && !isTrustedOrigin(req, origin)) {
+    throw forbidden('Cross-site request origin is not permitted.');
+  }
+  if (!origin && referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (!isTrustedOrigin(req, refOrigin)) {
+        throw forbidden('Cross-site request origin is not permitted.');
+      }
+    } catch (err) {
+      if ((err as { status?: number })?.status === 403) throw err;
+    }
+  }
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
+  if (secFetchSite === 'cross-site' && !hasCustomHeader && (!origin || !isTrustedOrigin(req, origin))) {
+    throw forbidden('Cross-site cookie mutation rejected.');
+  }
 }
 
 const SCOPE_PERMISSION_MAP: Record<string, string[]> = {
@@ -236,6 +389,7 @@ export async function loadContext(userId: string, tenantId: string): Promise<Aut
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {
+    assertCsrfForCookieRequest(req);
     const token = extractTokenFromRequest(req);
     if (!token) throw unauthorized();
 
@@ -273,12 +427,12 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     let decoded: TokenPayload;
     try {
-      decoded = jwt.verify(token, config.jwtSecret) as TokenPayload;
+      decoded = verifyAccessToken(token);
     } catch {
       throw unauthorized('Your session has expired. Please sign in again.');
     }
 
-    if (decoded.purpose === 'mfa_challenge') {
+    if (decoded.purpose === 'mfa_challenge' || decoded.type === 'mfa_challenge') {
       throw unauthorized('Complete multi-factor authentication first.');
     }
 

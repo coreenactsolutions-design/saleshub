@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Lock, Mail, Sparkles, User 
 import { useAuth } from '@/lib/auth';
 import { ApiBanner } from '@/components/layout/ApiBanner';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { Spinner } from '@/components/ui/Primitives';
 import { ServiceHubHeroCanvas } from '@/components/marketing/ServiceHubHeroCanvas';
 import {
   type BillingCycle,
@@ -16,7 +17,7 @@ import {
 const VALID_PLANS: PlanCode[] = ['starter', 'growth', 'professional', 'enterprise'];
 
 export default function Signup() {
-  const { signup, me } = useAuth();
+  const { signup, me, loading } = useAuth();
   const [searchParams] = useSearchParams();
   const { data: pricingData } = usePublicPricing();
   const catalog = pricingData ?? FALLBACK_PRICING_CATALOG;
@@ -42,6 +43,14 @@ export default function Signup() {
     if (queryPlan && VALID_PLANS.includes(queryPlan)) setPlan(queryPlan);
     if (queryBilling === 'monthly' || queryBilling === 'annual') setBillingCycle(queryBilling);
   }, [queryPlan, queryBilling]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-10" style={{ background: 'var(--surface-2)' }}>
+        <Spinner label="Checking session…" />
+      </div>
+    );
+  }
 
   if (me) return <Navigate to="/" replace />;
 

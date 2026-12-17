@@ -10,7 +10,7 @@ import {
   PhoneCall, Plug, Plus, Presentation, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
   Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
-import { api, tokenStore } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
@@ -563,18 +563,20 @@ function PriorityAssignModal({ open, onClose, team }: { open: boolean; onClose: 
 
 function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { push } = useToast();
+  const { updateAccessToken } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const submit = useMutation({
     mutationFn: () =>
-      api<{ data: { ok: boolean; token?: string } }>('/auth/change-password', {
+      api<{ data: { ok: boolean; token?: string; access_token?: string; expires_in?: number } }>('/auth/change-password', {
         method: 'POST',
         body: { currentPassword, newPassword },
       }),
     onSuccess: (res) => {
-      if (res.data?.token) tokenStore.set(res.data.token);
+      const nextToken = res.data?.access_token ?? res.data?.token;
+      if (nextToken) updateAccessToken(nextToken, res.data?.expires_in);
       push('Password updated');
       setCurrentPassword('');
       setNewPassword('');

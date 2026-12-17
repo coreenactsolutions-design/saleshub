@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Calendar, CheckCircle2, Clock, Download, MapPin, Plus, Video,
 } from 'lucide-react';
-import { api, apiBase, qs, tokenStore } from '@/lib/api';
+import { api, apiBlob, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateTime } from '@/lib/format';
 import { Badge, EmptyState, Modal, Spinner, useToast } from '@/components/ui/Primitives';
@@ -107,13 +107,7 @@ export default function CalendarScheduling() {
 
   const downloadIcs = async () => {
     try {
-      const token = tokenStore.get();
-      const res = await fetch(`${apiBase}/tasks/calendar.ics`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('Calendar export failed');
-      const blob = await res.blob();
+      const blob = await apiBlob('/tasks/calendar.ics');
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

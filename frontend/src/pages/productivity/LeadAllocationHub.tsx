@@ -4,7 +4,7 @@ import {
   AlertTriangle, ArrowLeftRight, CheckCircle2, Download, Eye, History, Plus,
   RotateCcw, Settings2, Sparkles, Trash2, UserCheck, Users, Zap,
 } from 'lucide-react';
-import { api, apiBase, qs, tokenStore } from '@/lib/api';
+import { api, apiBlob, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateTime, titleCase } from '@/lib/format';
 import { Avatar, Badge, EmptyState, KpiCard, Modal, Progress, Spinner, useToast } from '@/components/ui/Primitives';
@@ -288,13 +288,7 @@ export default function LeadAllocationHub({ initialTab = 'allocate' }: Props) {
 
   const downloadBatchCsv = async (batchId: string, code: string) => {
     try {
-      const token = tokenStore.get();
-      const res = await fetch(`${apiBase}/leads/allocation-batches/${batchId}/export.csv`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('CSV download failed');
-      const blob = await res.blob();
+      const blob = await apiBlob(`/leads/allocation-batches/${batchId}/export.csv`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

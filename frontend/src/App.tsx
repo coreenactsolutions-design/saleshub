@@ -66,7 +66,13 @@ import GoogleSheetsHub from '@/pages/integrations/GoogleSheetsHub';
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <div className="p-10"><Spinner label="Loading workspace" /></div>;
+  if (loading) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center p-10" style={{ background: 'var(--surface-2)' }}>
+        <Spinner label="Restoring workspace session…" />
+      </div>
+    );
+  }
   if (!me) {
     if (location.pathname === '/') {
       return <Navigate to="/login" replace />;

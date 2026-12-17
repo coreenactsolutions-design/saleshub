@@ -40,14 +40,24 @@ export function createApp() {
   app.use(
     cors({
       credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Tenant-Id',
+        'X-Requested-With',
+        'X-Google-Access-Token',
+        'X-Google-Account-Email',
+      ],
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (allowedOrigins.has(origin)) return callback(null, true);
+        const normalized = origin.replace(/\/$/, '');
+        if (allowedOrigins.has(normalized)) return callback(null, true);
         if (config.env !== 'production') return callback(null, true);
-        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) {
           return callback(null, true);
         }
-        if (/^https:\/\/[a-z0-9.-]+\.(run|vercel)\.app$/i.test(origin)) {
+        if (/^https:\/\/[a-z0-9.-]+\.(run|vercel)\.app$/i.test(normalized)) {
           return callback(null, true);
         }
         return callback(null, false);

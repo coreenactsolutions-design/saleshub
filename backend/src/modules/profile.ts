@@ -816,7 +816,10 @@ router.delete(
     }
     const updated = await one<{ id: string; device_name: string }>(
       `UPDATE user_sessions
-          SET is_revoked = true, revoked_at = now()
+          SET is_revoked = true,
+              revoked_at = now(),
+              refresh_token_hash = NULL,
+              prev_refresh_token_hash = NULL
         WHERE id = $1 AND user_id = $2 AND is_revoked = false
         RETURNING id, device_name`,
       [id, req.ctx.userId],
@@ -845,7 +848,10 @@ router.post(
     if (req.ctx.sessionId) {
       rows = await query<{ id: string }>(
         `UPDATE user_sessions
-            SET is_revoked = true, revoked_at = now()
+            SET is_revoked = true,
+                revoked_at = now(),
+                refresh_token_hash = NULL,
+                prev_refresh_token_hash = NULL
           WHERE user_id = $1 AND id <> $2 AND is_revoked = false
           RETURNING id`,
         [req.ctx.userId, req.ctx.sessionId],
@@ -853,7 +859,10 @@ router.post(
     } else {
       rows = await query<{ id: string }>(
         `UPDATE user_sessions
-            SET is_revoked = true, revoked_at = now()
+            SET is_revoked = true,
+                revoked_at = now(),
+                refresh_token_hash = NULL,
+                prev_refresh_token_hash = NULL
           WHERE user_id = $1 AND is_revoked = false
           RETURNING id`,
         [req.ctx.userId],
