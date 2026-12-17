@@ -285,6 +285,8 @@ CREATE TABLE IF NOT EXISTS leads (
   channel          text,
   campaign_id      uuid,
   partner_id       uuid,
+  partner_share_pct numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_notes text,
   product_interest text[] NOT NULL DEFAULT '{}',
   estimated_value  numeric(14,2) NOT NULL DEFAULT 0,
   requirement      text,
@@ -350,6 +352,9 @@ CREATE TABLE IF NOT EXISTS opportunities (
   closure_doc_name     text,
   closure_doc_url      text,
   source               text,
+  partner_id           uuid,
+  partner_share_pct    numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_notes  text,
   product_interest     text[] NOT NULL DEFAULT '{}',
   competitors          text,
   next_step            text,
@@ -529,6 +534,9 @@ CREATE TABLE IF NOT EXISTS sales_orders (
   expected_delivery date,
   amount         numeric(14,2) NOT NULL DEFAULT 0,
   billing_plan   text NOT NULL DEFAULT '100_advance',
+  partner_id     uuid,
+  partner_share_pct numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_notes text,
   notes          text,
   created_at     timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, code)
@@ -652,6 +660,9 @@ CREATE TABLE IF NOT EXISTS projects (
   completed_on   date,
   budget         numeric(14,2) NOT NULL DEFAULT 0,
   spent          numeric(14,2) NOT NULL DEFAULT 0,
+  partner_id     uuid,
+  partner_share_pct numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_notes text,
   progress       int NOT NULL DEFAULT 0,
   health         text NOT NULL DEFAULT 'green' CHECK (health IN ('green','amber','red')),
   created_at     timestamptz NOT NULL DEFAULT now(),
@@ -660,18 +671,25 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 
 CREATE TABLE IF NOT EXISTS project_milestones (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  project_id    uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  name          text NOT NULL,
-  phase         text NOT NULL DEFAULT 'advance'
-                CHECK (phase IN ('advance','frd','development','uat','go_live','support')),
-  due_on        date,
-  completed_on  date,
-  amount        numeric(14,2) NOT NULL DEFAULT 0,
-  invoice_pct   numeric(5,2) NOT NULL DEFAULT 0,
-  status        text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','done','blocked')),
-  sort_order    int NOT NULL DEFAULT 0
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id           uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name                 text NOT NULL,
+  phase                text NOT NULL DEFAULT 'advance'
+                       CHECK (phase IN ('advance','frd','development','uat','go_live','support')),
+  due_on               date,
+  completed_on         date,
+  amount               numeric(14,2) NOT NULL DEFAULT 0,
+  invoice_pct          numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_pct    numeric(5,2) NOT NULL DEFAULT 0,
+  partner_share_amount numeric(14,2) NOT NULL DEFAULT 0,
+  company_share_amount numeric(14,2) NOT NULL DEFAULT 0,
+  partner_payout_status text NOT NULL DEFAULT 'pending'
+                       CHECK (partner_payout_status IN ('pending','due','approved','paid')),
+  partner_paid_on      date,
+  partner_payout_ref   text,
+  status               text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','done','blocked')),
+  sort_order           int NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS project_tasks (

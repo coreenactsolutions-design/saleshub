@@ -9,6 +9,7 @@ import { nextCode } from '../core/numbering';
 import { can } from '../core/permissions';
 import { emitIntelligenceEvent } from '../ai/recommendationEngine';
 import { assertCustomerCreationAllowed, ensureCustomerAccountForDeal } from '../core/customerLifecycle';
+import { resolveTenantPartner, validatePct } from '../core/partnerSplit';
 
 const router = Router();
 router.use(authenticate);
@@ -471,6 +472,17 @@ async function convertSingleLeadTx(
   const nextStep = String(opts.nextStep ?? '').trim() || STAGE_DEFAULT_NEXT_STEP[stage] || 'Verify company profile and schedule qualification call';
   const lostReason = stage === 'lost' ? String(opts.lostReason ?? '').trim() : null;
 
+  // Carry forward partner implementation sharing (with optional conversion override)
+  const effectivePartnerInput = opts.partnerId !== undefined ? opts.partnerId : opts.partner_id !== undefined ? opts.partner_id : lead.partner_id;
+  const effectiveShareInput = opts.partnerSharePct !== undefined ? opts.partnerSharePct : opts.partner_share_pct !== undefined ? opts.partner_share_pct : lead.partner_share_pct;
+  const resolvedPartner = await resolveTenantPartner(client, ctx.tenantId, effectivePartnerInput, effectiveShareInput);
+  const partnerNotes =
+    opts.partnerShareNotes !== undefined
+      ? (opts.partnerShareNotes ? String(opts.partnerShareNotes).trim() : null)
+      : opts.partner_share_notes !== undefined
+        ? (opts.partner_share_notes ? String(opts.partner_share_notes).trim() : null)
+        : (lead.partner_share_notes ?? null);
+
   const oppRes = await client.query(
     `INSERT INTO opportunities (
        tenant_id, code, name, account_id, contact_id, lead_id, owner_id,
@@ -480,9 +492,9 @@ async function convertSingleLeadTx(
        expected_close_on, closed_on, lost_reason,
        proposal_doc_ref, proposal_doc_name, proposal_doc_url,
        closure_doc_type, po_reference, signed_agreement_ref, closure_doc_name, closure_doc_url,
-       source, product_interest, next_step
+       source, partner_id, partner_share_pct, partner_share_notes, product_interest, next_step
      )
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37)
      RETURNING *`,
     [
       ctx.tenantId,
@@ -517,6 +529,9 @@ async function convertSingleLeadTx(
       opts.closureDocName ?? opts.closure_doc_name ?? null,
       opts.closureDocUrl ?? opts.closure_doc_url ?? null,
       lead.source,
+      resolvedPartner.partnerId,
+      resolvedPartner.partnerSharePct,
+      partnerNotes,
       products,
       nextStep,
     ],
@@ -743,20 +758,40 @@ router.use(
       budget_confirmed: 'bool', authority: 'text', timeline: 'text', score: 'number',
       owner_id: 'uuid', team: 'text', territory: 'text', status: 'text', disqualify_reason: 'text',
       next_follow_up: 'date', campaign_id: 'uuid', partner_id: 'uuid',
+      partner_share_pct: 'number', partner_share_notes: 'text',
     },
     searchColumns: ['code', 'subject', 'contact_name', 'company_name', 'email', 'phone'],
-    filterColumns: ['status', 'source', 'owner_id', 'industry', 'territory'],
-    sortable: ['created_at', 'updated_at', 'estimated_value', 'score', 'next_follow_up', 'subject'],
+    filterColumns: ['status', 'source', 'owner_id', 'industry', 'territory', 'partner_id'],
+    sortable: ['created_at', 'updated_at', 'estimated_value', 'score', 'next_follow_up', 'subject', 'partner_share_pct'],
     defaultSort: 'created_at desc',
-    select: `t.*, u.full_name AS owner_name`,
-    joins: 'LEFT JOIN users u ON u.id = t.owner_id',
-    beforeCreate: async (data, ctx) => {
+    select: `t.*, u.full_name AS owner_name, p.name AS partner_name`,
+    joins: 'LEFT JOIN users u ON u.id = t.owner_id LEFT JOIN partners p ON p.id = t.partner_id',
+    beforeCreate: async (data, ctx, client) => {
       if (!data.status) data.status = data.owner_id ? 'assigned' : 'new';
       if (!data.score) data.score = scoreLead(data);
+      if (data.partner_id) {
+        const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, data.partner_share_pct);
+        data.partner_id = resolved.partnerId;
+        data.partner_share_pct = resolved.partnerSharePct;
+      } else {
+        data.partner_share_pct = data.partner_share_pct !== undefined ? validatePct(data.partner_share_pct, 'Partner share %') : 0;
+      }
       return data;
     },
-    beforeUpdate: async (data) => {
-      if (data.score === undefined) return data;
+    beforeUpdate: async (data, existing, ctx, client) => {
+      if (data.partner_id !== undefined) {
+        if (data.partner_id) {
+          const shareInput = data.partner_share_pct !== undefined ? data.partner_share_pct : existing.partner_share_pct || undefined;
+          const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, shareInput);
+          data.partner_id = resolved.partnerId;
+          data.partner_share_pct = resolved.partnerSharePct;
+        } else {
+          data.partner_id = null;
+          data.partner_share_pct = 0;
+        }
+      } else if (data.partner_share_pct !== undefined) {
+        data.partner_share_pct = validatePct(data.partner_share_pct, 'Partner share %');
+      }
       return data;
     },
     afterWrite: async (row, ctx, action) => {
@@ -768,6 +803,80 @@ router.use(
         actorId: ctx.userId,
       });
     },
+  }),
+);
+
+router.post(
+  '/leads/:id/share-partner',
+  requirePermission('leads:write'),
+  asyncHandler(async (req, res) => {
+    const b = req.body ?? {};
+    const updated = await withTransaction(async (client) => {
+      const leadRes = await client.query<any>(
+        'SELECT * FROM leads WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const lead = leadRes.rows[0];
+      if (!lead) throw notFound('Lead not found');
+
+      const resolved = await resolveTenantPartner(
+        client,
+        req.ctx.tenantId,
+        b.partner_id ?? b.partnerId ?? null,
+        b.partner_share_pct ?? b.partnerSharePct,
+      );
+      const notes =
+        b.partner_share_notes !== undefined || b.partnerShareNotes !== undefined
+          ? String(b.partner_share_notes ?? b.partnerShareNotes ?? '').trim() || null
+          : lead.partner_share_notes;
+
+      const row = await client.query(
+        `UPDATE leads
+            SET partner_id = $3,
+                partner_share_pct = $4,
+                partner_share_notes = $5,
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+          RETURNING *`,
+        [req.ctx.tenantId, lead.id, resolved.partnerId, resolved.partnerSharePct, notes],
+      );
+
+      // If already converted, also sync partner share to the linked opportunity when requested
+      if (lead.converted_opportunity_id && b.sync_opportunity !== false) {
+        await client.query(
+          `UPDATE opportunities
+              SET partner_id = $3,
+                  partner_share_pct = $4,
+                  partner_share_notes = COALESCE($5, partner_share_notes),
+                  updated_at = now()
+            WHERE tenant_id = $1 AND id = $2`,
+          [req.ctx.tenantId, lead.converted_opportunity_id, resolved.partnerId, resolved.partnerSharePct, notes],
+        );
+      }
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'leads',
+          entityId: lead.id,
+          action: resolved.partnerId ? 'share_partner' : 'unshare_partner',
+          summary: resolved.partnerId
+            ? `Shared lead ${lead.code} with partner ${resolved.partnerName} (${resolved.partnerSharePct}% implementation share)`
+            : `Removed partner share from lead ${lead.code}`,
+          changes: {
+            partner_id: resolved.partnerId,
+            partner_name: resolved.partnerName,
+            partner_share_pct: resolved.partnerSharePct,
+          },
+        },
+        client,
+      );
+
+      return { ...row.rows[0], partner_name: resolved.partnerName };
+    });
+    res.json({ data: updated });
   }),
 );
 
@@ -938,11 +1047,13 @@ router.get(
   requirePermission('opportunities:read'),
   asyncHandler(async (req, res) => {
     const rows = await query(
-      `SELECT o.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name
+      `SELECT o.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name,
+              u.full_name AS owner_name, p.name AS partner_name
          FROM opportunities o
          LEFT JOIN accounts a ON a.id = o.account_id
          LEFT JOIN leads l ON l.id = o.lead_id
          LEFT JOIN users u ON u.id = o.owner_id
+         LEFT JOIN partners p ON p.id = o.partner_id
         WHERE o.tenant_id = $1 AND o.stage NOT IN ('won','lost')
         ORDER BY o.amount DESC`,
       [req.ctx.tenantId],
@@ -1125,17 +1236,19 @@ router.use(
       proposal_doc_ref: 'text', proposal_doc_name: 'text', proposal_doc_url: 'text',
       closure_doc_type: 'text', po_reference: 'text', signed_agreement_ref: 'text',
       closure_doc_name: 'text', closure_doc_url: 'text',
-      source: 'text', product_interest: 'array', competitors: 'text',
+      source: 'text', partner_id: 'uuid', partner_share_pct: 'number', partner_share_notes: 'text',
+      product_interest: 'array', competitors: 'text',
       next_step: 'text', currency: 'text',
     },
     searchColumns: ['code', 'name', 'competitors', 'erp_product', 'industry', 'decision_maker'],
-    filterColumns: ['stage', 'opportunity_status', 'activity_status', 'erp_product', 'opportunity_type', 'industry', 'owner_id', 'account_id', 'source'],
+    filterColumns: ['stage', 'opportunity_status', 'activity_status', 'erp_product', 'opportunity_type', 'industry', 'owner_id', 'account_id', 'source', 'partner_id'],
     sortable: ['created_at', 'amount', 'expected_close_on', 'next_follow_up', 'closed_on', 'stage', 'opportunity_status'],
     defaultSort: 'created_at desc',
     select: `t.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name,
+             p.name AS partner_name,
              (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,
-    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id',
-    beforeCreate: async (data) => {
+    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id LEFT JOIN partners p ON p.id = t.partner_id',
+    beforeCreate: async (data, ctx, client) => {
       const stage = String(data.stage || 'new_opportunity');
       if (!(stage in STAGE_PROBABILITY)) {
         throw badRequest('Unknown stage');
@@ -1155,15 +1268,35 @@ router.use(
       if ((data.amount === undefined || Number(data.amount) === 0) && lic + impl > 0) {
         data.amount = lic + impl;
       }
+      if (data.partner_id) {
+        const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, data.partner_share_pct);
+        data.partner_id = resolved.partnerId;
+        data.partner_share_pct = resolved.partnerSharePct;
+      } else {
+        data.partner_share_pct = data.partner_share_pct !== undefined ? validatePct(data.partner_share_pct, 'Partner share %') : 0;
+      }
       return data;
     },
-    beforeUpdate: async (data, existing, ctx) => {
+    beforeUpdate: async (data, existing, ctx, client) => {
       if (existing.stage === 'won' || existing.stage === 'lost') {
         const lockedFields = ['stage', 'opportunity_status', 'amount', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
         const attemptingLocked = Object.keys(data).some((k) => lockedFields.includes(k));
         if (attemptingLocked) {
           throw conflict(`Closed (${existing.stage}) opportunities are locked. Use the Reopen Deal workflow first.`);
         }
+      }
+      if (data.partner_id !== undefined) {
+        if (data.partner_id) {
+          const shareInput = data.partner_share_pct !== undefined ? data.partner_share_pct : existing.partner_share_pct || undefined;
+          const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, shareInput);
+          data.partner_id = resolved.partnerId;
+          data.partner_share_pct = resolved.partnerSharePct;
+        } else {
+          data.partner_id = null;
+          data.partner_share_pct = 0;
+        }
+      } else if (data.partner_share_pct !== undefined) {
+        data.partner_share_pct = validatePct(data.partner_share_pct, 'Partner share %');
       }
       if (data.stage !== undefined) {
         const nextStage = String(data.stage);
@@ -1520,10 +1653,23 @@ router.post(
           ? `Converted from won opportunity ${opp.code} & quotation ${quote.code}`
           : `Converted directly from won opportunity ${opp.code}`;
 
+      const resolvedPartner = await resolveTenantPartner(
+        client,
+        req.ctx.tenantId,
+        req.body?.partner_id !== undefined ? req.body.partner_id : opp.partner_id,
+        req.body?.partner_share_pct !== undefined ? req.body.partner_share_pct : opp.partner_share_pct,
+      );
+      const partnerNotes =
+        req.body?.partner_share_notes !== undefined
+          ? (String(req.body.partner_share_notes).trim() || null)
+          : (opp.partner_share_notes ?? null);
+      const defaultBillingPlan = resolvedPartner.partnerId ? 'milestone' : '100_advance';
+
       const soRes = await client.query(
         `INSERT INTO sales_orders (tenant_id, code, account_id, opportunity_id, quotation_id, owner_id,
-              status, order_date, expected_delivery, amount, billing_plan, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,'confirmed',CURRENT_DATE,$7,$8,$9,$10) RETURNING *`,
+              status, order_date, expected_delivery, amount, billing_plan,
+              partner_id, partner_share_pct, partner_share_notes, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,'confirmed',CURRENT_DATE,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
         [
           req.ctx.tenantId,
           code,
@@ -1533,7 +1679,10 @@ router.post(
           opp.owner_id ?? req.ctx.userId,
           req.body?.expected_delivery ?? null,
           orderAmount,
-          req.body?.billing_plan ?? '100_advance',
+          req.body?.billing_plan ?? defaultBillingPlan,
+          resolvedPartner.partnerId,
+          resolvedPartner.partnerSharePct,
+          partnerNotes,
           orderNotes,
         ],
       );

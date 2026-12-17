@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Calendar, CheckSquare, Columns3, FileCheck2, FileText, LayoutList, Lock,
+  Activity, Calendar, CheckSquare, Columns3, FileCheck2, FileText, Handshake, LayoutList, Lock,
   MoreHorizontal, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingCart, Sparkles, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
@@ -541,11 +541,20 @@ export default function Opportunities() {
                           {o.name}
                         </p>
 
-                        {(o.erp_product || o.opportunity_type || o.activity_status) ? (
+                        {(o.erp_product || o.opportunity_type || o.activity_status || o.partner_name) ? (
                           <div className="mt-2 flex items-center gap-1.5 flex-wrap text-[10.5px]">
                             {o.erp_product ? (
                               <span className="px-2 py-0.5 rounded-md font-medium" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--ink)' }}>
                                 {o.erp_product}
+                              </span>
+                            ) : null}
+                            {o.partner_name ? (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium"
+                                style={{ background: 'var(--brand-soft)', color: 'var(--brand)' }}
+                                title={`Implementation Partner: ${o.partner_name} (${o.partner_share_pct ?? 0}%)`}
+                              >
+                                <Handshake size={10} /> {o.partner_name} · {o.partner_share_pct ?? 0}%
                               </span>
                             ) : null}
                             {o.opportunity_type ? (
@@ -1028,6 +1037,16 @@ export default function Opportunities() {
                         <span className="muted block">Decision Maker</span>
                         <strong>{selected.decision_maker ?? '—'}</strong>
                       </div>
+                      {selected.partner_id ? (
+                        <div className="col-span-2 sm:col-span-3 p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-2" style={{ background: 'var(--brand-soft)' }}>
+                          <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--brand)' }}>
+                            <Handshake size={13} /> Partner: {selected.partner_name ?? 'Assigned Partner'} ({selected.partner_share_pct ?? 0}%)
+                          </span>
+                          <span className="mono text-[11.5px]">
+                            Est. Partner Share {inr((Number(selected.amount ?? 0) * Number(selected.partner_share_pct ?? 0)) / 100)}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="pt-3 flex flex-wrap items-center justify-between gap-2" style={{ borderTop: '1px solid var(--line)' }}>
@@ -1050,7 +1069,7 @@ export default function Opportunities() {
                             className="btn btn-primary btn-sm whitespace-nowrap"
                             onClick={() => {
                               setOrderTarget(selected);
-                              setOrderBillingPlan('100_advance');
+                              setOrderBillingPlan(selected.partner_id ? 'milestone' : '100_advance');
                               setOrderNotes('');
                             }}
                           >
@@ -1233,8 +1252,23 @@ export default function Opportunities() {
       >
         <div className="space-y-3">
           <p className="text-[12.5px] muted">
-            Converts this won deal ({inr(orderTarget?.amount ?? 0)}) into a confirmed Sales Order. If an approved quotation is linked, order value & link will carry forward automatically.
+            Converts this won deal ({inr(orderTarget?.amount ?? 0)}) into a confirmed Sales Order. If an approved quotation is linked, order value &amp; link will carry forward automatically.
           </p>
+          {orderTarget?.partner_id ? (
+            <div className="p-2.5 rounded-lg text-[12px] space-y-1" style={{ background: 'var(--brand-soft)', border: '1px solid var(--line)' }}>
+              <div className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--brand)' }}>
+                <Handshake size={13} /> Partner Implementation Split Carried Forward
+              </div>
+              <div>
+                <strong>{orderTarget.partner_name ?? 'Implementation Partner'}</strong> ·{' '}
+                <strong className="mono">{orderTarget.partner_share_pct ?? 0}% Partner</strong> /{' '}
+                <strong className="mono">{Math.max(0, 100 - Number(orderTarget.partner_share_pct ?? 0))}% Company</strong>
+              </div>
+              <div className="text-[11.5px] muted">
+                After creating the order, launch the Delivery Project to divide the final value across percentage milestones.
+              </div>
+            </div>
+          ) : null}
           <div>
             <label className="label">Billing plan</label>
             <select className="select" value={orderBillingPlan} onChange={(e) => setOrderBillingPlan(e.target.value)}>

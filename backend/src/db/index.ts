@@ -1856,6 +1856,38 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
          WHEN stage = 'lost' THEN 'closed_lost'
          ELSE COALESCE(NULLIF(opportunity_status, ''), 'open')
        END;
+
+    -- Partner implementation sharing & milestone revenue split upgrades
+    ALTER TABLE leads ADD COLUMN IF NOT EXISTS partner_id uuid;
+    ALTER TABLE leads ADD COLUMN IF NOT EXISTS partner_share_pct numeric(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE leads ADD COLUMN IF NOT EXISTS partner_share_notes text;
+
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS partner_id uuid;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS partner_share_pct numeric(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS partner_share_notes text;
+
+    ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS partner_id uuid;
+    ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS partner_share_pct numeric(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS partner_share_notes text;
+
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_id uuid;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_share_pct numeric(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_share_notes text;
+
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS partner_share_pct numeric(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS partner_share_amount numeric(14,2) NOT NULL DEFAULT 0;
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS company_share_amount numeric(14,2) NOT NULL DEFAULT 0;
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS partner_payout_status text NOT NULL DEFAULT 'pending';
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS partner_paid_on date;
+    ALTER TABLE project_milestones ADD COLUMN IF NOT EXISTS partner_payout_ref text;
+
+    ALTER TABLE project_milestones DROP CONSTRAINT IF EXISTS project_milestones_partner_payout_status_check;
+    ALTER TABLE project_milestones ADD CONSTRAINT project_milestones_partner_payout_status_check
+      CHECK (partner_payout_status IN ('pending','due','approved','paid'));
+
+    UPDATE project_milestones
+       SET company_share_amount = ROUND(amount - partner_share_amount, 2)
+     WHERE company_share_amount = 0 AND amount > 0;
   `);
 }
 

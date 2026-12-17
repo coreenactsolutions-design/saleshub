@@ -24,6 +24,14 @@ import {
   selectEligibleApprover,
 } from '../core/approvalEngine';
 import {
+  DEFAULT_IMPLEMENTATION_MILESTONES,
+  divideValueIntoMilestones,
+  resolveTenantPartner,
+  roundMoney,
+  validateMoney,
+  validatePct,
+} from '../core/partnerSplit';
+import {
   buildDefaultScopeItems,
   buildDefaultSections,
   DocumentType,
@@ -983,14 +991,30 @@ router.post(
       }
       if (q.status !== 'approved') throw conflict('Only approved quotations can become sales orders');
       const code = await nextCode(req.ctx.tenantId, 'sales_order', client);
+      let partnerId: string | null = null;
+      let partnerSharePct = 0;
+      let partnerShareNotes: string | null = null;
+      if (q.opportunity_id) {
+        const oppRow = await client.query<{ partner_id: string | null; partner_share_pct: string; partner_share_notes: string | null }>(
+          'SELECT partner_id, partner_share_pct, partner_share_notes FROM opportunities WHERE tenant_id = $1 AND id = $2',
+          [req.ctx.tenantId, q.opportunity_id],
+        );
+        if (oppRow.rows[0]?.partner_id) {
+          partnerId = oppRow.rows[0].partner_id;
+          partnerSharePct = Number(oppRow.rows[0].partner_share_pct ?? 0);
+          partnerShareNotes = oppRow.rows[0].partner_share_notes ?? null;
+        }
+      }
       const order = await client.query(
         `INSERT INTO sales_orders (tenant_id, code, account_id, opportunity_id, quotation_id, owner_id,
-              status, order_date, expected_delivery, amount, billing_plan, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,'confirmed',CURRENT_DATE,$7,$8,$9,$10) RETURNING *`,
+              status, order_date, expected_delivery, amount, billing_plan,
+              partner_id, partner_share_pct, partner_share_notes, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,'confirmed',CURRENT_DATE,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
         [
           req.ctx.tenantId, code, q.account_id, q.opportunity_id, q.id, q.owner_id,
           req.body?.expected_delivery ?? null, q.total,
-          req.body?.billing_plan ?? '100_advance', q.notes,
+          req.body?.billing_plan ?? (partnerId ? 'milestone' : '100_advance'),
+          partnerId, partnerSharePct, partnerShareNotes, q.notes,
         ],
       );
       await client.query(`UPDATE quotations SET status = 'accepted', updated_at = now() WHERE tenant_id = $1 AND id = $2`, [
@@ -1200,16 +1224,43 @@ router.use(
     fields: {
       account_id: 'uuid', opportunity_id: 'uuid', quotation_id: 'uuid', owner_id: 'uuid',
       status: 'text', order_date: 'date', expected_delivery: 'date', amount: 'money',
-      billing_plan: 'text', notes: 'text',
+      billing_plan: 'text', partner_id: 'uuid', partner_share_pct: 'number', partner_share_notes: 'text',
+      notes: 'text',
     },
     searchColumns: ['code', 'notes'],
-    filterColumns: ['status', 'account_id', 'owner_id', 'billing_plan'],
+    filterColumns: ['status', 'account_id', 'owner_id', 'billing_plan', 'partner_id'],
     sortable: ['order_date', 'amount', 'created_at'],
     defaultSort: 'created_at desc',
-    select: `t.*, a.legal_name AS account_name, u.full_name AS owner_name,
+    select: `t.*, a.legal_name AS account_name, u.full_name AS owner_name, p.name AS partner_name,
              (SELECT COUNT(*)::int FROM invoices i WHERE i.sales_order_id = t.id) AS invoice_count,
-             (SELECT COUNT(*)::int FROM projects p WHERE p.sales_order_id = t.id) AS project_count`,
-    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.owner_id',
+             (SELECT COUNT(*)::int FROM projects pr WHERE pr.sales_order_id = t.id) AS project_count`,
+    joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN users u ON u.id = t.owner_id LEFT JOIN partners p ON p.id = t.partner_id',
+    beforeCreate: async (data, ctx, client) => {
+      if (data.partner_id) {
+        const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, data.partner_share_pct);
+        data.partner_id = resolved.partnerId;
+        data.partner_share_pct = resolved.partnerSharePct;
+      } else {
+        data.partner_share_pct = data.partner_share_pct !== undefined ? validatePct(data.partner_share_pct, 'Partner share %') : 0;
+      }
+      return data;
+    },
+    beforeUpdate: async (data, existing, ctx, client) => {
+      if (data.partner_id !== undefined) {
+        if (data.partner_id) {
+          const shareInput = data.partner_share_pct !== undefined ? data.partner_share_pct : existing.partner_share_pct || undefined;
+          const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, shareInput);
+          data.partner_id = resolved.partnerId;
+          data.partner_share_pct = resolved.partnerSharePct;
+        } else {
+          data.partner_id = null;
+          data.partner_share_pct = 0;
+        }
+      } else if (data.partner_share_pct !== undefined) {
+        data.partner_share_pct = validatePct(data.partner_share_pct, 'Partner share %');
+      }
+      return data;
+    },
   }),
 );
 
@@ -1353,19 +1404,41 @@ router.post(
       if (order.status === 'cancelled') throw conflict('Cancelled sales orders cannot launch delivery projects');
       const code = await nextCode(req.ctx.tenantId, 'project', client);
       const name = String(req.body?.name ?? `${order.account_name ?? order.code} Implementation`).trim();
+      const finalValue =
+        req.body?.final_value !== undefined && req.body?.final_value !== ''
+          ? validateMoney(req.body.final_value, 'Project final value')
+          : req.body?.budget !== undefined && req.body?.budget !== ''
+            ? validateMoney(req.body.budget, 'Project final value')
+            : roundMoney(Number(order.amount ?? 0));
+
+      const resolvedPartner = await resolveTenantPartner(
+        client,
+        req.ctx.tenantId,
+        req.body?.partner_id !== undefined ? req.body.partner_id : order.partner_id,
+        req.body?.partner_share_pct !== undefined ? req.body.partner_share_pct : order.partner_share_pct,
+      );
+      const partnerNotes =
+        req.body?.partner_share_notes !== undefined
+          ? (String(req.body.partner_share_notes).trim() || null)
+          : (order.partner_share_notes ?? null);
+
       const proj = await client.query(
         `INSERT INTO projects (tenant_id, code, name, account_id, sales_order_id, manager_id,
-              type, status, start_on, due_on, budget, progress, health)
-         VALUES ($1,$2,$3,$4,$5,$6,'implementation','planning',CURRENT_DATE,$7,$8,0,'green') RETURNING *`,
+              type, status, start_on, due_on, budget, partner_id, partner_share_pct, partner_share_notes, progress, health)
+         VALUES ($1,$2,$3,$4,$5,$6,'implementation','planning',CURRENT_DATE,$7,$8,$9,$10,$11,0,'green') RETURNING *`,
         [
           req.ctx.tenantId, code, name, order.account_id ?? null, order.id,
           req.body?.manager_id ?? order.owner_id ?? req.ctx.userId,
-          order.expected_delivery ?? null, Number(order.amount ?? 0),
+          order.expected_delivery ?? null, finalValue,
+          resolvedPartner.partnerId, resolvedPartner.partnerSharePct, partnerNotes,
         ],
       );
       const projectRow = proj.rows[0];
 
-      // Seed project milestones & tasks from quotation (or linked technical proposal) Scope of Work
+      // Seed project milestones & tasks:
+      // 1) Explicit milestone plan from request body (with exact % division & partner split)
+      // 2) Quotation / Technical Proposal Scope of Work items (dividing final value evenly with partner split)
+      // 3) Standard implementation milestones (30/20/25/15/10%) when partner is assigned or milestone billing/seeding requested
       let sowItems: any[] = [];
       if (order.quotation_id) {
         const qRow = await client.query<{ scope_items: any; linked_proposal_id: string | null }>(
@@ -1387,38 +1460,115 @@ router.post(
       }
 
       const seededMilestones: any[] = [];
-      for (let i = 0; i < sowItems.length; i++) {
-        const item = sowItems[i] ?? {};
-        const phaseLabel = String(item.phase ?? '').trim();
-        const activityLabel = String(item.activity ?? '').trim();
-        const deliverableLabel = String(item.deliverable ?? '').trim();
-        const milestoneName = deliverableLabel
-          ? (phaseLabel ? `${phaseLabel}: ${deliverableLabel}` : deliverableLabel)
-          : (phaseLabel || activityLabel || `Phase ${i + 1}`);
-        const mappedPhase = mapScopePhaseToMilestonePhase(phaseLabel || activityLabel, i, sowItems.length);
-        const ms = await client.query(
-          `INSERT INTO project_milestones
-             (tenant_id, project_id, name, phase, amount, invoice_pct, status, sort_order)
-           VALUES ($1,$2,$3,$4,0,0,'pending',$5) RETURNING *`,
-          [req.ctx.tenantId, projectRow.id, milestoneName, mappedPhase, i + 1],
+      if (Array.isArray(req.body?.milestones) && req.body.milestones.length > 0) {
+        const plan = divideValueIntoMilestones(
+          finalValue,
+          req.body.milestones,
+          resolvedPartner.partnerSharePct,
+          Boolean(resolvedPartner.partnerId),
         );
-        seededMilestones.push(ms.rows[0]);
-
-        if (activityLabel || deliverableLabel) {
-          const taskTitle = phaseLabel
-            ? `[${phaseLabel}] ${activityLabel || deliverableLabel}`
-            : (activityLabel || deliverableLabel);
-          await client.query(
-            `INSERT INTO project_tasks
-               (tenant_id, project_id, title, assignee_id, status, priority)
-             VALUES ($1,$2,$3,$4,'todo','medium')`,
+        for (const m of plan) {
+          const ms = await client.query(
+            `INSERT INTO project_milestones
+               (tenant_id, project_id, name, phase, due_on, amount, invoice_pct,
+                partner_share_pct, partner_share_amount, company_share_amount, partner_payout_status, status, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending','pending',$11) RETURNING *`,
             [
-              req.ctx.tenantId,
-              projectRow.id,
-              taskTitle,
-              req.body?.manager_id ?? order.owner_id ?? req.ctx.userId,
+              req.ctx.tenantId, projectRow.id, m.name, m.phase, m.due_on,
+              m.amount, m.invoice_pct, m.partner_share_pct, m.partner_share_amount,
+              m.company_share_amount, m.sort_order,
             ],
           );
+          seededMilestones.push(ms.rows[0]);
+        }
+      } else if (sowItems.length > 0) {
+        const evenPct = roundMoney(100 / sowItems.length);
+        const sowPlanInputs = sowItems.map((item, i) => {
+          const phaseLabel = String(item?.phase ?? '').trim();
+          const activityLabel = String(item?.activity ?? '').trim();
+          const deliverableLabel = String(item?.deliverable ?? '').trim();
+          const milestoneName = deliverableLabel
+            ? (phaseLabel ? `${phaseLabel}: ${deliverableLabel}` : deliverableLabel)
+            : (phaseLabel || activityLabel || `Phase ${i + 1}`);
+          const pct = i === sowItems.length - 1
+            ? roundMoney(Math.max(0, 100 - evenPct * (sowItems.length - 1)))
+            : evenPct;
+          return {
+            name: milestoneName,
+            phase: mapScopePhaseToMilestonePhase(phaseLabel || activityLabel, i, sowItems.length),
+            invoice_pct: pct,
+          };
+        });
+        const plan = divideValueIntoMilestones(
+          finalValue,
+          sowPlanInputs,
+          resolvedPartner.partnerSharePct,
+          Boolean(resolvedPartner.partnerId),
+        );
+        for (let i = 0; i < plan.length; i++) {
+          const m = plan[i];
+          const item = sowItems[i] ?? {};
+          const phaseLabel = String(item.phase ?? '').trim();
+          const activityLabel = String(item.activity ?? '').trim();
+          const deliverableLabel = String(item.deliverable ?? '').trim();
+          const ms = await client.query(
+            `INSERT INTO project_milestones
+               (tenant_id, project_id, name, phase, amount, invoice_pct,
+                partner_share_pct, partner_share_amount, company_share_amount, partner_payout_status, status, sort_order)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending','pending',$10) RETURNING *`,
+            [
+              req.ctx.tenantId, projectRow.id, m.name, m.phase,
+              m.amount, m.invoice_pct, m.partner_share_pct, m.partner_share_amount,
+              m.company_share_amount, m.sort_order,
+            ],
+          );
+          seededMilestones.push(ms.rows[0]);
+
+          if (activityLabel || deliverableLabel) {
+            const taskTitle = phaseLabel
+              ? `[${phaseLabel}] ${activityLabel || deliverableLabel}`
+              : (activityLabel || deliverableLabel);
+            await client.query(
+              `INSERT INTO project_tasks
+                 (tenant_id, project_id, title, assignee_id, status, priority)
+               VALUES ($1,$2,$3,$4,'todo','medium')`,
+              [
+                req.ctx.tenantId,
+                projectRow.id,
+                taskTitle,
+                req.body?.manager_id ?? order.owner_id ?? req.ctx.userId,
+              ],
+            );
+          }
+        }
+      } else if (
+        req.body?.seed_milestones === true ||
+        Boolean(resolvedPartner.partnerId) ||
+        order.billing_plan === 'milestone'
+      ) {
+        const plan = divideValueIntoMilestones(
+          finalValue,
+          DEFAULT_IMPLEMENTATION_MILESTONES.map((p) => ({
+            name: p.name,
+            phase: p.phase,
+            invoice_pct: p.invoice_pct,
+          })),
+          resolvedPartner.partnerSharePct,
+          Boolean(resolvedPartner.partnerId),
+        );
+        for (const m of plan) {
+          const ms = await client.query(
+            `INSERT INTO project_milestones
+               (tenant_id, project_id, name, phase, due_on, amount, invoice_pct,
+                partner_share_pct, partner_share_amount, company_share_amount, partner_payout_status, status, sort_order)
+             VALUES ($1,$2,$3,$4, CURRENT_DATE + ($5::int * 21), $6,$7,$8,$9,$10,'pending','pending',$5) RETURNING *`,
+            [
+              req.ctx.tenantId, projectRow.id, m.name, m.phase, m.sort_order,
+              m.amount, m.invoice_pct, m.partner_share_pct, m.partner_share_amount,
+              m.company_share_amount,
+            ],
+          );
+          seededMilestones.push(ms.rows[0]);
         }
       }
 
@@ -1434,7 +1584,7 @@ router.post(
         },
         client,
       );
-      return { ...projectRow, milestones_imported: seededMilestones.length };
+      return { ...projectRow, milestones_imported: seededMilestones.length, milestones: seededMilestones };
     });
     res.status(201).json({ data: created });
   }),

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftRight, ArrowRightLeft, Ban, Calendar, CheckSquare, Columns3, ExternalLink,
-  FileSpreadsheet, History, LayoutList, MoreHorizontal, Plus, Sparkles, UserCheck, Users, X,
+  FileSpreadsheet, Handshake, History, LayoutList, MoreHorizontal, Plus, Sparkles, UserCheck, Users, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -80,6 +80,16 @@ function ConvertLeadModal({
   const [closureDocType, setClosureDocType] = useState<'purchase_order' | 'signed_agreement'>('purchase_order');
   const [poReference, setPoReference] = useState('');
   const [signedAgreementRef, setSignedAgreementRef] = useState('');
+  const [partnerId, setPartnerId] = useState('');
+  const [partnerSharePct, setPartnerSharePct] = useState('0');
+  const [partnerShareNotes, setPartnerShareNotes] = useState('');
+
+  const { data: partnersRes } = useQuery({
+    queryKey: ['ref', 'partners'],
+    enabled: Boolean(target),
+    queryFn: () => api<{ data: any[] }>('/partners?pageSize=200'),
+  });
+  const partnersList = partnersRes?.data ?? [];
 
   useEffect(() => {
     if (!target) return;
@@ -109,6 +119,9 @@ function ConvertLeadModal({
       setExpectedCloseOn(fup);
       setNextFollowUp(fup);
       setProductInterestText(products.join(', '));
+      setPartnerId(singleLead.partner_id ?? '');
+      setPartnerSharePct(String(Number(singleLead.partner_share_pct ?? 0)));
+      setPartnerShareNotes(singleLead.partner_share_notes ?? '');
     } else {
       setOpportunityName('');
       setErpProduct('');
@@ -119,6 +132,9 @@ function ConvertLeadModal({
       setExpectedCloseOn('');
       setNextFollowUp('');
       setProductInterestText('');
+      setPartnerId('');
+      setPartnerSharePct('0');
+      setPartnerShareNotes('');
     }
   }, [target, singleLead]);
 
@@ -164,6 +180,9 @@ function ConvertLeadModal({
                 ...(closureDocType === 'purchase_order' ? { poReference: poReference.trim() } : { signedAgreementRef: signedAgreementRef.trim() }),
               }
             : {}),
+          partnerId: partnerId || null,
+          partnerSharePct: partnerId ? Number(partnerSharePct || 0) : 0,
+          ...(partnerShareNotes.trim() ? { partnerShareNotes: partnerShareNotes.trim() } : {}),
         },
       }),
     onSuccess: (res) => {
@@ -425,6 +444,62 @@ function ConvertLeadModal({
                 />
               </div>
             </div>
+
+            <div className="p-3 rounded-xl space-y-2.5" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+              <div className="flex items-center gap-1.5 text-[11.5px] uppercase tracking-wider muted font-semibold">
+                <Handshake size={13} /> Implementation Partner Split (carried to Won Order &amp; Milestones)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-2.5">
+                <div>
+                  <label className="label">Implementation Partner</label>
+                  <select
+                    className="select"
+                    value={partnerId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setPartnerId(nextId);
+                      if (!nextId) {
+                        setPartnerSharePct('0');
+                      } else {
+                        const found = partnersList.find((p) => p.id === nextId);
+                        if (found && Number(partnerSharePct || 0) === 0 && Number(found.commission_pct || 0) > 0) {
+                          setPartnerSharePct(String(found.commission_pct));
+                        }
+                      }
+                    }}
+                  >
+                    <option value="">In-house (no partner)</option>
+                    {partnersList.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.commission_pct ?? 0}% default)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">Partner Share %</label>
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    disabled={!partnerId}
+                    value={partnerId ? partnerSharePct : '0'}
+                    onChange={(e) => setPartnerSharePct(e.target.value)}
+                  />
+                </div>
+              </div>
+              {partnerId ? (
+                <div className="text-[11.5px] muted">
+                  Split: <strong style={{ color: 'var(--brand)' }}>{Number(partnerSharePct || 0)}% Partner</strong> /{' '}
+                  <strong style={{ color: 'var(--success)' }}>{Math.max(0, 100 - Number(partnerSharePct || 0))}% Company</strong>
+                  {Number(amount || 0) > 0
+                    ? ` · Est. partner share ${inr((Number(amount) * Number(partnerSharePct || 0)) / 100)}`
+                    : ''}
+                </div>
+              ) : null}
+            </div>
           </>
         ) : (
           <div className="rounded-xl px-3.5 py-2.5 text-[12.5px]" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
@@ -473,11 +548,27 @@ function LeadActions({
   const [transferTo, setTransferTo] = useState('');
   const [transferReason, setTransferReason] = useState('');
   const [reassignOpenTasks, setReassignOpenTasks] = useState(true);
+  const [sharePartnerId, setSharePartnerId] = useState(record.partner_id ?? '');
+  const [sharePct, setSharePct] = useState(String(Number(record.partner_share_pct ?? 0)));
+  const [shareNotes, setShareNotes] = useState(record.partner_share_notes ?? '');
+
+  useEffect(() => {
+    setSharePartnerId(record.partner_id ?? '');
+    setSharePct(String(Number(record.partner_share_pct ?? 0)));
+    setShareNotes(record.partner_share_notes ?? '');
+  }, [record.id, record.partner_id, record.partner_share_pct, record.partner_share_notes]);
 
   const { data: team } = useQuery({
     queryKey: ['ref', 'team'],
     queryFn: () => api<{ data: any[] }>('/team'),
   });
+
+  const { data: partnersRes } = useQuery({
+    queryKey: ['ref', 'partners'],
+    enabled: drawerTab === 'actions',
+    queryFn: () => api<{ data: any[] }>('/partners?pageSize=200'),
+  });
+  const partnersList = partnersRes?.data ?? [];
 
   const { data: historyRes } = useQuery({
     queryKey: ['lead-history', record.id],
@@ -545,6 +636,35 @@ function LeadActions({
     onError: (e: any) => push(e.message, 'error'),
   });
 
+  const sharePartner = useMutation({
+    mutationFn: (remove?: boolean) =>
+      api<{ data: any }>(`/leads/${record.id}/share-partner`, {
+        method: 'POST',
+        body: remove
+          ? { partner_id: null, partner_share_pct: 0, partner_share_notes: null, sync_opportunity: true }
+          : {
+              partner_id: sharePartnerId || null,
+              partner_share_pct: Number(sharePct || 0),
+              partner_share_notes: shareNotes.trim() || null,
+              sync_opportunity: true,
+            },
+      }),
+    onSuccess: (_res, remove) => {
+      refresh();
+      qc.invalidateQueries({ queryKey: ['partners'] });
+      qc.invalidateQueries({ queryKey: ['opportunities'] });
+      if (remove) {
+        setSharePartnerId('');
+        setSharePct('0');
+        setShareNotes('');
+        push('Partner implementation share removed');
+      } else {
+        push('Lead shared with implementation partner');
+      }
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update partner share', 'error'),
+  });
+
   const closed = ['converted', 'disqualified'].includes(record.status);
   const ownershipHistory = historyRes?.data?.history ?? [];
 
@@ -582,6 +702,13 @@ function LeadActions({
                 <Link to={`/opportunities/${record.converted_opportunity_id}`} className="btn btn-sm inline-flex">
                   <ExternalLink size={13} /> Open linked opportunity
                 </Link>
+              ) : null}
+              {record.partner_id ? (
+                <div className="p-2.5 rounded-lg text-[12px]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+                  Shared with <strong>{record.partner_name ?? 'Implementation Partner'}</strong> ·{' '}
+                  <strong style={{ color: 'var(--brand)' }}>{record.partner_share_pct ?? 0}% Partner</strong> /{' '}
+                  <strong style={{ color: 'var(--success)' }}>{Math.max(0, 100 - Number(record.partner_share_pct ?? 0))}% Company</strong>
+                </div>
               ) : null}
             </div>
           ) : (
@@ -645,6 +772,95 @@ function LeadActions({
                     <button className="btn btn-sm" disabled={!owner || assign.isPending} onClick={() => assign.mutate()}>
                       <UserCheck size={14} /> Assign
                     </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {can('leads:write') ? (
+                <div className="pt-3 space-y-2.5" style={{ borderTop: '1px solid var(--line)' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="label mb-0 flex items-center gap-1.5">
+                      <Handshake size={13} /> Share with implementation partner (%)
+                    </label>
+                    {record.partner_id ? (
+                      <span className="text-[11px] font-semibold mono" style={{ color: 'var(--brand)' }}>
+                        {record.partner_share_pct ?? 0}% split active
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-2">
+                    <select
+                      className="select"
+                      value={sharePartnerId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSharePartnerId(nextId);
+                        if (!nextId) {
+                          setSharePct('0');
+                        } else {
+                          const found = partnersList.find((p) => p.id === nextId);
+                          if (found && Number(sharePct || 0) === 0 && Number(found.commission_pct || 0) > 0) {
+                            setSharePct(String(found.commission_pct));
+                          }
+                        }
+                      }}
+                    >
+                      <option value="">Select implementation partner…</option>
+                      {partnersList.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.commission_pct ?? 0}% default)
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="input mono"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      placeholder="%"
+                      disabled={!sharePartnerId}
+                      value={sharePartnerId ? sharePct : '0'}
+                      onChange={(e) => setSharePct(e.target.value)}
+                    />
+                  </div>
+                  {sharePartnerId ? (
+                    <>
+                      <input
+                        className="input"
+                        placeholder="Implementation scope shared with partner (optional)"
+                        value={shareNotes}
+                        onChange={(e) => setShareNotes(e.target.value)}
+                      />
+                      <div className="text-[11.5px] muted">
+                        Partner: <strong className="mono" style={{ color: 'var(--brand)' }}>{Number(sharePct || 0)}%</strong>
+                        {' · '}Company: <strong className="mono" style={{ color: 'var(--success)' }}>{Math.max(0, 100 - Number(sharePct || 0))}%</strong>
+                        {Number(record.estimated_value ?? 0) > 0
+                          ? ` · Est. partner share ${inr((Number(record.estimated_value) * Number(sharePct || 0)) / 100)}`
+                          : ''}
+                      </div>
+                    </>
+                  ) : null}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm flex-1"
+                      disabled={!sharePartnerId || sharePartner.isPending}
+                      onClick={() => sharePartner.mutate(false)}
+                    >
+                      <Handshake size={14} /> {sharePartner.isPending ? 'Saving…' : record.partner_id ? 'Update partner split' : 'Share with partner'}
+                    </button>
+                    {record.partner_id ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                        disabled={sharePartner.isPending}
+                        onClick={() => sharePartner.mutate(true)}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
