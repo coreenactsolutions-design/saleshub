@@ -647,15 +647,24 @@ router.post(
       'SELECT COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
       [ctx.userId],
     );
-    if (req.ctx.sessionId) {
+    let sid = req.ctx.sessionId;
+    if (sid) {
       await query('UPDATE user_sessions SET tenant_id = $1, last_seen_at = now() WHERE id = $2 AND user_id = $3', [
-        ctx.tenantId, req.ctx.sessionId, ctx.userId,
+        ctx.tenantId, sid, ctx.userId,
       ]);
+    } else {
+      const inserted = await one<{ id: string }>(
+        `INSERT INTO user_sessions (user_id, tenant_id, device_name, user_agent)
+         VALUES ($1, $2, 'Web Browser', $3)
+         RETURNING id`,
+        [ctx.userId, ctx.tenantId, String(req.headers['user-agent'] ?? '').slice(0, 300)],
+      );
+      sid = inserted?.id;
     }
     const token = signToken({
       sub: ctx.userId,
       tenantId: ctx.tenantId,
-      sid: req.ctx.sessionId,
+      sid,
       tv: userVer?.token_version ?? 1,
     });
 

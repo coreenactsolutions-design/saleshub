@@ -83,7 +83,9 @@ function isSecureRequest(req: Request): boolean {
   const fwdProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
   if (fwdProto === 'https') return true;
   const origin = String(req.headers.origin ?? '');
-  return origin.startsWith('https://');
+  if (origin.startsWith('https://')) return true;
+  const referer = String(req.headers.referer ?? '');
+  return referer.startsWith('https://');
 }
 
 function parseMaxAgeMs(expiresIn: string): number {

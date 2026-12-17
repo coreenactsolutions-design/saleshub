@@ -4,7 +4,7 @@ import { config } from './config';
 import { ApiError } from './core/http';
 import { apiRouter } from './modules';
 import { getDbMode, getDbStatus, pool } from './db';
-import { isAiConfigured } from './ai/gateway';
+import { resolveActiveProvider } from './ai/gateway';
 
 type LocalFrontendModule = typeof import('./core/localFrontend');
 
@@ -65,15 +65,16 @@ export function createApp() {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     try {
       await pool.query('SELECT 1');
+      const activeAi = resolveActiveProvider();
       res.json({
         status: 'ok',
         service: 'flo360-api',
         database: getDbMode(),
         ai: {
           assistant: 'flo',
-          provider: 'groq',
-          model: config.ai.groqModel,
-          configured: isAiConfigured(),
+          provider: activeAi.provider,
+          model: activeAi.model,
+          configured: activeAi.configured,
         },
         time: new Date().toISOString(),
       });

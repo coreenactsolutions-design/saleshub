@@ -737,10 +737,25 @@ router.post(
         const decoded = jwt.verify(token, config.jwtSecret, { ignoreExpiration: true }) as TokenPayload;
         if (decoded?.sub) {
           if (decoded.sid) {
-            await query(
-              'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
-              [decoded.sid, decoded.sub],
-            );
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded.sid);
+            if (isUuid && decoded.tenantId) {
+              await query(
+                `INSERT INTO user_sessions (id, user_id, tenant_id, is_revoked, revoked_at)
+                 VALUES ($1, $2, $3, true, now())
+                 ON CONFLICT (id) DO UPDATE SET is_revoked = true, revoked_at = now()`,
+                [decoded.sid, decoded.sub, decoded.tenantId],
+              ).catch(async () => {
+                await query(
+                  'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+                  [decoded.sid, decoded.sub],
+                );
+              });
+            } else {
+              await query(
+                'UPDATE user_sessions SET is_revoked = true, revoked_at = now() WHERE id = $1 AND user_id = $2',
+                [decoded.sid, decoded.sub],
+              );
+            }
           }
           const ctx = decoded.tenantId ? await loadContext(decoded.sub, decoded.tenantId).catch(() => null) : null;
           if (ctx) {

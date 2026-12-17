@@ -5,7 +5,7 @@
  */
 import { config } from '../config';
 import { dbUsesSsl, getDbMode, pool } from './index';
-import { isAiConfigured } from '../ai/gateway';
+import { resolveActiveProvider } from '../ai/gateway';
 
 const redact = (url: string) => url.replace(/:\/\/([^:]+):([^@]+)@/, '://$1:***@');
 
@@ -24,7 +24,8 @@ async function main() {
   console.log('web origin  :', config.webOrigin);
   console.log('demo mode   :', config.demoMode);
   console.log('tls         :', dbUsesSsl ? 'enabled' : 'disabled');
-  console.log('flo AI      :', `groq/${config.ai.groqModel} (${isAiConfigured() ? 'GROQ_API_KEY configured' : 'GROQ_API_KEY not set'})`);
+  const activeAi = resolveActiveProvider();
+  console.log('flo AI      :', `${activeAi.provider}/${activeAi.model} (${activeAi.configured ? 'configured' : 'API key not set'})`);
   console.log('─'.repeat(60));
 
   let ok = true;
