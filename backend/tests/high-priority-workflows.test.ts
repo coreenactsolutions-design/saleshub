@@ -349,9 +349,14 @@ describe('High-priority workflow, GST compliance, and MFA upgrades', () => {
     expect(oppRes.status).toBe(201);
     const oppId = oppRes.body.data.id as string;
 
-    const winRes = await req('PATCH', `/opportunities/${oppId}/stage`, dirToken, { stage: 'won' });
+    const winRes = await req('PATCH', `/opportunities/${oppId}/stage`, dirToken, {
+      stage: 'won',
+      closureDocType: 'purchase_order',
+      poReference: 'PO-HP-2026-001',
+    });
     expect(winRes.status).toBe(200);
     expect(winRes.body.data.stage).toBe('won');
+    expect(winRes.body.data.opportunity_status).toBe('closed_won');
 
     // Generic PATCH or /stage changes on won opportunity must fail 409
     const lockedPatch = await req('PATCH', `/opportunities/${oppId}`, dirToken, { amount: 400000 });

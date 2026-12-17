@@ -14,6 +14,12 @@ interface Props {
   emptyTitle?: string;
   emptyBody?: string;
   emptyAction?: React.ReactNode;
+  selectedIds?: string[];
+  onToggleSelect?: (row: any) => void;
+  onToggleSelectAll?: (selectableRows: any[], checked: boolean) => void;
+  isRowSelectable?: (row: any) => boolean;
+  rowActionsLabel?: string;
+  renderRowActions?: (row: any) => React.ReactNode;
 }
 
 function cellValue(row: any, col: Column) {
@@ -54,16 +60,36 @@ function cellValue(row: any, col: Column) {
 
 export function DataTable({
   columns, rows, loading, onRowClick, sort, dir, onSort, emptyTitle, emptyBody, emptyAction,
+  selectedIds, onToggleSelect, onToggleSelectAll, isRowSelectable, rowActionsLabel, renderRowActions,
 }: Props) {
   if (loading) return <Spinner />;
   if (!rows.length) {
     return <EmptyState title={emptyTitle ?? 'Nothing here yet'} body={emptyBody} action={emptyAction} />;
   }
+
+  const selectable = Boolean(onToggleSelect);
+  const selectableRows = selectable ? rows.filter((r) => (isRowSelectable ? isRowSelectable(r) : true)) : [];
+  const selectedSet = new Set(selectedIds ?? []);
+  const allSelected = selectableRows.length > 0 && selectableRows.every((r) => selectedSet.has(r.id));
+
   return (
     <div className="table-wrap">
       <table className="data">
         <thead>
           <tr>
+            {selectable ? (
+              <th style={{ width: 38 }} onClick={(e) => e.stopPropagation()}>
+                {onToggleSelectAll ? (
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible rows"
+                    checked={allSelected}
+                    disabled={selectableRows.length === 0}
+                    onChange={(e) => onToggleSelectAll(selectableRows, e.target.checked)}
+                  />
+                ) : null}
+              </th>
+            ) : null}
             {columns.map((col) => (
               <th
                 key={col.key}
@@ -79,18 +105,39 @@ export function DataTable({
                 </span>
               </th>
             ))}
+            {renderRowActions ? <th style={{ textAlign: 'right', width: '1%' }}>{rowActionsLabel ?? ''}</th> : null}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} onClick={() => onRowClick?.(row)}>
-              {columns.map((col) => (
-                <td key={col.key} className={col.align === 'right' ? 'num' : ''}>
-                  {cellValue(row, col)}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const canSelect = selectable && (isRowSelectable ? isRowSelectable(row) : true);
+            const checked = selectedSet.has(row.id);
+            return (
+              <tr key={row.id} onClick={() => onRowClick?.(row)}>
+                {selectable ? (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.subject ?? row.name ?? row.code ?? 'row'}`}
+                      checked={checked}
+                      disabled={!canSelect}
+                      onChange={() => canSelect && onToggleSelect?.(row)}
+                    />
+                  </td>
+                ) : null}
+                {columns.map((col) => (
+                  <td key={col.key} className={col.align === 'right' ? 'num' : ''}>
+                    {cellValue(row, col)}
+                  </td>
+                ))}
+                {renderRowActions ? (
+                  <td className="num" onClick={(e) => e.stopPropagation()}>
+                    {renderRowActions(row)}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

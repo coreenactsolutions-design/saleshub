@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeftRight, ArrowRightLeft, Ban, Calendar, Columns3, FileSpreadsheet, History,
-  LayoutList, MoreHorizontal, Plus, Sparkles, UserCheck, Users,
+  ArrowLeftRight, ArrowRightLeft, Ban, Calendar, CheckSquare, Columns3, ExternalLink,
+  FileSpreadsheet, History, LayoutList, MoreHorizontal, Plus, Sparkles, UserCheck, Users, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -13,8 +13,14 @@ import { ResourcePage } from '@/components/crud/ResourcePage';
 import { LeadBulkUploadModal } from '@/components/crm/LeadBulkUploadModal';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
-import { Avatar, Badge, Spinner, useToast } from '@/components/ui/Primitives';
+import { Avatar, Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, fmtDateTime, inr, inrShort, titleCase } from '@/lib/format';
+import {
+  ERP_PIPELINE_STAGES,
+  ERP_PRODUCT_OPTIONS,
+  OPPORTUNITY_TYPE_OPTIONS,
+  opportunityStageLabel,
+} from '@/lib/erpPipeline';
 
 const LEAD_STAGES = [
   { key: 'new', label: 'New', tag: 'kanban-tag kanban-tag-lime' },
@@ -24,11 +30,441 @@ const LEAD_STAGES = [
   { key: 'converted', label: 'Converted', tag: 'kanban-tag kanban-tag-lime' },
 ] as const;
 
-function LeadActions({ record }: { record: any }) {
+const PIPELINE_STAGES = ERP_PIPELINE_STAGES.filter((s) => s.key !== 'lost');
+
+function invalidateLeadConversionQueries(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['leads'] });
+  qc.invalidateQueries({ queryKey: ['opportunities'] });
+  qc.invalidateQueries({ queryKey: ['accounts'] });
+  qc.invalidateQueries({ queryKey: ['contacts'] });
+  qc.invalidateQueries({ queryKey: ['dashboard'] });
+  qc.invalidateQueries({ queryKey: ['ai'] });
+}
+
+interface ConvertTarget {
+  lead?: any;
+  leadIds?: string[];
+  initialStage?: string;
+}
+
+function ConvertLeadModal({
+  target,
+  onClose,
+  onConverted,
+}: {
+  target: ConvertTarget | null;
+  onClose: () => void;
+  onConverted?: (leadIds: string[]) => void;
+}) {
+  const { push } = useToast();
+  const qc = useQueryClient();
+  const isBulk = Boolean(target?.leadIds && target.leadIds.length > 1);
+  const singleLead = target?.lead ?? null;
+  const bulkIds = target?.leadIds ?? (singleLead ? [singleLead.id] : []);
+
+  const [stage, setStage] = useState<string>('new_opportunity');
+  const [opportunityName, setOpportunityName] = useState('');
+  const [erpProduct, setErpProduct] = useState('');
+  const [opportunityType, setOpportunityType] = useState('new_implementation');
+  const [amount, setAmount] = useState('');
+  const [licenseValue, setLicenseValue] = useState('');
+  const [implementationValue, setImplementationValue] = useState('');
+  const [expectedCloseOn, setExpectedCloseOn] = useState('');
+  const [nextFollowUp, setNextFollowUp] = useState('');
+  const [productInterestText, setProductInterestText] = useState('');
+  const [nextStep, setNextStep] = useState('');
+  const [proposalDocRef, setProposalDocRef] = useState('');
+  const [closureDocType, setClosureDocType] = useState<'purchase_order' | 'signed_agreement'>('purchase_order');
+  const [poReference, setPoReference] = useState('');
+  const [signedAgreementRef, setSignedAgreementRef] = useState('');
+
+  useEffect(() => {
+    if (!target) return;
+    const initStage = target.initialStage || 'new_opportunity';
+    setStage(initStage);
+    const stageMeta = PIPELINE_STAGES.find((s) => s.key === initStage);
+    setNextStep(stageMeta?.nextStep ?? '');
+    setProposalDocRef('');
+    setClosureDocType('purchase_order');
+    setPoReference('');
+    setSignedAgreementRef('');
+
+    if (singleLead) {
+      const products: string[] = Array.isArray(singleLead.product_interest) ? singleLead.product_interest : [];
+      const defaultName = products.length
+        ? `${singleLead.company_name ?? singleLead.contact_name} - ${products[0]}`
+        : singleLead.company_name
+          ? `${singleLead.company_name} - ${singleLead.subject}`
+          : singleLead.subject || singleLead.contact_name || '';
+      setOpportunityName(defaultName);
+      setErpProduct(products[0] ?? '');
+      setOpportunityType('new_implementation');
+      setAmount(singleLead.estimated_value ? String(singleLead.estimated_value) : '');
+      setLicenseValue('');
+      setImplementationValue('');
+      const fup = singleLead.next_follow_up ? String(singleLead.next_follow_up).slice(0, 10) : '';
+      setExpectedCloseOn(fup);
+      setNextFollowUp(fup);
+      setProductInterestText(products.join(', '));
+    } else {
+      setOpportunityName('');
+      setErpProduct('');
+      setOpportunityType('new_implementation');
+      setAmount('');
+      setLicenseValue('');
+      setImplementationValue('');
+      setExpectedCloseOn('');
+      setNextFollowUp('');
+      setProductInterestText('');
+    }
+  }, [target, singleLead]);
+
+  const handleStageSelect = (next: string) => {
+    const prevMeta = PIPELINE_STAGES.find((s) => s.key === stage);
+    const nextMeta = PIPELINE_STAGES.find((s) => s.key === next);
+    setStage(next);
+    if (!nextStep || nextStep === prevMeta?.nextStep) {
+      setNextStep(nextMeta?.nextStep ?? '');
+    }
+  };
+
+  const gateValid = (() => {
+    if (stage === 'proposal') return proposalDocRef.trim().length > 0;
+    if (stage === 'won') {
+      return closureDocType === 'purchase_order'
+        ? poReference.trim().length > 0
+        : signedAgreementRef.trim().length > 0;
+    }
+    return true;
+  })();
+
+  const convertSingle = useMutation({
+    mutationFn: () =>
+      api<{ data: any }>(`/leads/${singleLead.id}/convert`, {
+        method: 'POST',
+        body: {
+          stage,
+          ...(opportunityName.trim() ? { opportunityName: opportunityName.trim() } : {}),
+          ...(erpProduct ? { erpProduct } : {}),
+          ...(opportunityType ? { opportunityType } : {}),
+          ...(amount !== '' ? { amount: Number(amount) } : {}),
+          ...(licenseValue !== '' ? { licenseValue: Number(licenseValue) } : {}),
+          ...(implementationValue !== '' ? { implementationValue: Number(implementationValue) } : {}),
+          ...(expectedCloseOn ? { expectedCloseOn } : {}),
+          ...(nextFollowUp ? { nextFollowUp } : {}),
+          ...(productInterestText.trim() ? { productInterest: productInterestText.trim() } : {}),
+          ...(nextStep.trim() ? { nextStep: nextStep.trim() } : {}),
+          ...(stage === 'proposal' && proposalDocRef.trim() ? { proposalDocRef: proposalDocRef.trim() } : {}),
+          ...(stage === 'won'
+            ? {
+                closureDocType,
+                ...(closureDocType === 'purchase_order' ? { poReference: poReference.trim() } : { signedAgreementRef: signedAgreementRef.trim() }),
+              }
+            : {}),
+        },
+      }),
+    onSuccess: (res) => {
+      invalidateLeadConversionQueries(qc);
+      const stageLabel = opportunityStageLabel(stage);
+      if (res?.data?.customerCreated && res?.data?.createdAccount?.legal_name) {
+        push(`Converted to Closed Won (${res.data.opportunity.code}) & created customer "${res.data.createdAccount.legal_name}"`);
+      } else {
+        push(`Lead converted to opportunity ${res?.data?.opportunity?.code ?? ''} at ${stageLabel}`);
+      }
+      onConverted?.([singleLead.id]);
+      onClose();
+    },
+    onError: (e: any) => push(e.message ?? 'Could not convert lead', 'error'),
+  });
+
+  const convertBulk = useMutation({
+    mutationFn: () =>
+      api<{ data: any }>('/leads/bulk-convert', {
+        method: 'POST',
+        body: {
+          leadIds: bulkIds,
+          stage,
+          ...(erpProduct ? { erpProduct } : {}),
+          ...(opportunityType ? { opportunityType } : {}),
+          ...(productInterestText.trim() ? { productInterest: productInterestText.trim() } : {}),
+          ...(nextStep.trim() ? { nextStep: nextStep.trim() } : {}),
+          ...(expectedCloseOn ? { expectedCloseOn } : {}),
+          ...(nextFollowUp ? { nextFollowUp } : {}),
+          ...(stage === 'proposal' && proposalDocRef.trim() ? { proposalDocRef: proposalDocRef.trim() } : {}),
+          ...(stage === 'won'
+            ? {
+                closureDocType,
+                ...(closureDocType === 'purchase_order' ? { poReference: poReference.trim() } : { signedAgreementRef: signedAgreementRef.trim() }),
+              }
+            : {}),
+        },
+      }),
+    onSuccess: (res) => {
+      invalidateLeadConversionQueries(qc);
+      const count = res?.data?.converted ?? 0;
+      const skipped = res?.data?.skipped ?? 0;
+      const stageLabel = opportunityStageLabel(stage);
+      push(
+        skipped
+          ? `Converted ${count} lead(s) to ${stageLabel} (${skipped} skipped)`
+          : `Converted ${count} lead(s) to Opportunities at ${stageLabel}`,
+      );
+      onConverted?.(bulkIds);
+      onClose();
+    },
+    onError: (e: any) => push(e.message ?? 'Bulk conversion failed', 'error'),
+  });
+
+  const isPending = convertSingle.isPending || convertBulk.isPending;
+
+  return (
+    <Modal
+      open={Boolean(target)}
+      title={
+        isBulk
+          ? `Convert ${bulkIds.length} Leads to ERP Opportunities`
+          : `Convert "${singleLead?.subject ?? singleLead?.contact_name ?? 'Lead'}" to Opportunity`
+      }
+      onClose={() => !isPending && onClose()}
+      width={600}
+      footer={
+        <>
+          <button type="button" className="btn btn-sm" disabled={isPending} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={isPending || !gateValid}
+            onClick={() => (isBulk ? convertBulk.mutate() : convertSingle.mutate())}
+          >
+            <ArrowRightLeft size={14} />
+            {isPending
+              ? 'Converting…'
+              : isBulk
+                ? `Convert ${bulkIds.length} leads`
+                : 'Convert to opportunity'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="label">Target ERP opportunity stage (10-stage sales cycle)</label>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {PIPELINE_STAGES.map((st) => {
+              const active = stage === st.key;
+              return (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => handleStageSelect(st.key)}
+                  className="px-2.5 py-2 rounded-xl text-left transition-all border"
+                  style={{
+                    background: active ? 'var(--brand)' : 'var(--surface-2)',
+                    color: active ? '#ffffff' : 'var(--ink)',
+                    borderColor: active ? 'var(--brand)' : 'var(--line)',
+                  }}
+                >
+                  <div className="text-[12px] font-semibold truncate">
+                    {st.num ? `${st.num}. ` : ''}{st.shortLabel}
+                  </div>
+                  <div className="text-[10.5px] mono" style={{ opacity: active ? 0.9 : 0.65 }}>
+                    {st.probability}% probability
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {stage === 'proposal' ? (
+            <div className="mt-2.5">
+              <label className="label">
+                Proposal Document Reference <span style={{ color: 'var(--danger)' }}>*</span>
+              </label>
+              <input
+                className="input"
+                value={proposalDocRef}
+                onChange={(e) => setProposalDocRef(e.target.value)}
+                placeholder="Required for Proposal stage (e.g. PROP-2026-041)"
+              />
+            </div>
+          ) : null}
+          {stage === 'won' ? (
+            <div className="mt-2.5 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className="px-3 py-1.5 rounded-lg border text-[12px] font-medium"
+                  style={{
+                    background: closureDocType === 'purchase_order' ? 'var(--brand)' : 'var(--surface-2)',
+                    color: closureDocType === 'purchase_order' ? '#fff' : 'var(--ink)',
+                    borderColor: closureDocType === 'purchase_order' ? 'var(--brand)' : 'var(--line)',
+                  }}
+                  onClick={() => setClosureDocType('purchase_order')}
+                >
+                  Purchase Order (PO)
+                </button>
+                <button
+                  type="button"
+                  className="px-3 py-1.5 rounded-lg border text-[12px] font-medium"
+                  style={{
+                    background: closureDocType === 'signed_agreement' ? 'var(--brand)' : 'var(--surface-2)',
+                    color: closureDocType === 'signed_agreement' ? '#fff' : 'var(--ink)',
+                    borderColor: closureDocType === 'signed_agreement' ? 'var(--brand)' : 'var(--line)',
+                  }}
+                  onClick={() => setClosureDocType('signed_agreement')}
+                >
+                  Signed Agreement
+                </button>
+              </div>
+              <input
+                className="input"
+                value={closureDocType === 'purchase_order' ? poReference : signedAgreementRef}
+                onChange={(e) =>
+                  closureDocType === 'purchase_order'
+                    ? setPoReference(e.target.value)
+                    : setSignedAgreementRef(e.target.value)
+                }
+                placeholder={closureDocType === 'purchase_order' ? 'Mandatory PO Reference (e.g. PO-2026-099)' : 'Mandatory Signed Agreement Ref'}
+              />
+              <div className="hint">
+                Converting straight to Closed Won locks the deal and automatically creates/links the Customer Account.
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="label">ERP Product</label>
+            <select className="select" value={erpProduct} onChange={(e) => setErpProduct(e.target.value)}>
+              <option value="">Select ERP product…</option>
+              {ERP_PRODUCT_OPTIONS.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Opportunity Type</label>
+            <select className="select" value={opportunityType} onChange={(e) => setOpportunityType(e.target.value)}>
+              {OPPORTUNITY_TYPE_OPTIONS.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {!isBulk && singleLead ? (
+          <>
+            <div>
+              <label className="label">Opportunity name</label>
+              <input
+                className="input"
+                value={opportunityName}
+                onChange={(e) => setOpportunityName(e.target.value)}
+                placeholder="Deal title"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="label">Estimated Deal Value (₹)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="Auto or manual"
+                />
+              </div>
+              <div>
+                <label className="label">License Value (₹)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={licenseValue}
+                  onChange={(e) => setLicenseValue(e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="label">Implementation Value (₹)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={implementationValue}
+                  onChange={(e) => setImplementationValue(e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Expected Closing Date</label>
+                <input
+                  className="input"
+                  type="date"
+                  value={expectedCloseOn}
+                  onChange={(e) => setExpectedCloseOn(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label">Next Follow-up Date</label>
+                <input
+                  className="input"
+                  type="date"
+                  value={nextFollowUp}
+                  onChange={(e) => setNextFollowUp(e.target.value)}
+                />
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl px-3.5 py-2.5 text-[12.5px]" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+            Each selected lead will create a linked Contact & Opportunity at <strong>{opportunityStageLabel(stage)}</strong>, carrying forward its company, industry, value, owner, and follow-up date.
+          </div>
+        )}
+
+        <div>
+          <label className="label">{isBulk ? 'Default modules / product interest (optional)' : 'Modules / product interest (optional)'}</label>
+          <input
+            className="input"
+            value={productInterestText}
+            onChange={(e) => setProductInterestText(e.target.value)}
+            placeholder="e.g. Core ERP, Finance, Supply Chain (comma separated)"
+          />
+        </div>
+
+        <div>
+          <label className="label">Next step</label>
+          <input
+            className="input"
+            value={nextStep}
+            onChange={(e) => setNextStep(e.target.value)}
+            placeholder="Next milestone for this opportunity"
+          />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function LeadActions({
+  record,
+  onOpenConvertModal,
+}: {
+  record: any;
+  onOpenConvertModal: (lead: any, stage: string) => void;
+}) {
   const { can } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const [drawerTab, setDrawerTab] = useState<'actions' | 'intelligence' | 'timeline' | 'history'>('actions');
+  const [convertStage, setConvertStage] = useState('new_opportunity');
   const [reason, setReason] = useState('');
   const [owner, setOwner] = useState('');
   const [transferTo, setTransferTo] = useState('');
@@ -54,12 +490,17 @@ function LeadActions({ record }: { record: any }) {
   };
 
   const convert = useMutation({
-    mutationFn: () => api(`/leads/${record.id}/convert`, { method: 'POST', body: {} }),
-    onSuccess: () => {
-      refresh();
-      qc.invalidateQueries({ queryKey: ['opportunities'] });
-      qc.invalidateQueries({ queryKey: ['contacts'] });
-      push('Lead converted — contact and opportunity created (customer auto-creates on quotation submission or deal win)');
+    mutationFn: () => api<{ data: any }>(`/leads/${record.id}/convert`, { method: 'POST', body: { stage: convertStage } }),
+    onSuccess: (res) => {
+      invalidateLeadConversionQueries(qc);
+      qc.invalidateQueries({ queryKey: ['lead-history', record.id] });
+      qc.invalidateQueries({ queryKey: ['record-timeline', 'leads', record.id] });
+      const stageLabel = opportunityStageLabel(convertStage);
+      if (res?.data?.customerCreated && res?.data?.createdAccount?.legal_name) {
+        push(`Converted to Won deal & created customer "${res.data.createdAccount.legal_name}"`);
+      } else {
+        push(`Lead converted to opportunity ${res?.data?.opportunity?.code ?? ''} (${stageLabel})`);
+      }
     },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -128,22 +569,62 @@ function LeadActions({ record }: { record: any }) {
           <div className="text-[12px] uppercase tracking-wider muted mb-3">Lead actions</div>
 
           {closed ? (
-            <div className="text-[13px] muted">
-              {record.status === 'converted'
-                ? 'This lead is converted. Contact and opportunity are linked; the customer account is created automatically when a quotation is submitted or the deal is won.'
-                : `Disqualified: ${record.disqualify_reason ?? 'no reason recorded'}`}
+            <div className="text-[13px] muted space-y-2">
+              <div>
+                {record.status === 'converted'
+                  ? 'This lead is converted. Contact and opportunity are linked; the customer account is created automatically when a quotation is submitted or the deal is won.'
+                  : `Disqualified: ${record.disqualify_reason ?? 'no reason recorded'}`}
+              </div>
+              {record.status === 'converted' && record.converted_opportunity_id ? (
+                <Link to={`/opportunities/${record.converted_opportunity_id}`} className="btn btn-sm inline-flex">
+                  <ExternalLink size={13} /> Open linked opportunity
+                </Link>
+              ) : null}
             </div>
           ) : (
             <div className="space-y-4">
               {can('leads:write') ? (
-                <div>
-                  <button className="btn btn-primary btn-sm w-full" onClick={() => convert.mutate()} disabled={convert.isPending}>
-                    <ArrowRightLeft size={14} /> {convert.isPending ? 'Converting…' : 'Convert to opportunity'}
-                  </button>
-                  <div className="hint">
-                    Product interest: {(record.product_interest ?? []).length
-                      ? record.product_interest.join(', ')
-                      : 'none captured — add at least one product before converting.'}
+                <div className="space-y-2">
+                  <label className="label">Convert to Opportunity stage</label>
+                  <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                    <select
+                      className="select"
+                      value={convertStage}
+                      onChange={(e) => setConvertStage(e.target.value)}
+                    >
+                      {PIPELINE_STAGES.map((st) => (
+                        <option key={st.key} value={st.key}>{st.label} ({st.probability}%)</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm shrink-0"
+                      onClick={() => {
+                        if (convertStage === 'proposal' || convertStage === 'won') {
+                          onOpenConvertModal(record, convertStage);
+                        } else {
+                          convert.mutate();
+                        }
+                      }}
+                      disabled={convert.isPending}
+                    >
+                      <ArrowRightLeft size={14} /> {convert.isPending ? 'Converting…' : 'Convert now'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] muted">
+                    <span>
+                      {(record.product_interest ?? []).length
+                        ? `Products: ${record.product_interest.join(', ')}`
+                        : 'Optional details can be edited before converting.'}
+                    </span>
+                    <button
+                      type="button"
+                      className="font-medium underline shrink-0"
+                      style={{ color: 'var(--brand)' }}
+                      onClick={() => onOpenConvertModal(record, convertStage)}
+                    >
+                      Customise…
+                    </button>
                   </div>
                 </div>
               ) : null}
@@ -276,6 +757,13 @@ export default function Leads() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+
+  // Quick conversion & multi-select state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkLeadStage, setBulkLeadStage] = useState('qualified');
+  const [bulkPipelineStage, setBulkPipelineStage] = useState('new_opportunity');
+  const [convertTarget, setConvertTarget] = useState<ConvertTarget | null>(null);
+
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { id: routeLeadId } = useParams();
@@ -292,6 +780,57 @@ export default function Leads() {
     },
     onError: (e: any) => push(e.message ?? 'Could not update lead status', 'error'),
   });
+
+  const bulkStatusUpdate = useMutation({
+    mutationFn: ({ ids, status }: { ids: string[]; status: string }) =>
+      api<{ data: any }>('/leads/bulk-status', { method: 'PATCH', body: { leadIds: ids, status } }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['leads'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['ai'] });
+      setSelectedIds([]);
+      const updated = res?.data?.updated ?? 0;
+      const skipped = res?.data?.skipped ?? 0;
+      push(
+        skipped
+          ? `Updated ${updated} lead(s) to ${titleCase(bulkLeadStage)} (${skipped} skipped)`
+          : `Updated ${updated} lead(s) to ${titleCase(bulkLeadStage)}`,
+      );
+    },
+    onError: (e: any) => push(e.message ?? 'Could not update selected leads', 'error'),
+  });
+
+  const bulkConvertDirect = useMutation({
+    mutationFn: ({ ids, stage }: { ids: string[]; stage: string }) =>
+      api<{ data: any }>('/leads/bulk-convert', { method: 'POST', body: { leadIds: ids, stage } }),
+    onSuccess: (res) => {
+      invalidateLeadConversionQueries(qc);
+      setSelectedIds([]);
+      const converted = res?.data?.converted ?? 0;
+      const skipped = res?.data?.skipped ?? 0;
+      const stageLabel = opportunityStageLabel(bulkPipelineStage);
+      push(
+        skipped
+          ? `Converted ${converted} lead(s) to ${stageLabel} (${skipped} skipped)`
+          : `Converted ${converted} lead(s) to Opportunities at ${stageLabel}`,
+      );
+    },
+    onError: (e: any) => push(e.message ?? 'Bulk convert failed', 'error'),
+  });
+
+  const toggleSelect = (row: any) => {
+    setSelectedIds((prev) => (prev.includes(row.id) ? prev.filter((x) => x !== row.id) : [...prev, row.id]));
+  };
+
+  const toggleSelectAll = (selectableRows: any[], checked: boolean) => {
+    const visibleIds = selectableRows.map((r) => r.id);
+    if (checked) {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    } else {
+      const visibleSet = new Set(visibleIds);
+      setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    }
+  };
 
   return (
     <>
@@ -358,12 +897,102 @@ export default function Leads() {
             ) : null}
           </div>
         }
-        renderDrawerExtra={(record) => (record?.id ? <LeadActions record={record} /> : null)}
+        renderDrawerExtra={(record) => (
+          record?.id ? (
+            <LeadActions
+              record={record}
+              onOpenConvertModal={(lead, initialStage) => setConvertTarget({ lead, initialStage })}
+            />
+          ) : null
+        )}
       >
         {(rows, helpers) => {
+          const canWriteLeads = can('leads:write');
+
           if (view === 'list') {
             return (
               <>
+                {canWriteLeads && selectedIds.length > 0 ? (
+                  <div
+                    className="px-3 sm:px-4 py-2.5 flex flex-wrap items-center gap-2.5"
+                    style={{ background: 'var(--brand-soft)', borderBottom: '1px solid var(--line)' }}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold" style={{ color: 'var(--ink)' }}>
+                      <CheckSquare size={14} style={{ color: 'var(--brand)' }} />
+                      {selectedIds.length} selected
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSelectedIds([])}
+                      title="Clear selection"
+                    >
+                      <X size={13} /> Clear
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                      <select
+                        aria-label="Bulk update lead stage"
+                        className="select h-8 text-[12px]"
+                        style={{ minWidth: 130, width: 'auto' }}
+                        value={bulkLeadStage}
+                        onChange={(e) => setBulkLeadStage(e.target.value)}
+                      >
+                        <option value="new">Lead: New</option>
+                        <option value="assigned">Lead: Assigned</option>
+                        <option value="contacted">Lead: Contacted</option>
+                        <option value="qualified">Lead: Qualified</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={bulkStatusUpdate.isPending}
+                        onClick={() => bulkStatusUpdate.mutate({ ids: selectedIds, status: bulkLeadStage })}
+                      >
+                        {bulkStatusUpdate.isPending ? 'Updating…' : 'Update stage'}
+                      </button>
+
+                      <span className="hidden sm:inline text-[12px] muted px-1">|</span>
+
+                      <select
+                        aria-label="Target opportunity pipeline stage"
+                        className="select h-8 text-[12px]"
+                        style={{ minWidth: 170, width: 'auto' }}
+                        value={bulkPipelineStage}
+                        onChange={(e) => setBulkPipelineStage(e.target.value)}
+                      >
+                        {PIPELINE_STAGES.map((st) => (
+                          <option key={st.key} value={st.key}>
+                            {st.label} ({st.probability}%)
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={bulkConvertDirect.isPending}
+                        onClick={() => {
+                          if (bulkPipelineStage === 'proposal' || bulkPipelineStage === 'won') {
+                            setConvertTarget({ leadIds: selectedIds, initialStage: bulkPipelineStage });
+                          } else {
+                            bulkConvertDirect.mutate({ ids: selectedIds, stage: bulkPipelineStage });
+                          }
+                        }}
+                      >
+                        <ArrowRightLeft size={13} />
+                        {bulkConvertDirect.isPending ? 'Converting…' : `Convert ${selectedIds.length} to Opportunity`}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConvertTarget({ leadIds: selectedIds, initialStage: bulkPipelineStage })}
+                      >
+                        Options…
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="hidden md:block">
                   <DataTable
                     columns={RESOURCES.leads.columns}
@@ -375,6 +1004,34 @@ export default function Leads() {
                     onSort={helpers.onSort}
                     emptyTitle={helpers.emptyTitle}
                     emptyBody={helpers.emptyBody}
+                    selectedIds={canWriteLeads ? selectedIds : undefined}
+                    onToggleSelect={canWriteLeads ? toggleSelect : undefined}
+                    onToggleSelectAll={canWriteLeads ? toggleSelectAll : undefined}
+                    isRowSelectable={(row) => !['converted', 'disqualified'].includes(row.status)}
+                    rowActionsLabel="Action"
+                    renderRowActions={(row) => {
+                      if (row.status === 'converted') {
+                        return row.converted_opportunity_id ? (
+                          <Link
+                            to={`/opportunities/${row.converted_opportunity_id}`}
+                            className="btn btn-ghost btn-sm whitespace-nowrap"
+                            style={{ color: 'var(--brand)' }}
+                          >
+                            <ExternalLink size={12} /> Deal
+                          </Link>
+                        ) : <span className="text-[11px] muted">Converted</span>;
+                      }
+                      if (row.status === 'disqualified' || !canWriteLeads) return null;
+                      return (
+                        <button
+                          type="button"
+                          className="btn btn-sm whitespace-nowrap"
+                          onClick={() => setConvertTarget({ lead: row, initialStage: 'new_opportunity' })}
+                        >
+                          <ArrowRightLeft size={12} /> Convert
+                        </button>
+                      );
+                    }}
                     emptyAction={
                       can('leads:write') ? (
                         <button className="btn btn-primary btn-sm" onClick={helpers.openCreate}>
@@ -393,38 +1050,73 @@ export default function Leads() {
                       <div className="mt-1 text-[13px]">{helpers.emptyBody}</div>
                     </div>
                   ) : (
-                    rows.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => helpers.onRowClick(l)}
-                        className="w-full text-left p-3.5 transition-colors hover:bg-black/5 block"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                              {l.subject}
+                    rows.map((l) => {
+                      const locked = ['converted', 'disqualified'].includes(l.status);
+                      const checked = selectedIds.includes(l.id);
+                      return (
+                        <div
+                          key={l.id}
+                          onClick={() => helpers.onRowClick(l)}
+                          className="w-full text-left p-3.5 transition-colors hover:bg-black/5 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {canWriteLeads && !locked ? (
+                                <input
+                                  type="checkbox"
+                                  className="mt-1 shrink-0"
+                                  checked={checked}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => toggleSelect(l)}
+                                  aria-label={`Select ${l.subject}`}
+                                />
+                              ) : null}
+                              <div className="min-w-0">
+                                <div className="text-[14px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                                  {l.subject}
+                                </div>
+                                <div className="text-[12px] muted truncate mt-0.5">
+                                  {l.company_name ?? 'No company'} · {l.contact_name}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-[12px] muted truncate mt-0.5">
-                              {l.company_name ?? 'No company'} · {l.contact_name}
-                            </div>
+                            <Badge value={l.status} />
                           </div>
-                          <Badge value={l.status} />
+                          <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
+                            <span className="font-semibold mono" style={{ color: 'var(--ink)' }}>
+                              {inr(l.estimated_value)}
+                            </span>
+                            <span className="muted mono">
+                              Score {l.score ?? 0} · {l.owner_name ?? 'Unassigned'}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px] muted">
+                            <span className="mono">{l.next_follow_up ? `Follow-up ${fmtDate(l.next_follow_up)}` : fmtDate(l.created_at)}</span>
+                            {canWriteLeads && !locked ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm h-7 px-2.5"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConvertTarget({ lead: l, initialStage: 'new_opportunity' });
+                                }}
+                              >
+                                <ArrowRightLeft size={12} /> Convert
+                              </button>
+                            ) : l.status === 'converted' && l.converted_opportunity_id ? (
+                              <Link
+                                to={`/opportunities/${l.converted_opportunity_id}`}
+                                className="font-medium underline"
+                                style={{ color: 'var(--brand)' }}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                View opportunity →
+                              </Link>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="mt-2.5 flex items-center justify-between gap-2 text-[12px]">
-                          <span className="font-semibold mono" style={{ color: 'var(--ink)' }}>
-                            {inr(l.estimated_value)}
-                          </span>
-                          <span className="muted mono">
-                            Score {l.score ?? 0} · {l.owner_name ?? 'Unassigned'}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px] muted">
-                          <span>{titleCase(l.source ?? 'website')}</span>
-                          <span className="mono">{l.next_follow_up ? `Follow-up ${fmtDate(l.next_follow_up)}` : fmtDate(l.created_at)}</span>
-                        </div>
-                      </button>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </>
@@ -484,7 +1176,7 @@ export default function Leads() {
 
               <div className={`kanban ${mobileStage !== 'all' ? 'kanban-single' : ''}`}>
                 {visibleColumns.map((col) => {
-                  const canDropStage = col.key !== 'converted' && col.key !== 'disqualified';
+                  const canDropStage = col.key !== 'disqualified';
                   return (
                     <div
                       key={col.key}
@@ -497,7 +1189,14 @@ export default function Leads() {
                       onDragLeave={() => setDragOver(null)}
                       onDrop={() => {
                         if (dragId && canDropStage) {
-                          moveStatus.mutate({ id: dragId, status: col.key });
+                          if (col.key === 'converted') {
+                            const draggedLead = rows.find((r) => r.id === dragId);
+                            if (draggedLead && !['converted', 'disqualified'].includes(draggedLead.status)) {
+                              setConvertTarget({ lead: draggedLead, initialStage: 'new_opportunity' });
+                            }
+                          } else {
+                            moveStatus.mutate({ id: dragId, status: col.key });
+                          }
                         }
                         setDragId(null);
                         setDragOver(null);
@@ -519,7 +1218,7 @@ export default function Leads() {
                           <div
                             key={l.id}
                             className="kanban-card"
-                            draggable={!locked && can('leads:write')}
+                            draggable={!locked && canWriteLeads}
                             onDragStart={() => setDragId(l.id)}
                             onDragEnd={() => setDragId(null)}
                             onClick={() => helpers.onRowClick(l)}
@@ -527,7 +1226,7 @@ export default function Leads() {
                             <div className="flex items-center justify-between gap-2">
                               <span className={col.tag}>{col.label}</span>
                               <div className="flex items-center gap-1.5">
-                                {can('leads:write') && !locked ? (
+                                {canWriteLeads && !locked ? (
                                   <select
                                     aria-label={`Move ${l.subject} status`}
                                     className="md:hidden h-7 px-2 rounded-lg text-[11px] font-medium"
@@ -536,10 +1235,14 @@ export default function Leads() {
                                     onClick={(e) => e.stopPropagation()}
                                     onChange={(e) => {
                                       const next = e.target.value;
-                                      if (next && next !== l.status) moveStatus.mutate({ id: l.id, status: next });
+                                      if (next === 'converted') {
+                                        setConvertTarget({ lead: l, initialStage: 'new_opportunity' });
+                                      } else if (next && next !== l.status) {
+                                        moveStatus.mutate({ id: l.id, status: next });
+                                      }
                                     }}
                                   >
-                                    {LEAD_STAGES.filter((s) => s.key !== 'converted').map((st) => (
+                                    {LEAD_STAGES.map((st) => (
                                       <option key={st.key} value={st.key}>{st.label}</option>
                                     ))}
                                   </select>
@@ -571,13 +1274,35 @@ export default function Leads() {
                               </div>
                             </div>
 
-                            <div className="mt-3 pt-2.5 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                            <div className="mt-3 pt-2.5 flex items-center justify-between gap-2 text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
                               <span className="inline-flex items-center gap-1.5 mono">
                                 <Calendar size={12} /> {fmtDate(l.next_follow_up ?? l.created_at)}
                               </span>
-                              <span className="mono font-medium">
-                                Score {l.score ?? 0}
-                              </span>
+                              {canWriteLeads && !locked ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm h-7 px-2 text-[11px]"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConvertTarget({ lead: l, initialStage: 'new_opportunity' });
+                                  }}
+                                >
+                                  <ArrowRightLeft size={11} /> Convert
+                                </button>
+                              ) : l.status === 'converted' && l.converted_opportunity_id ? (
+                                <Link
+                                  to={`/opportunities/${l.converted_opportunity_id}`}
+                                  className="inline-flex items-center gap-1 font-medium underline"
+                                  style={{ color: 'var(--brand)' }}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <ExternalLink size={11} /> Deal
+                                </Link>
+                              ) : (
+                                <span className="mono font-medium">
+                                  Score {l.score ?? 0}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );
@@ -585,7 +1310,9 @@ export default function Leads() {
 
                       {!col.items.length ? (
                         <div className="card text-[12px] muted text-center py-6">
-                          {canDropStage ? `No leads in ${col.label}` : 'Converted leads appear here'}
+                          {col.key === 'converted'
+                            ? 'Drop a lead here to convert to an opportunity'
+                            : `No leads in ${col.label}`}
                         </div>
                       ) : null}
                     </div>
@@ -596,6 +1323,14 @@ export default function Leads() {
           );
         }}
       </ResourcePage>
+      <ConvertLeadModal
+        target={convertTarget}
+        onClose={() => setConvertTarget(null)}
+        onConverted={(ids) => {
+          const doneSet = new Set(ids);
+          setSelectedIds((prev) => prev.filter((id) => !doneSet.has(id)));
+        }}
+      />
       <LeadBulkUploadModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
     </>
   );

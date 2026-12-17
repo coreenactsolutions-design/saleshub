@@ -287,6 +287,448 @@ router.post(
   }),
 );
 
+const OPEN_OPPORTUNITY_STAGES = [
+  'new_opportunity',
+  'qualification',
+  'discovery',
+  'requirement_analysis',
+  'solution_mapping',
+  'demo_presentation',
+  'proposal',
+  'negotiation',
+  'final_approval',
+] as const;
+
+const STAGE_PROBABILITY: Record<string, number> = {
+  new_opportunity: 5,
+  qualification: 10,
+  discovery: 15,
+  requirement_analysis: 25,
+  solution_mapping: 35,
+  demo_presentation: 45,
+  proposal: 60,
+  negotiation: 75,
+  final_approval: 90,
+  won: 100,
+  lost: 0,
+};
+
+const STAGE_DEFAULT_NEXT_STEP: Record<string, string> = {
+  new_opportunity: 'Verify company profile and schedule qualification call',
+  qualification: 'Assess industry, existing ERP, budget, authority & timeline',
+  discovery: 'Conduct initial discussion on business processes & pain points',
+  requirement_analysis: 'Document department-wise functional/technical BRD & integrations',
+  solution_mapping: 'Map requirements to ERP modules & solution architecture',
+  demo_presentation: 'Deliver tailored ERP demo / POC & capture feedback',
+  proposal: 'Share commercial proposal, SOW, licensing & implementation quote',
+  negotiation: 'Align pricing, payment terms, discounts & contract scope',
+  final_approval: 'Complete executive sign-off, legal & procurement formalities',
+  won: 'Confirm PO / signed agreement and handover to implementation',
+  lost: 'Closed lost',
+};
+
+function normalizeProductList(raw: unknown, fallback: string[] = []): string[] {
+  if (Array.isArray(raw)) {
+    const cleaned = raw.map((p) => String(p).trim()).filter(Boolean);
+    return cleaned.length ? Array.from(new Set([...fallback, ...cleaned])) : fallback;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const cleaned = raw.split(/[,;|]/).map((p) => p.trim()).filter(Boolean);
+    return cleaned.length ? Array.from(new Set([...fallback, ...cleaned])) : fallback;
+  }
+  return fallback;
+}
+
+async function assertOpportunityStageGate(
+  runner: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  tenantId: string,
+  targetStage: string,
+  oppId: string | null,
+  existing: Record<string, any> | null,
+  payload: Record<string, any>,
+) {
+  if (targetStage === 'lost') {
+    const lr = String(payload.lostReason ?? payload.lost_reason ?? existing?.lost_reason ?? '').trim();
+    if (!lr) throw badRequest('A lost reason is mandatory');
+  }
+
+  if (targetStage === 'proposal') {
+    const docRef = String(
+      payload.proposalDocRef ?? payload.proposal_doc_ref ?? existing?.proposal_doc_ref ?? '',
+    ).trim();
+    const docName = String(
+      payload.proposalDocName ?? payload.proposal_doc_name ?? existing?.proposal_doc_name ?? '',
+    ).trim();
+    let hasQuotation = false;
+    if (oppId && !docRef && !docName) {
+      const qRes = await runner.query(
+        'SELECT id FROM quotations WHERE tenant_id = $1 AND opportunity_id = $2 LIMIT 1',
+        [tenantId, oppId],
+      );
+      hasQuotation = Boolean(qRes.rows[0]);
+    }
+    if (!docRef && !docName && !hasQuotation) {
+      throw badRequest(
+        'Proposal document (file, reference, or linked quotation) is required before moving to Proposal / Quotation Submitted.',
+      );
+    }
+  }
+
+  if (targetStage === 'won') {
+    const poRef = String(payload.poReference ?? payload.po_reference ?? existing?.po_reference ?? '').trim();
+    const agrRef = String(
+      payload.signedAgreementRef ?? payload.signed_agreement_ref ?? existing?.signed_agreement_ref ?? '',
+    ).trim();
+    const closureDoc = String(
+      payload.closureDocName ?? payload.closure_doc_name ?? existing?.closure_doc_name ?? '',
+    ).trim();
+    let hasAcceptedQuote = false;
+    if (oppId && !poRef && !agrRef && !closureDoc) {
+      const qRes = await runner.query(
+        `SELECT id FROM quotations WHERE tenant_id = $1 AND opportunity_id = $2 AND status = 'accepted' LIMIT 1`,
+        [tenantId, oppId],
+      );
+      hasAcceptedQuote = Boolean(qRes.rows[0]);
+    }
+    if (!poRef && !agrRef && !closureDoc && !hasAcceptedQuote) {
+      throw badRequest(
+        'Purchase Order (PO) reference or signed agreement is required before closing an opportunity as Won.',
+      );
+    }
+  }
+}
+
+async function convertSingleLeadTx(
+  client: any,
+  ctx: any,
+  lead: any,
+  opts: Record<string, any>,
+) {
+  if (lead.status === 'converted') throw conflict('This lead has already been converted');
+  if (lead.status === 'disqualified') throw conflict('A disqualified lead cannot be converted');
+
+  const stage = String(opts.stage || 'new_opportunity').trim().toLowerCase();
+  if (!(stage in STAGE_PROBABILITY)) {
+    throw badRequest('Invalid opportunity pipeline stage');
+  }
+  await assertOpportunityStageGate(client, ctx.tenantId, stage, null, null, opts);
+
+  const existingProducts: string[] = Array.isArray(lead.product_interest) ? lead.product_interest : [];
+  const products = normalizeProductList(opts.productInterest, existingProducts);
+
+  let accId: string | null = opts.accountId ?? null;
+  if (accId) {
+    const existingAcc = await client.query(
+      'SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2',
+      [ctx.tenantId, accId],
+    );
+    if (!existingAcc.rows[0]) {
+      throw badRequest('Selected account not found in this workspace');
+    }
+  }
+
+  // Contact
+  const nameParts = String(lead.contact_name).trim().split(/\s+/);
+  const contact = await client.query(
+    `INSERT INTO contacts (tenant_id, account_id, first_name, last_name, designation, email, phone,
+                           mobile, decision_maker, owner_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9) RETURNING id`,
+    [
+      ctx.tenantId, accId, nameParts[0] || lead.contact_name, nameParts.slice(1).join(' ') || null,
+      lead.designation, lead.email, lead.phone, lead.phone, lead.owner_id,
+    ],
+  );
+
+  const oppCode = await nextCode(ctx.tenantId, 'opportunity', client);
+  const defaultOppName = products.length
+    ? `${lead.company_name ?? lead.contact_name} - ${products[0]}`
+    : lead.company_name
+      ? `${lead.company_name} - ${lead.subject}`
+      : lead.subject || lead.contact_name;
+  const oppName = String(opts.opportunityName ?? '').trim() || defaultOppName;
+
+  const licenseValue = Number(opts.licenseValue ?? opts.license_value ?? 0) || 0;
+  const implValue = Number(opts.implementationValue ?? opts.implementation_value ?? 0) || 0;
+  const explicitAmt =
+    opts.amount !== undefined && opts.amount !== null && !Number.isNaN(Number(opts.amount))
+      ? Number(opts.amount)
+      : null;
+  const oppAmount =
+    explicitAmt !== null
+      ? explicitAmt
+      : licenseValue + implValue > 0
+        ? licenseValue + implValue
+        : Number(lead.estimated_value ?? 0);
+
+  const rawProb =
+    opts.probability !== undefined && opts.probability !== null && !Number.isNaN(Number(opts.probability))
+      ? Math.max(0, Math.min(100, Math.round(Number(opts.probability))))
+      : STAGE_PROBABILITY[stage];
+  const expectedClose = opts.expectedCloseOn ? String(opts.expectedCloseOn).slice(0, 10) : (lead.next_follow_up ?? null);
+  const nextFollowUp = opts.nextFollowUp ? String(opts.nextFollowUp).slice(0, 10) : (lead.next_follow_up ?? null);
+  const closedOn = ['won', 'lost'].includes(stage) ? new Date().toISOString().slice(0, 10) : null;
+  const oppStatus = stage === 'won' ? 'closed_won' : stage === 'lost' ? 'closed_lost' : 'open';
+  const nextStep = String(opts.nextStep ?? '').trim() || STAGE_DEFAULT_NEXT_STEP[stage] || 'Verify company profile and schedule qualification call';
+  const lostReason = stage === 'lost' ? String(opts.lostReason ?? '').trim() : null;
+
+  const oppRes = await client.query(
+    `INSERT INTO opportunities (
+       tenant_id, code, name, account_id, contact_id, lead_id, owner_id,
+       stage, opportunity_status, activity_status, probability, amount,
+       license_value, implementation_value, erp_product, opportunity_type,
+       industry, existing_erp, decision_maker, next_follow_up,
+       expected_close_on, closed_on, lost_reason,
+       proposal_doc_ref, proposal_doc_name, proposal_doc_url,
+       closure_doc_type, po_reference, signed_agreement_ref, closure_doc_name, closure_doc_url,
+       source, product_interest, next_step
+     )
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
+     RETURNING *`,
+    [
+      ctx.tenantId,
+      oppCode,
+      oppName,
+      accId,
+      contact.rows[0].id,
+      lead.id,
+      lead.owner_id,
+      stage,
+      oppStatus,
+      String(opts.activityStatus ?? opts.activity_status ?? (['won', 'lost'].includes(stage) ? 'completed' : 'follow_up_pending')),
+      rawProb,
+      oppAmount,
+      licenseValue,
+      implValue,
+      opts.erpProduct ?? opts.erp_product ?? products[0] ?? null,
+      opts.opportunityType ?? opts.opportunity_type ?? 'new_implementation',
+      opts.industry ?? lead.industry ?? null,
+      opts.existingErp ?? opts.existing_erp ?? null,
+      opts.decisionMaker ?? opts.decision_maker ?? lead.contact_name ?? null,
+      nextFollowUp,
+      expectedClose,
+      closedOn,
+      lostReason,
+      opts.proposalDocRef ?? opts.proposal_doc_ref ?? null,
+      opts.proposalDocName ?? opts.proposal_doc_name ?? null,
+      opts.proposalDocUrl ?? opts.proposal_doc_url ?? null,
+      opts.closureDocType ?? opts.closure_doc_type ?? null,
+      opts.poReference ?? opts.po_reference ?? null,
+      opts.signedAgreementRef ?? opts.signed_agreement_ref ?? null,
+      opts.closureDocName ?? opts.closure_doc_name ?? null,
+      opts.closureDocUrl ?? opts.closure_doc_url ?? null,
+      lead.source,
+      products,
+      nextStep,
+    ],
+  );
+  let oppRow = oppRes.rows[0];
+
+  await client.query(
+    `UPDATE leads SET status = 'converted',
+            product_interest = $3,
+            converted_account_id = $4,
+            converted_contact_id = $5,
+            converted_opportunity_id = $6,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2`,
+    [ctx.tenantId, lead.id, products, accId, contact.rows[0].id, oppRow.id],
+  );
+
+  let customerCreated = false;
+  let createdAccount: any = null;
+  if (stage === 'won') {
+    const cust = await ensureCustomerAccountForDeal(client, ctx, {
+      opportunityId: oppRow.id,
+      trigger: 'deal_won',
+    });
+    accId = cust.accountId;
+    customerCreated = cust.created;
+    createdAccount = cust.account;
+    oppRow = {
+      ...oppRow,
+      account_id: cust.accountId,
+      account_name: cust.account?.legal_name ?? oppRow.account_name,
+    };
+  }
+
+  await recordAudit(
+    {
+      tenantId: ctx.tenantId, userId: ctx.userId, userName: ctx.userName,
+      entity: 'leads', entityId: lead.id, action: 'convert',
+      summary: `Converted lead ${lead.code} to opportunity ${oppRow.code} at stage ${stage}`,
+      changes: { accountId: accId, opportunityId: oppRow.id, stage },
+    },
+    client,
+  );
+  await notify(
+    ctx.tenantId,
+    lead.owner_id,
+    'Lead converted',
+    `${lead.subject} is now opportunity ${oppRow.code} (${stage}).${stage === 'won' ? '' : ' Customer account will be created on quotation submission or deal win.'}`,
+    `/opportunities/${oppRow.id}`,
+    'success',
+    client,
+  );
+
+  return {
+    accountId: accId,
+    contactId: contact.rows[0].id,
+    opportunity: oppRow,
+    customerCreated,
+    createdAccount,
+  };
+}
+
+router.post(
+  '/leads/bulk-convert',
+  requirePermission('leads:write'),
+  asyncHandler(async (req, res) => {
+    const leadIds: string[] = Array.isArray(req.body?.leadIds)
+      ? Array.from(new Set<string>(req.body.leadIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+      : [];
+    if (!leadIds.length) throw badRequest('Select at least one lead to convert');
+    if (leadIds.length > 100) throw badRequest('Maximum 100 leads can be converted at once');
+
+    const stage = String(req.body?.stage || 'new_opportunity').trim().toLowerCase();
+    if (!(stage in STAGE_PROBABILITY)) {
+      throw badRequest('Invalid opportunity pipeline stage');
+    }
+
+    const bodyOpts = req.body ?? {};
+    if (stage === 'lost' && !String(bodyOpts.lostReason ?? '').trim()) {
+      throw badRequest('A lost reason is mandatory when converting directly to Lost');
+    }
+    const converted: any[] = [];
+    const errors: { id: string; message: string }[] = [];
+
+    await withTransaction(async (client) => {
+      await assertOpportunityStageGate(client, req.ctx.tenantId, stage, null, null, bodyOpts);
+      for (const leadId of leadIds) {
+        const leadRes = await client.query(
+          'SELECT * FROM leads WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+          [req.ctx.tenantId, leadId],
+        );
+        const lead = leadRes.rows[0];
+        if (!lead) {
+          errors.push({ id: leadId, message: 'Lead not found' });
+          continue;
+        }
+        if (lead.status === 'converted') {
+          errors.push({ id: leadId, message: `${lead.code} is already converted` });
+          continue;
+        }
+        if (lead.status === 'disqualified') {
+          errors.push({ id: leadId, message: `${lead.code} is disqualified` });
+          continue;
+        }
+        const conv = await convertSingleLeadTx(client, req.ctx, lead, {
+          ...bodyOpts,
+          stage,
+        });
+        converted.push({ leadId, ...conv });
+      }
+    });
+
+    for (const item of converted) {
+      emitIntelligenceEvent({
+        tenantId: req.ctx.tenantId,
+        event: 'lead_converted',
+        entityType: 'opportunity',
+        entityId: item.opportunity?.id,
+        actorId: req.ctx.userId,
+      });
+    }
+
+    res.status(201).json({
+      data: {
+        converted: converted.length,
+        skipped: errors.length,
+        stage,
+        opportunities: converted.map((c) => c.opportunity),
+        errors,
+      },
+    });
+  }),
+);
+
+router.patch(
+  '/leads/bulk-status',
+  requirePermission('leads:write'),
+  asyncHandler(async (req, res) => {
+    const leadIds: string[] = Array.isArray(req.body?.leadIds)
+      ? Array.from(new Set<string>(req.body.leadIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+      : [];
+    if (!leadIds.length) throw badRequest('Select at least one lead to update');
+    if (leadIds.length > 200) throw badRequest('Maximum 200 leads can be updated at once');
+
+    const status = String(req.body?.status ?? '').trim().toLowerCase();
+    const allowed = new Set(['new', 'assigned', 'contacted', 'qualified', 'disqualified']);
+    if (!allowed.has(status)) {
+      throw badRequest('Invalid lead stage. Use Convert to Opportunity to move leads to Converted.');
+    }
+    const reason = req.body?.reason ? String(req.body.reason).trim() : '';
+    if (status === 'disqualified' && reason.length < 3) {
+      throw badRequest('A disqualification reason (minimum 3 characters) is mandatory');
+    }
+
+    const updatedIds: string[] = [];
+    const errors: { id: string; message: string }[] = [];
+
+    await withTransaction(async (client) => {
+      for (const id of leadIds) {
+        const leadRes = await client.query(
+          'SELECT id, code, status FROM leads WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+          [req.ctx.tenantId, id],
+        );
+        const lead = leadRes.rows[0];
+        if (!lead) {
+          errors.push({ id, message: 'Lead not found' });
+          continue;
+        }
+        if (lead.status === 'converted') {
+          errors.push({ id, message: `${lead.code} is already converted` });
+          continue;
+        }
+        await client.query(
+          `UPDATE leads
+              SET status = $3,
+                  disqualify_reason = CASE WHEN $3 = 'disqualified' THEN $4 ELSE disqualify_reason END,
+                  updated_at = now()
+            WHERE tenant_id = $1 AND id = $2`,
+          [req.ctx.tenantId, id, status, reason || null],
+        );
+        updatedIds.push(id);
+      }
+
+      if (updatedIds.length > 0) {
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'leads',
+            entityId: updatedIds[0],
+            action: 'bulk_status_update',
+            summary: `Bulk updated ${updatedIds.length} lead(s) to stage ${status}`,
+            changes: { status, count: updatedIds.length },
+          },
+          client,
+        );
+      }
+    });
+
+    res.json({
+      data: {
+        updated: updatedIds.length,
+        skipped: errors.length,
+        status,
+        ids: updatedIds,
+        errors,
+      },
+    });
+  }),
+);
+
 router.use(
   '/leads',
   createResourceRouter({
@@ -371,8 +813,8 @@ router.post(
 );
 
 /**
- * Lead conversion. Business rule: product interest must be captured before a
- * lead can become a qualified opportunity.
+ * Lead conversion. Accepts optional target opportunity stage (default: qualification),
+ * custom opportunity name/amount/close date/next step, and optional product interest additions.
  */
 router.post(
   '/leads/:id/convert',
@@ -385,75 +827,8 @@ router.post(
       );
       const lead = leadRes.rows[0];
       if (!lead) throw notFound();
-      if (lead.status === 'converted') throw conflict('This lead has already been converted');
-      if (lead.status === 'disqualified') throw conflict('A disqualified lead cannot be converted');
-      const products: string[] = lead.product_interest ?? [];
-      if (!products.length) {
-        throw badRequest('Product interest must be captured before conversion. Edit the lead and add at least one product.');
-      }
 
-      const { accountId, amount, opportunityName } = req.body ?? {};
-
-      // 1. Account: only reuse an explicitly supplied existing account.
-      // A new customer account is NOT created until a quotation is submitted or the deal is won.
-      let accId: string | null = accountId ?? null;
-      if (accId) {
-        const existingAcc = await client.query<{ id: string }>(
-          'SELECT id FROM accounts WHERE tenant_id = $1 AND id = $2',
-          [req.ctx.tenantId, accId],
-        );
-        if (!existingAcc.rows[0]) {
-          throw badRequest('Selected account not found in this workspace');
-        }
-      }
-
-      // 2. Contact
-      const nameParts = String(lead.contact_name).trim().split(' ');
-      const contact = await client.query(
-        `INSERT INTO contacts (tenant_id, account_id, first_name, last_name, designation, email, phone,
-                               mobile, decision_maker, owner_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9) RETURNING id`,
-        [
-          req.ctx.tenantId, accId, nameParts[0], nameParts.slice(1).join(' ') || null,
-          lead.designation, lead.email, lead.phone, lead.phone, lead.owner_id,
-        ],
-      );
-
-      // 3. Opportunity
-      const oppCode = await nextCode(req.ctx.tenantId, 'opportunity', client);
-      const opp = await client.query(
-        `INSERT INTO opportunities (tenant_id, code, name, account_id, contact_id, lead_id, owner_id,
-                                    stage, probability, amount, expected_close_on, source, product_interest, next_step)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'qualification',20,$8,$9,$10,$11,$12) RETURNING *`,
-        [
-          req.ctx.tenantId, oppCode,
-          opportunityName ?? `${lead.company_name ?? lead.contact_name} - ${products[0]}`,
-          accId, contact.rows[0].id, lead.id, lead.owner_id,
-          amount ?? lead.estimated_value ?? 0,
-          lead.next_follow_up ?? null, lead.source, products,
-          'Qualify budget, authority and timeline',
-        ],
-      );
-
-      await client.query(
-        `UPDATE leads SET status = 'converted', converted_account_id = $3,
-                converted_contact_id = $4, converted_opportunity_id = $5, updated_at = now()
-          WHERE tenant_id = $1 AND id = $2`,
-        [req.ctx.tenantId, lead.id, accId, contact.rows[0].id, opp.rows[0].id],
-      );
-
-      await recordAudit(
-        {
-          tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName,
-          entity: 'leads', entityId: lead.id, action: 'convert',
-          summary: `Converted lead ${lead.code} to opportunity ${opp.rows[0].code} (customer pending quotation submission or deal win)`,
-          changes: { accountId: accId, opportunityId: opp.rows[0].id },
-        },
-        client,
-      );
-      await notify(req.ctx.tenantId, lead.owner_id, 'Lead converted',
-        `${lead.subject} is now opportunity ${opp.rows[0].code}. Customer account will be created on quotation submission or deal win.`, `/opportunities/${opp.rows[0].id}`, 'success', client);
-      return { accountId: accId, contactId: contact.rows[0].id, opportunity: opp.rows[0] };
+      return convertSingleLeadTx(client, req.ctx, lead, req.body ?? {});
     });
     emitIntelligenceEvent({
       tenantId: req.ctx.tenantId,
@@ -572,14 +947,161 @@ router.get(
         ORDER BY o.amount DESC`,
       [req.ctx.tenantId],
     );
-    const stages = ['qualification', 'discovery', 'proposal', 'negotiation'];
     res.json({
       data: {
-        stages: stages.map((stage) => ({
+        stages: OPEN_OPPORTUNITY_STAGES.map((stage) => ({
           stage,
           items: rows.filter((r: any) => r.stage === stage),
           value: rows.filter((r: any) => r.stage === stage).reduce((s: number, r: any) => s + Number(r.amount), 0),
         })),
+      },
+    });
+  }),
+);
+
+router.patch(
+  '/opportunities/bulk-stage',
+  requirePermission('opportunities:write'),
+  asyncHandler(async (req, res) => {
+    const opportunityIds: string[] = Array.isArray(req.body?.opportunityIds)
+      ? Array.from(new Set<string>(req.body.opportunityIds.map((id: unknown) => String(id).trim()).filter(Boolean)))
+      : [];
+    if (!opportunityIds.length) throw badRequest('Select at least one opportunity to update');
+    if (opportunityIds.length > 200) throw badRequest('Maximum 200 opportunities can be updated at once');
+
+    const stage = String(req.body?.stage ?? '').trim().toLowerCase();
+    if (!stage || !(stage in STAGE_PROBABILITY)) throw badRequest('Unknown pipeline stage');
+    const body = req.body ?? {};
+    const lostReason = body.lostReason ? String(body.lostReason).trim() : '';
+    if (stage === 'lost' && !lostReason) {
+      throw badRequest('A lost reason is mandatory');
+    }
+
+    const updatedRows: any[] = [];
+    const errors: { id: string; message: string }[] = [];
+    let customersCreated = 0;
+
+    await withTransaction(async (client) => {
+      for (const id of opportunityIds) {
+        const oppRes = await client.query<any>(
+          'SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+          [req.ctx.tenantId, id],
+        );
+        const opp = oppRes.rows[0];
+        if (!opp) {
+          errors.push({ id, message: 'Opportunity not found' });
+          continue;
+        }
+        if (opp.stage === 'won' || opp.stage === 'lost') {
+          errors.push({ id, message: `${opp.code} is already closed (${opp.stage}) and locked` });
+          continue;
+        }
+        if (opp.stage === stage) {
+          updatedRows.push(opp);
+          continue;
+        }
+
+        await assertOpportunityStageGate(client, req.ctx.tenantId, stage, id, opp, body);
+
+        const nextOppStatus = stage === 'won' ? 'closed_won' : stage === 'lost' ? 'closed_lost' : 'open';
+        const nextActStatus = ['won', 'lost'].includes(stage) ? 'completed' : opp.activity_status;
+
+        const res2 = await client.query(
+          `UPDATE opportunities
+              SET stage = $3,
+                  probability = $4,
+                  opportunity_status = $5,
+                  activity_status = $6,
+                  lost_reason = COALESCE($7, lost_reason),
+                  proposal_doc_ref = COALESCE($8, proposal_doc_ref),
+                  proposal_doc_name = COALESCE($9, proposal_doc_name),
+                  proposal_doc_url = COALESCE($10, proposal_doc_url),
+                  closure_doc_type = COALESCE($11, closure_doc_type),
+                  po_reference = COALESCE($12, po_reference),
+                  signed_agreement_ref = COALESCE($13, signed_agreement_ref),
+                  closure_doc_name = COALESCE($14, closure_doc_name),
+                  closure_doc_url = COALESCE($15, closure_doc_url),
+                  closed_on = CASE WHEN $3 IN ('won','lost') THEN CURRENT_DATE ELSE NULL END,
+                  updated_at = now()
+            WHERE tenant_id = $1 AND id = $2 RETURNING *`,
+          [
+            req.ctx.tenantId,
+            id,
+            stage,
+            STAGE_PROBABILITY[stage],
+            nextOppStatus,
+            nextActStatus,
+            lostReason || null,
+            body.proposalDocRef ?? null,
+            body.proposalDocName ?? null,
+            body.proposalDocUrl ?? null,
+            body.closureDocType ?? null,
+            body.poReference ?? null,
+            body.signedAgreementRef ?? null,
+            body.closureDocName ?? null,
+            body.closureDocUrl ?? null,
+          ],
+        );
+        let row = res2.rows[0];
+
+        await recordAudit(
+          {
+            tenantId: req.ctx.tenantId,
+            userId: req.ctx.userId,
+            userName: req.ctx.userName,
+            entity: 'opportunities',
+            entityId: id,
+            action: stage === 'won' ? 'win' : stage === 'lost' ? 'lose' : 'stage_change',
+            summary: `${opp.code} bulk moved ${opp.stage} -> ${stage}`,
+            changes: { from: opp.stage, to: stage, bulk: true },
+          },
+          client,
+        );
+
+        if (stage === 'won') {
+          const cust = await ensureCustomerAccountForDeal(client, req.ctx, {
+            opportunityId: opp.id,
+            trigger: 'deal_won',
+          });
+          if (cust.created) customersCreated += 1;
+          row = {
+            ...row,
+            account_id: cust.accountId,
+            account_name: cust.account?.legal_name ?? row.account_name,
+          };
+          await notify(
+            req.ctx.tenantId,
+            opp.owner_id,
+            'Deal won',
+            `${opp.name} closed at ${Number(opp.amount).toLocaleString('en-IN')}`,
+            `/opportunities/${opp.id}`,
+            'success',
+            client,
+          );
+        }
+
+        updatedRows.push(row);
+      }
+    });
+
+    for (const row of updatedRows) {
+      emitIntelligenceEvent({
+        tenantId: req.ctx.tenantId,
+        event: `opportunity_stage_${stage}`,
+        entityType: 'opportunity',
+        entityId: row.id,
+        actorId: req.ctx.userId,
+      });
+    }
+
+    res.json({
+      data: {
+        updated: updatedRows.length,
+        skipped: errors.length,
+        stage,
+        customersCreated,
+        opportunities: updatedRows,
+        errors,
       },
     });
   }),
@@ -595,20 +1117,49 @@ router.use(
     codeSeq: 'opportunity',
     fields: {
       name: 'text', account_id: 'uuid', contact_id: 'uuid', owner_id: 'uuid', stage: 'text',
-      probability: 'number', amount: 'money', expected_close_on: 'date', closed_on: 'date',
-      lost_reason: 'text', source: 'text', product_interest: 'array', competitors: 'text',
+      opportunity_status: 'text', activity_status: 'text',
+      probability: 'number', amount: 'money', license_value: 'money', implementation_value: 'money',
+      erp_product: 'text', opportunity_type: 'text', industry: 'text', existing_erp: 'text',
+      decision_maker: 'text', next_follow_up: 'date',
+      expected_close_on: 'date', closed_on: 'date', lost_reason: 'text', hold_reason: 'text',
+      proposal_doc_ref: 'text', proposal_doc_name: 'text', proposal_doc_url: 'text',
+      closure_doc_type: 'text', po_reference: 'text', signed_agreement_ref: 'text',
+      closure_doc_name: 'text', closure_doc_url: 'text',
+      source: 'text', product_interest: 'array', competitors: 'text',
       next_step: 'text', currency: 'text',
     },
-    searchColumns: ['code', 'name', 'competitors'],
-    filterColumns: ['stage', 'owner_id', 'account_id', 'source'],
-    sortable: ['created_at', 'amount', 'expected_close_on', 'closed_on', 'stage'],
+    searchColumns: ['code', 'name', 'competitors', 'erp_product', 'industry', 'decision_maker'],
+    filterColumns: ['stage', 'opportunity_status', 'activity_status', 'erp_product', 'opportunity_type', 'industry', 'owner_id', 'account_id', 'source'],
+    sortable: ['created_at', 'amount', 'expected_close_on', 'next_follow_up', 'closed_on', 'stage', 'opportunity_status'],
     defaultSort: 'created_at desc',
     select: `t.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name,
              (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id',
-    beforeUpdate: async (data, existing) => {
+    beforeCreate: async (data) => {
+      const stage = String(data.stage || 'new_opportunity');
+      if (!(stage in STAGE_PROBABILITY)) {
+        throw badRequest('Unknown stage');
+      }
+      data.stage = stage;
+      if (data.probability === undefined) {
+        data.probability = STAGE_PROBABILITY[stage];
+      }
+      if (!data.opportunity_status) {
+        data.opportunity_status = stage === 'won' ? 'closed_won' : stage === 'lost' ? 'closed_lost' : 'open';
+      }
+      if (!data.activity_status) {
+        data.activity_status = 'follow_up_pending';
+      }
+      const lic = Number(data.license_value ?? 0) || 0;
+      const impl = Number(data.implementation_value ?? 0) || 0;
+      if ((data.amount === undefined || Number(data.amount) === 0) && lic + impl > 0) {
+        data.amount = lic + impl;
+      }
+      return data;
+    },
+    beforeUpdate: async (data, existing, ctx) => {
       if (existing.stage === 'won' || existing.stage === 'lost') {
-        const lockedFields = ['stage', 'amount', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
+        const lockedFields = ['stage', 'opportunity_status', 'amount', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
         const attemptingLocked = Object.keys(data).some((k) => lockedFields.includes(k));
         if (attemptingLocked) {
           throw conflict(`Closed (${existing.stage}) opportunities are locked. Use the Reopen Deal workflow first.`);
@@ -619,15 +1170,40 @@ router.use(
         if (!(nextStage in STAGE_PROBABILITY)) {
           throw badRequest('Unknown stage');
         }
-        if (nextStage === 'lost' && !String(data.lost_reason ?? existing.lost_reason ?? '').trim()) {
-          throw badRequest('A lost reason is mandatory');
+        if (nextStage !== existing.stage) {
+          await assertOpportunityStageGate(
+            { query: async (sql, params) => ({ rows: await query(sql, params) }) },
+            ctx.tenantId,
+            nextStage,
+            existing.id,
+            existing,
+            data,
+          );
         }
         if (data.probability === undefined) {
           data.probability = STAGE_PROBABILITY[nextStage];
         }
-        if (['won', 'lost'].includes(nextStage) && !data.closed_on) {
-          data.closed_on = new Date().toISOString().slice(0, 10);
+        if (['won', 'lost'].includes(nextStage)) {
+          if (!data.closed_on) data.closed_on = new Date().toISOString().slice(0, 10);
+          data.opportunity_status = nextStage === 'won' ? 'closed_won' : 'closed_lost';
+        } else if (data.opportunity_status === undefined) {
+          data.opportunity_status = existing.opportunity_status === 'on_hold' ? 'on_hold' : 'open';
         }
+      }
+      if (data.opportunity_status !== undefined) {
+        const st = String(data.opportunity_status);
+        if (!['open', 'on_hold', 'closed_won', 'closed_lost'].includes(st)) {
+          throw badRequest('Invalid opportunity status');
+        }
+      }
+      const nextLic = data.license_value !== undefined ? Number(data.license_value || 0) : Number(existing.license_value || 0);
+      const nextImpl = data.implementation_value !== undefined ? Number(data.implementation_value || 0) : Number(existing.implementation_value || 0);
+      if (
+        (data.license_value !== undefined || data.implementation_value !== undefined) &&
+        data.amount === undefined &&
+        nextLic + nextImpl > 0
+      ) {
+        data.amount = nextLic + nextImpl;
       }
       return data;
     },
@@ -643,17 +1219,18 @@ router.use(
   }),
 );
 
-const STAGE_PROBABILITY: Record<string, number> = {
-  qualification: 20, discovery: 35, proposal: 55, negotiation: 75, won: 100, lost: 0,
-};
-
 router.patch(
   '/opportunities/:id/stage',
   requirePermission('opportunities:write'),
   asyncHandler(async (req, res) => {
-    const { stage, lostReason, amount, expectedCloseOn } = req.body ?? {};
+    const body = req.body ?? {};
+    const {
+      stage, lostReason, amount, expectedCloseOn,
+      proposalDocRef, proposalDocName, proposalDocUrl,
+      closureDocType, poReference, signedAgreementRef, closureDocName, closureDocUrl,
+      nextStep, activityStatus,
+    } = body;
     if (!stage || !(stage in STAGE_PROBABILITY)) throw badRequest('Unknown stage');
-    if (stage === 'lost' && !lostReason) throw badRequest('A lost reason is mandatory');
     const opp = await one<any>('SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2', [
       req.ctx.tenantId, req.params.id,
     ]);
@@ -661,17 +1238,38 @@ router.patch(
     if (opp.stage === 'won' || opp.stage === 'lost') {
       throw conflict(`Closed (${opp.stage}) opportunities are locked. Use Reopen Deal to return this deal to the pipeline.`);
     }
+
     const updated = await withTransaction(async (client) => {
+      await assertOpportunityStageGate(client, req.ctx.tenantId, stage, opp.id, opp, body);
+
+      const nextOppStatus = stage === 'won' ? 'closed_won' : stage === 'lost' ? 'closed_lost' : 'open';
+      const nextActStatus = activityStatus ?? (['won', 'lost'].includes(stage) ? 'completed' : opp.activity_status);
       const res2 = await client.query(
         `UPDATE opportunities SET stage = $3, probability = $4,
-                lost_reason = COALESCE($5, lost_reason),
-                amount = COALESCE($6, amount),
-                expected_close_on = COALESCE($7, expected_close_on),
+                opportunity_status = $5,
+                activity_status = COALESCE($6, activity_status),
+                lost_reason = COALESCE($7, lost_reason),
+                amount = COALESCE($8, amount),
+                expected_close_on = COALESCE($9, expected_close_on),
+                next_step = COALESCE($10, next_step),
+                proposal_doc_ref = COALESCE($11, proposal_doc_ref),
+                proposal_doc_name = COALESCE($12, proposal_doc_name),
+                proposal_doc_url = COALESCE($13, proposal_doc_url),
+                closure_doc_type = COALESCE($14, closure_doc_type),
+                po_reference = COALESCE($15, po_reference),
+                signed_agreement_ref = COALESCE($16, signed_agreement_ref),
+                closure_doc_name = COALESCE($17, closure_doc_name),
+                closure_doc_url = COALESCE($18, closure_doc_url),
                 closed_on = CASE WHEN $3 IN ('won','lost') THEN CURRENT_DATE ELSE NULL END,
                 updated_at = now()
           WHERE tenant_id = $1 AND id = $2 RETURNING *`,
-        [req.ctx.tenantId, req.params.id, stage, STAGE_PROBABILITY[stage],
-         lostReason ?? null, amount ?? null, expectedCloseOn ?? null],
+        [
+          req.ctx.tenantId, req.params.id, stage, STAGE_PROBABILITY[stage],
+          nextOppStatus, nextActStatus ?? null, lostReason ?? null, amount ?? null, expectedCloseOn ?? null,
+          nextStep ?? null, proposalDocRef ?? null, proposalDocName ?? null, proposalDocUrl ?? null,
+          closureDocType ?? null, poReference ?? null, signedAgreementRef ?? null,
+          closureDocName ?? null, closureDocUrl ?? null,
+        ],
       );
       let row = res2.rows[0];
       let customerCreated = false;
@@ -683,7 +1281,13 @@ router.patch(
           entity: 'opportunities', entityId: req.params.id,
           action: stage === 'won' ? 'win' : stage === 'lost' ? 'lose' : 'stage_change',
           summary: `${opp.code} moved ${opp.stage} -> ${stage}`,
-          changes: { from: opp.stage, to: stage },
+          changes: {
+            from: opp.stage,
+            to: stage,
+            proposalDocRef: proposalDocRef ?? opp.proposal_doc_ref ?? null,
+            poReference: poReference ?? opp.po_reference ?? null,
+            signedAgreementRef: signedAgreementRef ?? opp.signed_agreement_ref ?? null,
+          },
         },
         client,
       );
@@ -720,6 +1324,63 @@ router.patch(
   }),
 );
 
+router.patch(
+  '/opportunities/:id/status',
+  requirePermission('opportunities:write'),
+  asyncHandler(async (req, res) => {
+    const opp = await one<any>('SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2', [
+      req.ctx.tenantId, req.params.id,
+    ]);
+    if (!opp) throw notFound();
+    if (opp.stage === 'won' || opp.stage === 'lost') {
+      throw conflict(`Closed (${opp.stage}) opportunities are locked. Use Reopen Deal first.`);
+    }
+
+    const oppStatus = req.body?.opportunityStatus ?? req.body?.opportunity_status;
+    const activityStatus = req.body?.activityStatus ?? req.body?.activity_status;
+    const holdReason = req.body?.holdReason ?? req.body?.hold_reason;
+    const nextFollowUp = req.body?.nextFollowUp ?? req.body?.next_follow_up;
+
+    if (oppStatus !== undefined && !['open', 'on_hold'].includes(String(oppStatus))) {
+      throw badRequest('Active opportunities can only be set to open or on_hold via status toggle.');
+    }
+
+    const res2 = await query(
+      `UPDATE opportunities
+          SET opportunity_status = COALESCE($3, opportunity_status),
+              activity_status = COALESCE($4, activity_status),
+              hold_reason = CASE
+                WHEN $3 = 'on_hold' THEN COALESCE($5, hold_reason)
+                WHEN $3 = 'open' THEN NULL
+                ELSE hold_reason
+              END,
+              next_follow_up = COALESCE($6, next_follow_up),
+              updated_at = now()
+        WHERE tenant_id = $1 AND id = $2
+        RETURNING *`,
+      [
+        req.ctx.tenantId,
+        req.params.id,
+        oppStatus ?? null,
+        activityStatus ?? null,
+        holdReason ?? null,
+        nextFollowUp ?? null,
+      ],
+    );
+    await recordAudit({
+      tenantId: req.ctx.tenantId,
+      userId: req.ctx.userId,
+      userName: req.ctx.userName,
+      entity: 'opportunities',
+      entityId: req.params.id,
+      action: 'status_change',
+      summary: `${opp.code} updated status=${oppStatus ?? opp.opportunity_status}, activity=${activityStatus ?? opp.activity_status}`,
+      changes: { opportunityStatus: oppStatus, activityStatus, holdReason },
+    });
+    res.json({ data: res2[0] });
+  }),
+);
+
 router.post(
   '/opportunities/:id/reopen',
   requirePermission('opportunities:reopen'),
@@ -729,8 +1390,8 @@ router.post(
       throw badRequest('A detailed reopen reason (minimum 5 characters) is mandatory');
     }
     const targetStage = String(req.body?.stage ?? 'negotiation');
-    if (!['qualification', 'discovery', 'proposal', 'negotiation'].includes(targetStage)) {
-      throw badRequest('Reopen stage must be qualification, discovery, proposal, or negotiation');
+    if (!(OPEN_OPPORTUNITY_STAGES as readonly string[]).includes(targetStage)) {
+      throw badRequest('Reopen stage must be an active open pipeline stage');
     }
 
     const updated = await withTransaction(async (client) => {
@@ -772,6 +1433,7 @@ router.post(
       const res2 = await client.query(
         `UPDATE opportunities
             SET stage = $3,
+                opportunity_status = 'open',
                 probability = $4,
                 closed_on = NULL,
                 lost_reason = NULL,

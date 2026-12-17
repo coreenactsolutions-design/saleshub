@@ -83,8 +83,14 @@ const TONES: Record<string, Tone> = {
   available: 'success', busy: 'warning', on_leave: 'danger', offline: 'neutral',
   // tasks
   waiting: 'warning', normal: 'info', urgent: 'danger',
-  // opportunities
-  qualification: 'neutral', discovery: 'info', proposal: 'brand', negotiation: 'warning', won: 'success', lost: 'danger',
+  // opportunities (10-stage ERP pipeline + status + activity status)
+  new_opportunity: 'neutral', qualification: 'neutral', discovery: 'info',
+  requirement_analysis: 'info', solution_mapping: 'info', demo_presentation: 'brand',
+  proposal: 'brand', negotiation: 'warning', final_approval: 'warning',
+  won: 'success', lost: 'danger',
+  closed_won: 'success', closed_lost: 'danger',
+  not_started: 'neutral', follow_up_pending: 'warning', call_completed: 'info',
+  meeting_scheduled: 'info', demo_scheduled: 'brand', awaiting_customer: 'warning',
   // invoices
   issued: 'info', partially_paid: 'warning', paid: 'success', overdue: 'danger', void: 'neutral', cancelled: 'neutral',
   // projects

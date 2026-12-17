@@ -29,8 +29,8 @@ interface ShowcaseStageConfig {
 const STAGE_CONFIGS: ShowcaseStageConfig[] = [
   {
     stage: 'Contacted',
-    dbStages: ['qualification', 'discovery'],
-    prob: 0.2,
+    dbStages: ['new_opportunity', 'qualification', 'discovery', 'requirement_analysis', 'solution_mapping', 'demo_presentation'],
+    prob: 0.25,
     tag: 'New lead',
     tagCls: 'kanban-tag kanban-tag-lime',
     fallbackCompany: 'Aster Manufacturing',
@@ -44,7 +44,7 @@ const STAGE_CONFIGS: ShowcaseStageConfig[] = [
   {
     stage: 'Proposal',
     dbStages: ['proposal'],
-    prob: 0.45,
+    prob: 0.6,
     tag: 'Returning',
     tagCls: 'kanban-tag kanban-tag-sky',
     fallbackCompany: 'BrightPath Logistics',
@@ -57,7 +57,7 @@ const STAGE_CONFIGS: ShowcaseStageConfig[] = [
   },
   {
     stage: 'Negotiation',
-    dbStages: ['negotiation'],
+    dbStages: ['negotiation', 'final_approval'],
     prob: 0.75,
     tag: 'Priority',
     tagCls: 'kanban-tag kanban-tag-dark',

@@ -393,26 +393,83 @@ async function seedTenant(opts: {
   }
 
   // ---------------- opportunities ----------------
-  const stages = ['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'won', 'lost'];
+  const stages = [
+    'new_opportunity',
+    'qualification',
+    'discovery',
+    'requirement_analysis',
+    'solution_mapping',
+    'demo_presentation',
+    'proposal',
+    'negotiation',
+    'final_approval',
+    'won',
+    'won',
+    'lost',
+  ];
+  const stageProbMap: Record<string, number> = {
+    new_opportunity: 5,
+    qualification: 10,
+    discovery: 15,
+    requirement_analysis: 25,
+    solution_mapping: 35,
+    demo_presentation: 45,
+    proposal: 60,
+    negotiation: 75,
+    final_approval: 90,
+    won: 100,
+    lost: 0,
+  };
+  const erpProducts = ['Epicor Kinetic', 'SAP S/4HANA Cloud', 'Microsoft Dynamics BC', 'Flo360 Core ERP'];
+  const oppTypes = ['new_implementation', 'upgrade', 'migration', 'support'];
+  const existingErps = ['Tally Prime', 'Legacy Excel', 'SAP B1', 'Zoho Books', 'Oracle NetSuite'];
+  const activityStatuses = ['follow_up_pending', 'demo_scheduled', 'call_completed', 'meeting_scheduled', 'awaiting_customer'];
+
   const opportunities: any[] = [];
-  for (let i = 0; i < Math.round(opts.scale * 1.6); i++) {
+  for (let i = 0; i < Math.round(opts.scale * 1.8); i++) {
     const acc = pick(accounts);
     const accContacts = contacts.filter((c) => c.account_id === acc.id);
     const stage = pick(stages);
-    const amount = money(250000, 6500000);
+    const licenseValue = money(150000, 3500000);
+    const implValue = money(100000, 2800000);
+    const amount = licenseValue + implValue;
     const createdAgo = int(20, 300);
+    const isOnHold = !['won', 'lost'].includes(stage) && i % 9 === 8;
+    const oppStatus = stage === 'won' ? 'closed_won' : stage === 'lost' ? 'closed_lost' : isOnHold ? 'on_hold' : 'open';
+    const hasProposal = ['proposal', 'negotiation', 'final_approval', 'won'].includes(stage);
     const opp = await insert('opportunities', {
-      tenant_id: tenantId, code: code(opts.code, 'OP'),
-      name: `${acc.trading_name} — ${pick(['ERP rollout', 'POS expansion', 'WMS implementation', 'AMC renewal', 'Analytics add-on', 'Multi-plant rollout'])}`,
-      account_id: acc.id, contact_id: accContacts[0]?.id ?? null,
+      tenant_id: tenantId,
+      code: code(opts.code, 'OP'),
+      name: `${acc.trading_name} — ${pick(['ERP implementation', 'Multi-plant ERP migration', 'Cloud ERP upgrade', 'Finance & WMS rollout', 'Enterprise ERP suite'])}`,
+      account_id: acc.id,
+      contact_id: accContacts[0]?.id ?? null,
       owner_id: userMap[pick(reps)],
-      stage, probability: stage === 'won' ? 100 : stage === 'lost' ? 0 : { qualification: 20, discovery: 35, proposal: 55, negotiation: 75 }[stage]!,
-      amount, expected_close_on: stage === 'won' || stage === 'lost' ? null : daysAhead(int(5, 120)),
+      stage,
+      opportunity_status: oppStatus,
+      activity_status: stage === 'won' || stage === 'lost' ? 'completed' : pick(activityStatuses),
+      probability: stageProbMap[stage] ?? 10,
+      amount,
+      license_value: licenseValue,
+      implementation_value: implValue,
+      erp_product: pick(erpProducts),
+      opportunity_type: pick(oppTypes),
+      industry: acc.industry ?? pick(INDUSTRIES),
+      existing_erp: pick(existingErps),
+      decision_maker: accContacts[0] ? `${accContacts[0].first_name} ${accContacts[0].last_name ?? ''}`.trim() : 'CFO / CIO',
+      next_follow_up: stage === 'won' || stage === 'lost' ? null : daysAhead(int(1, 14)),
+      expected_close_on: stage === 'won' || stage === 'lost' ? null : daysAhead(int(5, 120)),
       closed_on: stage === 'won' || stage === 'lost' ? daysAgo(int(1, 90)) : null,
       lost_reason: stage === 'lost' ? pick(['Priced out', 'Budget freeze', 'Lost to competitor', 'Project deferred']) : null,
-      source: pick(SOURCES), product_interest: pickMany(products, int(1, 3)).map((p) => p.name),
-      competitors: pick(['SAP B1', 'Zoho', 'Tally', 'Local vendor', 'None']),
-      next_step: pick(['Send revised proposal', 'Schedule technical demo', 'Legal review', 'Await board approval', 'Confirm go-live date']),
+      hold_reason: isOnHold ? 'Customer paused ERP rollout until next fiscal quarter' : null,
+      proposal_doc_ref: hasProposal ? `PROP-${opts.code}-${100 + i}` : null,
+      proposal_doc_name: hasProposal ? `${acc.trading_name}-ERP-Proposal.pdf` : null,
+      closure_doc_type: stage === 'won' ? 'purchase_order' : null,
+      po_reference: stage === 'won' ? `PO-${opts.code}-${2026}-${10 + i}` : null,
+      closure_doc_name: stage === 'won' ? `${acc.trading_name}-PO-Signed.pdf` : null,
+      source: pick(SOURCES),
+      product_interest: pickMany(products, int(1, 3)).map((p) => p.name),
+      competitors: pick(['SAP B1', 'Microsoft BC', 'Epicor', 'Oracle NetSuite', 'Zoho', 'None']),
+      next_step: pick(['Capture BRD sign-off', 'Run ERP module workshop', 'Conduct executive demo', 'Review commercial terms', 'Collect signed PO']),
     });
     await activeDb.query('UPDATE opportunities SET created_at = $2 WHERE id = $1', [opp.id, tsAgo(createdAgo)]);
     opportunities.push(opp);

@@ -2,6 +2,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart,
   Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
+import { ERP_PIPELINE_STAGES, opportunityStageLabel } from '@/lib/erpPipeline';
 import { inrShort, titleCase } from '@/lib/format';
 
 const axis = {
@@ -23,16 +24,21 @@ const tooltipStyle = {
 export const CHART_COLORS = ['#0062D1', '#38BDF8', '#10B981', '#D92D4B', '#090E1A', '#6366F1', '#F59E0B', '#64748B'];
 
 export function PipelineChart({ data }: { data: { stage: string; count: number; value: number }[] }) {
-  const order = ['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'];
+  const order = ERP_PIPELINE_STAGES.map((s) => s.key);
   const rows = order
     .map((stage) => data.find((d) => d.stage === stage))
     .filter(Boolean)
-    .map((d: any) => ({ stage: titleCase(d.stage), value: d.value, count: d.count }));
+    .map((d: any) => ({
+      key: d.stage,
+      stage: opportunityStageLabel(d.stage, true),
+      value: d.value,
+      count: d.count,
+    }));
   return (
     <ResponsiveContainer width="100%" height={240}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-        <XAxis dataKey="stage" {...axis} interval={0} tick={{ fill: 'var(--ink-muted)', fontSize: 10.5 }} />
+        <XAxis dataKey="stage" {...axis} interval={0} tick={{ fill: 'var(--ink-muted)', fontSize: 10 }} />
         <YAxis {...axis} tickFormatter={(v) => inrShort(v)} width={64} />
         <Tooltip
           contentStyle={tooltipStyle}
@@ -43,8 +49,8 @@ export function PipelineChart({ data }: { data: { stage: string; count: number; 
         <Bar dataKey="value" radius={[8, 8, 0, 0]} isAnimationActive={false}>
           {rows.map((r, i) => (
             <Cell
-              key={r.stage}
-              fill={r.stage === 'Won' ? '#10B981' : r.stage === 'Lost' ? '#D92D4B' : i % 2 === 0 ? '#0062D1' : '#38BDF8'}
+              key={r.key}
+              fill={r.key === 'won' ? '#10B981' : r.key === 'lost' ? '#D92D4B' : i % 2 === 0 ? '#0062D1' : '#38BDF8'}
             />
           ))}
         </Bar>

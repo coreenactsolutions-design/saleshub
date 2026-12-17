@@ -15,34 +15,36 @@ import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
 import { dateTime, fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
+import { ERP_PIPELINE_STAGES, opportunityStageLabel } from '@/lib/erpPipeline';
+import { type GateTarget, type GateTransitionPayload, StageTransitionModal } from '@/components/crm/StageTransitionModal';
 
 const HEATMAP_SLOTS = ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
 
 const STAGE_META = [
-  { key: 'qualification', title: 'Contacted', tag: 'New lead', tagTone: 'lime' as const },
-  { key: 'discovery_proposal', title: 'Proposal', tag: 'Returning', tagTone: 'sky' as const },
-  { key: 'negotiation', title: 'Negotiation', tag: 'Priority', tagTone: 'dark' as const },
-  { key: 'won', title: 'Deal closed', tag: 'Follow-up', tagTone: 'amber' as const },
+  { key: 'early_pipeline', title: 'New & Qualification', tag: 'Early', tagTone: 'lime' as const },
+  { key: 'discovery_solution', title: 'Discovery & Demo', tag: 'Active', tagTone: 'sky' as const },
+  { key: 'proposal_negotiation', title: 'Proposal & Approval', tag: 'Late Stage', tagTone: 'dark' as const },
+  { key: 'won', title: 'Closed Won', tag: 'Won deal', tagTone: 'amber' as const },
 ];
 
 function getTagStyle(stageKey: string, idx: number, isFeatured: boolean) {
   if (isFeatured) return { label: 'Priority', cls: 'kanban-tag kanban-tag-dark' };
-  if (stageKey === 'qualification') {
+  if (stageKey === 'early_pipeline') {
     return idx % 2 === 0
-      ? { label: 'New lead', cls: 'kanban-tag kanban-tag-lime' }
-      : { label: 'Returning', cls: 'kanban-tag kanban-tag-sky' };
+      ? { label: '5–10% Early', cls: 'kanban-tag kanban-tag-lime' }
+      : { label: 'Qualification', cls: 'kanban-tag kanban-tag-sky' };
   }
-  if (stageKey === 'discovery_proposal') {
+  if (stageKey === 'discovery_solution') {
     return idx % 2 === 0
-      ? { label: 'Returning', cls: 'kanban-tag kanban-tag-sky' }
-      : { label: 'New lead', cls: 'kanban-tag kanban-tag-lime' };
+      ? { label: '15–45% Tech', cls: 'kanban-tag kanban-tag-sky' }
+      : { label: 'Demo / BRD', cls: 'kanban-tag kanban-tag-lime' };
   }
-  if (stageKey === 'negotiation') {
+  if (stageKey === 'proposal_negotiation') {
     return idx % 2 === 0
-      ? { label: 'Priority', cls: 'kanban-tag kanban-tag-dark' }
-      : { label: 'Returning', cls: 'kanban-tag kanban-tag-sky' };
+      ? { label: '60–90% Late', cls: 'kanban-tag kanban-tag-dark' }
+      : { label: 'Negotiation', cls: 'kanban-tag kanban-tag-amber' };
   }
-  return { label: 'Won deal', cls: 'kanban-tag kanban-tag-amber' };
+  return { label: '100% Won', cls: 'kanban-tag kanban-tag-amber' };
 }
 
 function priorityColor(priority: string): string {
@@ -320,12 +322,11 @@ export default function Dashboard() {
     queryFn: () => api<{ data: any[] }>('/team'),
   });
 
-  const [lostTarget, setLostTarget] = useState<{ id: string; name?: string } | null>(null);
-  const [lostReason, setLostReason] = useState('');
+  const [gateTarget, setGateTarget] = useState<GateTarget | null>(null);
 
   const move = useMutation({
-    mutationFn: ({ id, stage, lostReason: reason }: { id: string; stage: string; lostReason?: string }) =>
-      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: { stage, ...(reason ? { lostReason: reason } : {}) } }),
+    mutationFn: ({ id, ...payload }: { id: string } & GateTransitionPayload) =>
+      api(`/opportunities/${id}/stage`, { method: 'PATCH', body: payload }),
     onSuccess: (res: any, vars) => {
       qc.invalidateQueries({ queryKey: ['opportunities'] });
       qc.invalidateQueries({ queryKey: ['accounts'] });
@@ -334,16 +335,33 @@ export default function Dashboard() {
       if (selected?.id === vars.id) {
         setSelected((prev: any) => (prev ? { ...prev, ...(res?.data ?? {}), stage: vars.stage } : prev));
       }
-      setLostTarget(null);
-      setLostReason('');
+      setGateTarget(null);
       if (res?.data?.customer_created && res?.data?.created_account?.legal_name) {
-        push(`Deal won — customer "${res.data.created_account.legal_name}" created`);
+        push(`Closed Won — customer "${res.data.created_account.legal_name}" created`);
       } else {
-        push('Deal stage updated');
+        push(`Stage updated to ${opportunityStageLabel(vars.stage)}`);
       }
     },
     onError: (e: any) => push(e.message, 'error'),
   });
+
+  const requestStageTransition = (opp: any, nextStage: string) => {
+    if (!opp || !nextStage || nextStage === opp.stage) return;
+    if (nextStage === 'proposal' || nextStage === 'won' || nextStage === 'lost') {
+      setGateTarget({
+        id: opp.id,
+        name: opp.name,
+        stage: nextStage,
+        existingProposalRef: opp.proposal_doc_ref,
+        existingProposalDocName: opp.proposal_doc_name,
+        existingPoRef: opp.po_reference,
+        existingAgreementRef: opp.signed_agreement_ref,
+        existingClosureDocName: opp.closure_doc_name,
+      });
+    } else {
+      move.mutate({ id: opp.id, stage: nextStage });
+    }
+  };
 
   const refreshAi = useMutation({
     mutationFn: () =>
@@ -449,9 +467,9 @@ export default function Dashboard() {
   );
 
   const columns = [
-    { ...STAGE_META[0], dropStage: 'qualification', items: stageItems(['qualification']) },
-    { ...STAGE_META[1], dropStage: 'proposal', items: stageItems(['discovery', 'proposal']) },
-    { ...STAGE_META[2], dropStage: 'negotiation', items: stageItems(['negotiation']) },
+    { ...STAGE_META[0], dropStage: 'new_opportunity', items: stageItems(['new_opportunity', 'qualification']) },
+    { ...STAGE_META[1], dropStage: 'discovery', items: stageItems(['discovery', 'requirement_analysis', 'solution_mapping', 'demo_presentation']) },
+    { ...STAGE_META[2], dropStage: 'negotiation', items: stageItems(['proposal', 'negotiation', 'final_approval']) },
     { ...STAGE_META[3], dropStage: 'won', items: wonList },
   ];
 
@@ -1395,7 +1413,14 @@ export default function Dashboard() {
                           }}
                           onDragLeave={() => setDragOver(null)}
                           onDrop={() => {
-                            if (dragId) move.mutate({ id: dragId, stage: col.dropStage });
+                            if (dragId) {
+                              const dragged = rawStages.flatMap((s) => s.items).find((x) => x.id === dragId);
+                              if (dragged) {
+                                requestStageTransition(dragged, col.dropStage);
+                              } else {
+                                move.mutate({ id: dragId, stage: col.dropStage });
+                              }
+                            }
                             setDragId(null);
                             setDragOver(null);
                           }}
@@ -1431,14 +1456,14 @@ export default function Dashboard() {
                                         onClick={(e) => e.stopPropagation()}
                                         onChange={(e) => {
                                           const next = e.target.value;
-                                          if (next && next !== o.stage) move.mutate({ id: o.id, stage: next });
+                                          requestStageTransition(o, next);
                                         }}
                                       >
-                                        <option value="qualification">Contacted</option>
-                                        <option value="discovery">Discovery</option>
-                                        <option value="proposal">Proposal</option>
-                                        <option value="negotiation">Negotiation</option>
-                                        <option value="won">Deal closed</option>
+                                        {ERP_PIPELINE_STAGES.map((st) => (
+                                          <option key={st.key} value={st.key}>
+                                            {st.label} ({st.probability}%)
+                                          </option>
+                                        ))}
                                       </select>
                                     ) : null}
                                     <button
@@ -1469,7 +1494,8 @@ export default function Dashboard() {
                                   <div className="min-w-0">
                                     <div className="text-[12.5px] font-semibold truncate">{o.owner_name ?? 'Unassigned'}</div>
                                     <div className="text-[11px] muted truncate">
-                                      {titleCase(o.stage)} · {inrShort(o.amount)}
+                                      {opportunityStageLabel(o.stage, true)} · {inrShort(o.amount)}
+                                      {o.opportunity_status === 'on_hold' ? ' · On Hold' : ''}
                                     </div>
                                   </div>
                                 </div>
@@ -1787,65 +1813,37 @@ export default function Dashboard() {
             <div className="card card-pad" style={{ background: 'var(--surface-3)' }}>
               <div className="text-[12px] uppercase tracking-wider muted mb-2">Move stage</div>
               <div className="flex flex-wrap gap-1.5">
-                {['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'].map((s) => (
+                {ERP_PIPELINE_STAGES.map((st) => (
                   <button
-                    key={s}
+                    key={st.key}
                     className="btn btn-sm"
-                    disabled={selected.stage === s || !can('opportunities:write')}
-                    onClick={() => {
-                      if (s === 'lost') {
-                        setLostTarget({ id: selected.id, name: selected.name });
-                        setLostReason('');
-                      } else {
-                        move.mutate({ id: selected.id, stage: s });
-                      }
-                    }}
+                    disabled={selected.stage === st.key || ['won', 'lost'].includes(selected.stage) || !can('opportunities:write')}
+                    onClick={() => requestStageTransition(selected, st.key)}
                   >
-                    {titleCase(s)}
+                    {st.num ? `${st.num}. ` : ''}{st.shortLabel} ({st.probability}%)
                   </button>
                 ))}
               </div>
-              <div className="mt-3 flex items-center gap-2 text-[12px] muted">
-                Current <Badge value={selected.stage} /> · {inrShort(selected.amount)} · {selected.probability}% probability
+              <div className="mt-3 flex items-center gap-2 text-[12px] muted flex-wrap">
+                Current <Badge value={selected.stage} label={opportunityStageLabel(selected.stage, true)} />
+                {selected.opportunity_status ? <Badge value={selected.opportunity_status} /> : null}
+                <span>· {inrShort(selected.amount)} · {selected.probability}% probability</span>
               </div>
             </div>
           ) : null
         }
       />
 
-      <Modal
-        open={Boolean(lostTarget)}
-        title={lostTarget?.name ? `Mark "${lostTarget.name}" as lost` : 'Mark deal as lost'}
-        onClose={() => !move.isPending && setLostTarget(null)}
-        width={420}
-        footer={
-          <>
-            <button type="button" className="btn btn-sm" disabled={move.isPending} onClick={() => setLostTarget(null)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              disabled={!lostReason.trim() || move.isPending}
-              onClick={() => lostTarget && move.mutate({ id: lostTarget.id, stage: 'lost', lostReason: lostReason.trim() })}
-            >
-              {move.isPending ? 'Saving…' : 'Mark as lost'}
-            </button>
-          </>
-        }
-      >
-        <div>
-          <label className="label">Lost reason (mandatory)</label>
-          <textarea
-            className="textarea"
-            rows={3}
-            value={lostReason}
-            onChange={(e) => setLostReason(e.target.value)}
-            placeholder="e.g. Budget frozen, went with incumbent vendor…"
-            autoFocus
-          />
-        </div>
-      </Modal>
+      <StageTransitionModal
+        target={gateTarget}
+        isPending={move.isPending}
+        onClose={() => setGateTarget(null)}
+        onConfirm={(payload) => {
+          if (gateTarget?.id) {
+            move.mutate({ id: gateTarget.id, ...payload });
+          }
+        }}
+      />
 
       <FollowUpEmailModal
         open={Boolean(emailTarget)}

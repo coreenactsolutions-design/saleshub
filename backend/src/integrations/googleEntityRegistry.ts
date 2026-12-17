@@ -165,7 +165,11 @@ export const ENTITY_REGISTRY: Record<string, EntitySpec> = {
         label: 'Pipeline Stage',
         type: 'enum',
         sensitive: true,
-        enumValues: ['qualification', 'discovery', 'proposal', 'negotiation', 'won', 'lost'],
+        enumValues: [
+          'new_opportunity', 'qualification', 'discovery', 'requirement_analysis',
+          'solution_mapping', 'demo_presentation', 'proposal', 'negotiation',
+          'final_approval', 'won', 'lost',
+        ],
         defaultSourceOfTruth: 'flo360',
         aliases: ['stage', 'pipeline stage', 'status'],
       },

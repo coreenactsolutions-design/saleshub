@@ -1804,6 +1804,49 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
       if (err?.code !== '23503') throw err;
     }
   }
+
+  // ERP Sales Cycle 10-Stage + On Hold + Closed Lost Opportunity Upgrades
+  await candidate.query(`
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS opportunity_status text NOT NULL DEFAULT 'open';
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS activity_status text NOT NULL DEFAULT 'follow_up_pending';
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS license_value numeric(14,2) NOT NULL DEFAULT 0;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS implementation_value numeric(14,2) NOT NULL DEFAULT 0;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS erp_product text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS opportunity_type text DEFAULT 'new_implementation';
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS industry text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS existing_erp text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS decision_maker text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS next_follow_up date;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS hold_reason text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS proposal_doc_ref text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS proposal_doc_name text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS proposal_doc_url text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closure_doc_type text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS po_reference text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS signed_agreement_ref text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closure_doc_name text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closure_doc_url text;
+
+    ALTER TABLE opportunities DROP CONSTRAINT IF EXISTS opportunities_stage_check;
+    ALTER TABLE opportunities ADD CONSTRAINT opportunities_stage_check CHECK (
+      stage IN (
+        'new_opportunity','qualification','discovery','requirement_analysis',
+        'solution_mapping','demo_presentation','proposal','negotiation',
+        'final_approval','won','lost'
+      )
+    );
+    ALTER TABLE opportunities DROP CONSTRAINT IF EXISTS opportunities_opportunity_status_check;
+    ALTER TABLE opportunities ADD CONSTRAINT opportunities_opportunity_status_check CHECK (
+      opportunity_status IN ('open','on_hold','closed_won','closed_lost')
+    );
+
+    UPDATE opportunities
+       SET opportunity_status = CASE
+         WHEN stage = 'won' THEN 'closed_won'
+         WHEN stage = 'lost' THEN 'closed_lost'
+         ELSE COALESCE(NULLIF(opportunity_status, ''), 'open')
+       END;
+  `);
 }
 
 export async function ensureDbReady(): Promise<void> {

@@ -303,31 +303,56 @@ CREATE TABLE IF NOT EXISTS leads (
 );
 
 CREATE TABLE IF NOT EXISTS opportunities (
-  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id         uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  code              text NOT NULL,
-  name              text NOT NULL,
-  account_id        uuid REFERENCES accounts(id) ON DELETE CASCADE,
-  contact_id        uuid REFERENCES contacts(id) ON DELETE SET NULL,
-  lead_id           uuid REFERENCES leads(id) ON DELETE SET NULL,
-  owner_id          uuid REFERENCES users(id),
-  stage             text NOT NULL DEFAULT 'qualification'
-                    CHECK (stage IN ('qualification','discovery','proposal','negotiation','won','lost')),
-  probability       int NOT NULL DEFAULT 20,
-  amount            numeric(14,2) NOT NULL DEFAULT 0,
-  currency          text NOT NULL DEFAULT 'INR',
-  expected_close_on date,
-  closed_on         date,
-  lost_reason       text,
-  source            text,
-  product_interest  text[] NOT NULL DEFAULT '{}',
-  competitors       text,
-  next_step         text,
-  created_at        timestamptz NOT NULL DEFAULT now(),
-  updated_at        timestamptz NOT NULL DEFAULT now(),
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  code                 text NOT NULL,
+  name                 text NOT NULL,
+  account_id           uuid REFERENCES accounts(id) ON DELETE CASCADE,
+  contact_id           uuid REFERENCES contacts(id) ON DELETE SET NULL,
+  lead_id              uuid REFERENCES leads(id) ON DELETE SET NULL,
+  owner_id             uuid REFERENCES users(id),
+  stage                text NOT NULL DEFAULT 'new_opportunity'
+                       CHECK (stage IN (
+                         'new_opportunity','qualification','discovery','requirement_analysis',
+                         'solution_mapping','demo_presentation','proposal','negotiation',
+                         'final_approval','won','lost'
+                       )),
+  opportunity_status   text NOT NULL DEFAULT 'open'
+                       CHECK (opportunity_status IN ('open','on_hold','closed_won','closed_lost')),
+  activity_status      text NOT NULL DEFAULT 'follow_up_pending',
+  probability          int NOT NULL DEFAULT 5,
+  amount               numeric(14,2) NOT NULL DEFAULT 0,
+  license_value        numeric(14,2) NOT NULL DEFAULT 0,
+  implementation_value numeric(14,2) NOT NULL DEFAULT 0,
+  currency             text NOT NULL DEFAULT 'INR',
+  erp_product          text,
+  opportunity_type     text DEFAULT 'new_implementation',
+  industry             text,
+  existing_erp         text,
+  decision_maker       text,
+  next_follow_up       date,
+  expected_close_on    date,
+  closed_on            date,
+  lost_reason          text,
+  hold_reason          text,
+  proposal_doc_ref     text,
+  proposal_doc_name    text,
+  proposal_doc_url     text,
+  closure_doc_type     text,
+  po_reference         text,
+  signed_agreement_ref text,
+  closure_doc_name     text,
+  closure_doc_url      text,
+  source               text,
+  product_interest     text[] NOT NULL DEFAULT '{}',
+  competitors          text,
+  next_step            text,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, code)
 );
 CREATE INDEX IF NOT EXISTS idx_opps_stage ON opportunities(tenant_id, stage);
+CREATE INDEX IF NOT EXISTS idx_opps_status ON opportunities(tenant_id, opportunity_status);
 
 CREATE TABLE IF NOT EXISTS activities (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
