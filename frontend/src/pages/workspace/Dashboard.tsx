@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Calendar, Check, Clock, Columns3, Edit3, Filter,
-  LayoutList, Mail, MessageSquare, MoreHorizontal, Paperclip, RefreshCw, Search, SlidersHorizontal,
-  Sparkles, Users, X,
+  LayoutList, Mail, MessageSquare, MessageSquarePlus, MessageSquareText, MoreHorizontal, Paperclip,
+  RefreshCw, Search, SlidersHorizontal, Sparkles, Users, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -17,6 +17,7 @@ import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@
 import { dateTime, fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 import { ERP_PIPELINE_STAGES, opportunityStageLabel } from '@/lib/erpPipeline';
 import { type GateTarget, type GateTransitionPayload, StageTransitionModal } from '@/components/crm/StageTransitionModal';
+import { OpportunityRemarkModal } from '@/components/crm/OpportunityRemarkModal';
 
 const HEATMAP_SLOTS = ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'];
 
@@ -275,6 +276,7 @@ export default function Dashboard() {
     slot?: string;
   } | null>(null);
   const [dueTaskPreview, setDueTaskPreview] = useState<any | null>(null);
+  const [remarkTarget, setRemarkTarget] = useState<any | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard'],
@@ -1502,18 +1504,49 @@ export default function Dashboard() {
                                   </div>
                                 </div>
 
+                                {(o.latest_remark || o.remarks) ? (
+                                  <div
+                                    className="mt-2.5 rounded-lg px-2.5 py-1.5 text-[11.5px] leading-snug flex items-start gap-1.5"
+                                    style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
+                                  >
+                                    <MessageSquareText size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                                    <span className="line-clamp-2" style={{ color: 'var(--ink-soft)' }}>
+                                      {o.latest_remark ?? o.remarks}
+                                    </span>
+                                  </div>
+                                ) : null}
+
                                 <div className="mt-3.5 pt-3 flex items-center justify-between text-[11.5px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
                                   <span className="inline-flex items-center gap-1.5 mono">
                                     <Calendar size={12} />
                                     {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
                                   </span>
-                                  <span className="inline-flex items-center gap-2.5 mono">
+                                  <span className="inline-flex items-center gap-2 mono">
                                     <span className="inline-flex items-center gap-1">
                                       <Paperclip size={12} /> {Math.max(1, o.product_interest?.length ?? 1)}
                                     </span>
-                                    <span className="inline-flex items-center gap-1">
-                                      <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
-                                    </span>
+                                    {can('opportunities:write') ? (
+                                      <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold"
+                                        style={{
+                                          background: 'var(--brand-soft)',
+                                          color: 'var(--brand)',
+                                          border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)',
+                                        }}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setRemarkTarget(o);
+                                        }}
+                                        title="Update remark without opening details"
+                                      >
+                                        <MessageSquarePlus size={11} /> Remark
+                                      </button>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1">
+                                        <MessageSquare size={12} /> {Math.max(1, Math.round((o.probability ?? 20) / 15))}
+                                      </span>
+                                    )}
                                   </span>
                                 </div>
                               </div>
@@ -1536,6 +1569,26 @@ export default function Dashboard() {
                         columns={RESOURCES.opportunities.columns}
                         rows={allBoardDeals}
                         onRowClick={(row) => { setSelected(row); setDrawerOpen(true); }}
+                        rowActionsLabel={can('opportunities:write') ? 'Remark' : undefined}
+                        renderRowActions={
+                          can('opportunities:write')
+                            ? (row) => (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm h-7 px-2 text-[11.5px]"
+                                  style={{
+                                    background: 'var(--brand-soft)',
+                                    color: 'var(--brand)',
+                                    borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
+                                  }}
+                                  onClick={() => setRemarkTarget(row)}
+                                  title="Update remark"
+                                >
+                                  <MessageSquarePlus size={12} /> Remark
+                                </button>
+                              )
+                            : undefined
+                        }
                       />
                     </div>
                     <div className="md:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
@@ -1546,11 +1599,10 @@ export default function Dashboard() {
                         </div>
                       ) : (
                         allBoardDeals.map((o) => (
-                          <button
+                          <div
                             key={o.id}
-                            type="button"
                             onClick={() => { setSelected(o); setDrawerOpen(true); }}
-                            className="w-full text-left p-3.5 transition-colors hover:bg-black/5 block"
+                            className="w-full text-left p-3.5 transition-colors hover:bg-black/5 cursor-pointer"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -1571,10 +1623,40 @@ export default function Dashboard() {
                                 {o.probability ?? 0}% · {fmtDate(o.expected_close_on ?? o.closed_on ?? o.created_at)}
                               </span>
                             </div>
-                            {o.next_step ? (
-                              <div className="mt-1.5 text-[11.5px] muted truncate">Next: {o.next_step}</div>
+                            {(o.latest_remark || o.remarks) ? (
+                              <div
+                                className="mt-2 rounded-lg px-2.5 py-1.5 text-[11.5px] flex items-start gap-1.5"
+                                style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
+                              >
+                                <MessageSquareText size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                                <span className="line-clamp-2" style={{ color: 'var(--ink-soft)' }}>
+                                  {o.latest_remark ?? o.remarks}
+                                </span>
+                              </div>
                             ) : null}
-                          </button>
+                            <div className="mt-2 flex items-center justify-between gap-2">
+                              {o.next_step ? (
+                                <div className="text-[11.5px] muted truncate">Next: {o.next_step}</div>
+                              ) : <span />}
+                              {can('opportunities:write') ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm h-7 px-2 text-[11px] shrink-0"
+                                  style={{
+                                    background: 'var(--brand-soft)',
+                                    color: 'var(--brand)',
+                                    borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
+                                  }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRemarkTarget(o);
+                                  }}
+                                >
+                                  <MessageSquarePlus size={11} /> Remark
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
                         ))
                       )}
                     </div>
@@ -1844,6 +1926,20 @@ export default function Dashboard() {
           if (gateTarget?.id) {
             move.mutate({ id: gateTarget.id, ...payload });
           }
+        }}
+      />
+
+      <OpportunityRemarkModal
+        opportunity={remarkTarget}
+        onClose={() => setRemarkTarget(null)}
+        onSaved={(updated) => {
+          if (selected?.id && updated?.id === selected.id) {
+            setSelected((prev: any) => (prev ? { ...prev, ...updated } : updated));
+          }
+        }}
+        onOpenDetail={(opp) => {
+          setSelected(opp);
+          setDrawerOpen(true);
         }}
       />
 

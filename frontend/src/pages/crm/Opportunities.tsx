@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Calendar, CheckSquare, Columns3, FileCheck2, FileText, Handshake, LayoutList, Lock,
-  MoreHorizontal, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingCart, Sparkles, X,
+  MessageSquarePlus, MessageSquareText, MoreHorizontal, PauseCircle, PlayCircle, Plus, RotateCcw,
+  ShoppingCart, Sparkles, X,
 } from 'lucide-react';
 import { api, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { RESOURCES } from '@/lib/resources';
+import { RESOURCES, type Column } from '@/lib/resources';
 import {
   ACTIVITY_STATUS_OPTIONS,
   ERP_PIPELINE_STAGES,
@@ -20,12 +21,13 @@ import {
   type GateTransitionPayload,
   StageTransitionModal,
 } from '@/components/crm/StageTransitionModal';
+import { OpportunityRemarkModal } from '@/components/crm/OpportunityRemarkModal';
 import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { EntityIntelligencePanel } from '@/components/ai/EntityIntelligencePanel';
 import { RecordTimeline } from '@/components/productivity/RecordTimeline';
 import { Avatar, Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
-import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
+import { fmtDate, fmtDateTime, inr, inrShort, titleCase } from '@/lib/format';
 
 export default function Opportunities() {
   const { me, can } = useAuth();
@@ -71,6 +73,9 @@ export default function Opportunities() {
   const [holdReasonInput, setHoldReasonInput] = useState('');
   const [activityDraft, setActivityDraft] = useState('');
   const [followUpDraft, setFollowUpDraft] = useState('');
+
+  // Quick Remark modal (card / list / detail)
+  const [remarkTarget, setRemarkTarget] = useState<any | null>(null);
 
   const deepLinkOpp = useQuery({
     queryKey: ['opportunities', 'detail', routeOppId],
@@ -341,6 +346,50 @@ export default function Opportunities() {
     ?? stages.find((s) => s.stage === 'final_approval')?.items?.[0]?.id
     ?? null;
   const listRows = table.data?.data ?? [];
+  const canWriteOpp = can('opportunities:write');
+
+  const listColumns: Column[] = [
+    ...RESOURCES.opportunities.columns.slice(0, 7),
+    {
+      key: 'latest_remark',
+      label: 'Latest Remark',
+      width: '210px',
+      render: (row: any) => {
+        const text = String(row.latest_remark ?? row.remarks ?? '').trim();
+        if (!text) {
+          return canWriteOpp ? (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-[12px] font-medium hover:underline"
+              style={{ color: 'var(--brand)' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setRemarkTarget(row);
+              }}
+            >
+              <MessageSquarePlus size={12} /> Add remark
+            </button>
+          ) : (
+            <span className="muted">—</span>
+          );
+        }
+        return (
+          <div
+            className="max-w-[210px]"
+            title={row.latest_remark_at ? `${text}\nUpdated ${fmtDateTime(row.latest_remark_at)}` : text}
+          >
+            <div className="text-[12px] line-clamp-2 leading-snug" style={{ color: 'var(--ink-soft)' }}>
+              {text}
+            </div>
+            {row.latest_remark_at ? (
+              <div className="text-[10.5px] muted mono mt-0.5">{fmtDate(row.latest_remark_at)}</div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    ...RESOURCES.opportunities.columns.slice(7),
+  ];
 
   return (
     <div>
@@ -568,6 +617,21 @@ export default function Opportunities() {
                           </div>
                         ) : null}
 
+                        {(o.latest_remark || o.remarks) ? (
+                          <div
+                            className="mt-2.5 rounded-lg px-2.5 py-1.5 text-[11.5px] leading-snug"
+                            style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
+                            title={o.latest_remark_at ? `Updated ${fmtDateTime(o.latest_remark_at)}` : undefined}
+                          >
+                            <div className="flex items-start gap-1.5">
+                              <MessageSquareText size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                              <span className="line-clamp-2" style={{ color: 'var(--ink-soft)' }}>
+                                {o.latest_remark ?? o.remarks}
+                              </span>
+                            </div>
+                          </div>
+                        ) : null}
+
                         <div className="mt-3 flex items-center gap-2">
                           <Avatar name={o.owner_name ?? 'Unassigned'} size={26} />
                           <div className="min-w-0 flex-1">
@@ -581,18 +645,38 @@ export default function Opportunities() {
                           </div>
                         </div>
 
-                        <div className="mt-2.5 pt-2 flex items-center justify-between text-[11px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
-                          <span className="inline-flex items-center gap-1 mono" title="Next Follow-up / Close Date">
-                            <Calendar size={11} />
+                        <div className="mt-2.5 pt-2 flex items-center justify-between gap-2 text-[11px] muted" style={{ borderTop: '1px solid color-mix(in srgb, var(--line) 80%, transparent)' }}>
+                          <span className="inline-flex items-center gap-1 mono truncate" title="Next Follow-up / Close Date">
+                            <Calendar size={11} className="shrink-0" />
                             {o.next_follow_up ? `F/U ${fmtDate(o.next_follow_up)}` : fmtDate(o.expected_close_on ?? o.created_at)}
                           </span>
-                          {o.decision_maker ? (
-                            <span className="truncate max-w-[120px]" title={`Decision maker: ${o.decision_maker}`}>
-                              DM: {o.decision_maker}
-                            </span>
-                          ) : (
-                            <span className="mono">{o.code}</span>
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {canWriteOpp ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors"
+                                style={{
+                                  background: 'var(--brand-soft)',
+                                  color: 'var(--brand)',
+                                  border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)',
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRemarkTarget(o);
+                                }}
+                                title="Update remark without opening details"
+                              >
+                                <MessageSquarePlus size={11} />
+                                {o.latest_remark || o.remarks ? 'Remark' : 'Add remark'}
+                              </button>
+                            ) : o.decision_maker ? (
+                              <span className="truncate max-w-[110px]" title={`Decision maker: ${o.decision_maker}`}>
+                                DM: {o.decision_maker}
+                              </span>
+                            ) : (
+                              <span className="mono">{o.code}</span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -695,41 +779,55 @@ export default function Opportunities() {
 
           <div className="hidden md:block">
             <DataTable
-              columns={RESOURCES.opportunities.columns}
+              columns={listColumns}
               rows={listRows}
               loading={table.isLoading}
               onRowClick={(row) => { setSelected(row); setDrawerOpen(true); }}
-              selectedIds={can('opportunities:write') ? selectedIds : undefined}
-              onToggleSelect={can('opportunities:write') ? toggleSelect : undefined}
-              onToggleSelectAll={can('opportunities:write') ? toggleSelectAll : undefined}
+              selectedIds={canWriteOpp ? selectedIds : undefined}
+              onToggleSelect={canWriteOpp ? toggleSelect : undefined}
+              onToggleSelectAll={canWriteOpp ? toggleSelectAll : undefined}
               isRowSelectable={(row) => !['won', 'lost'].includes(row.stage)}
-              rowActionsLabel={can('opportunities:write') ? 'Stage' : undefined}
+              rowActionsLabel={canWriteOpp ? 'Actions' : undefined}
               renderRowActions={
-                can('opportunities:write')
+                canWriteOpp
                   ? (row) => {
                       const closed = ['won', 'lost'].includes(row.stage);
-                      if (closed) {
-                        return (
-                          <span className="inline-flex items-center gap-1 text-[11px] muted">
-                            <Lock size={11} /> {opportunityStageLabel(row.stage, true)}
-                          </span>
-                        );
-                      }
                       return (
-                        <select
-                          aria-label={`Change stage for ${row.name}`}
-                          className="select h-7 px-2 text-[11.5px]"
-                          style={{ minWidth: 165, width: 'auto' }}
-                          value={row.stage}
-                          disabled={move.isPending}
-                          onChange={(e) => requestStageTransition(row, e.target.value)}
-                        >
-                          {ERP_PIPELINE_STAGES.map((st) => (
-                            <option key={st.key} value={st.key}>
-                              {st.num ? `${st.num}. ` : ''}{st.shortLabel} ({st.probability}%)
-                            </option>
-                          ))}
-                        </select>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            className="btn btn-sm h-7 px-2 text-[11.5px]"
+                            style={{
+                              background: 'var(--brand-soft)',
+                              color: 'var(--brand)',
+                              borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
+                            }}
+                            onClick={() => setRemarkTarget(row)}
+                            title="Update remark"
+                          >
+                            <MessageSquarePlus size={12} /> Remark
+                          </button>
+                          {closed ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] muted">
+                              <Lock size={11} /> {opportunityStageLabel(row.stage, true)}
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Change stage for ${row.name}`}
+                              className="select h-7 px-2 text-[11.5px]"
+                              style={{ minWidth: 155, width: 'auto' }}
+                              value={row.stage}
+                              disabled={move.isPending}
+                              onChange={(e) => requestStageTransition(row, e.target.value)}
+                            >
+                              {ERP_PIPELINE_STAGES.map((st) => (
+                                <option key={st.key} value={st.key}>
+                                  {st.num ? `${st.num}. ` : ''}{st.shortLabel} ({st.probability}%)
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       );
                     }
                   : undefined
@@ -784,12 +882,40 @@ export default function Opportunities() {
                       {o.probability ?? 0}% · {fmtDate(o.next_follow_up ?? o.expected_close_on ?? o.created_at)}
                     </span>
                   </div>
-                  {o.activity_status ? (
-                    <div className="mt-1.5 flex items-center gap-2 text-[11.5px]">
-                      <Badge value={o.activity_status} />
-                      {o.next_step ? <span className="muted truncate">{o.next_step}</span> : null}
+                  {(o.latest_remark || o.remarks) ? (
+                    <div
+                      className="mt-2 rounded-lg px-2.5 py-1.5 text-[11.5px] flex items-start gap-1.5"
+                      style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}
+                    >
+                      <MessageSquareText size={12} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                      <span className="line-clamp-2" style={{ color: 'var(--ink-soft)' }}>
+                        {o.latest_remark ?? o.remarks}
+                      </span>
                     </div>
                   ) : null}
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {o.activity_status ? <Badge value={o.activity_status} /> : null}
+                      {o.next_step ? <span className="muted truncate">{o.next_step}</span> : null}
+                    </div>
+                    {canWriteOpp ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm h-7 px-2 text-[11px] shrink-0"
+                        style={{
+                          background: 'var(--brand-soft)',
+                          color: 'var(--brand)',
+                          borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRemarkTarget(o);
+                        }}
+                      >
+                        <MessageSquarePlus size={11} /> Remark
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 );
               })
@@ -1011,6 +1137,46 @@ export default function Opportunities() {
                       </div>
                     ) : null}
 
+                    {/* Latest Remark Quick Summary inside Details */}
+                    <div className="pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="text-[11.5px] uppercase tracking-wider muted font-semibold flex items-center gap-1.5">
+                          <MessageSquareText size={12} /> Latest Remark
+                        </div>
+                        {canWriteOpp ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm h-7 px-2.5 text-[11.5px]"
+                            style={{
+                              background: 'var(--brand-soft)',
+                              color: 'var(--brand)',
+                              borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
+                            }}
+                            onClick={() => setRemarkTarget(selected)}
+                          >
+                            <MessageSquarePlus size={12} /> Update remark
+                          </button>
+                        ) : null}
+                      </div>
+                      {(selected.latest_remark || selected.remarks) ? (
+                        <div
+                          className="rounded-lg px-3 py-2 text-[12.5px] whitespace-pre-wrap"
+                          style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink-soft)' }}
+                        >
+                          {selected.latest_remark ?? selected.remarks}
+                          {(selected.latest_remark_at || selected.remarks_updated_at) ? (
+                            <div className="text-[11px] muted mono mt-1">
+                              Updated {fmtDateTime(selected.latest_remark_at ?? selected.remarks_updated_at)}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="text-[12px] muted">
+                          No remarks logged yet. Click &ldquo;Update remark&rdquo; to record your latest discussion.
+                        </div>
+                      )}
+                    </div>
+
                     {/* Commercial Breakdown Summary */}
                     <div className="pt-3 grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11.5px]" style={{ borderTop: '1px solid var(--line)' }}>
                       <div>
@@ -1117,6 +1283,21 @@ export default function Opportunities() {
           } else if (gateTarget.id) {
             move.mutate({ id: gateTarget.id, ...payload });
           }
+        }}
+      />
+
+      {/* Quick Remark Update Modal */}
+      <OpportunityRemarkModal
+        opportunity={remarkTarget}
+        onClose={() => setRemarkTarget(null)}
+        onSaved={(updated) => {
+          if (selected?.id && updated?.id === selected.id) {
+            setSelected((prev: any) => (prev ? { ...prev, ...updated } : updated));
+          }
+        }}
+        onOpenDetail={(opp) => {
+          setSelected(opp);
+          setDrawerOpen(true);
         }}
       />
 

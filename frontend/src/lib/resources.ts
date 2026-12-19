@@ -26,6 +26,7 @@ export interface Column {
   subKey?: string;
   align?: 'left' | 'right';
   width?: string;
+  render?: (row: any) => any;
 }
 
 export interface Filter {
@@ -360,6 +361,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { name: 'partner_share_notes', label: 'Partner implementation scope', type: 'text', full: true },
       { name: 'product_interest', label: 'Modules / Products', type: 'tags', full: true },
       { name: 'next_step', label: 'Next step', type: 'text', full: true },
+      { name: 'remarks', label: 'Latest remark', type: 'textarea', full: true, placeholder: 'Latest discussion summary, customer update, or remark…' },
     ],
   },
 

@@ -23,6 +23,7 @@ interface Props {
 }
 
 function cellValue(row: any, col: Column) {
+  if (col.render) return col.render(row);
   const raw = row[col.key];
   switch (col.type) {
     case 'money':

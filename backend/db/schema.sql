@@ -358,6 +358,8 @@ CREATE TABLE IF NOT EXISTS opportunities (
   product_interest     text[] NOT NULL DEFAULT '{}',
   competitors          text,
   next_step            text,
+  remarks              text,
+  remarks_updated_at   timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id, code)

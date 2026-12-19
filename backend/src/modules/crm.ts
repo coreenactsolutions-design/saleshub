@@ -1048,7 +1048,25 @@ router.get(
   asyncHandler(async (req, res) => {
     const rows = await query(
       `SELECT o.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name,
-              u.full_name AS owner_name, p.name AS partner_name
+              u.full_name AS owner_name, p.name AS partner_name,
+              COALESCE(
+                NULLIF(TRIM(o.remarks), ''),
+                (SELECT NULLIF(TRIM(COALESCE(act.notes, '')), '')
+                   FROM activities act
+                  WHERE act.tenant_id = o.tenant_id AND act.opportunity_id = o.id
+                    AND NULLIF(TRIM(COALESCE(act.notes, '')), '') IS NOT NULL
+                  ORDER BY act.created_at DESC
+                  LIMIT 1)
+              ) AS latest_remark,
+              COALESCE(
+                o.remarks_updated_at,
+                (SELECT act.created_at
+                   FROM activities act
+                  WHERE act.tenant_id = o.tenant_id AND act.opportunity_id = o.id
+                    AND NULLIF(TRIM(COALESCE(act.notes, '')), '') IS NOT NULL
+                  ORDER BY act.created_at DESC
+                  LIMIT 1)
+              ) AS latest_remark_at
          FROM opportunities o
          LEFT JOIN accounts a ON a.id = o.account_id
          LEFT JOIN leads l ON l.id = o.lead_id
@@ -1238,15 +1256,33 @@ router.use(
       closure_doc_name: 'text', closure_doc_url: 'text',
       source: 'text', partner_id: 'uuid', partner_share_pct: 'number', partner_share_notes: 'text',
       product_interest: 'array', competitors: 'text',
-      next_step: 'text', currency: 'text',
+      next_step: 'text', remarks: 'text', currency: 'text',
     },
-    searchColumns: ['code', 'name', 'competitors', 'erp_product', 'industry', 'decision_maker'],
+    searchColumns: ['code', 'name', 'competitors', 'erp_product', 'industry', 'decision_maker', 'remarks'],
     filterColumns: ['stage', 'opportunity_status', 'activity_status', 'erp_product', 'opportunity_type', 'industry', 'owner_id', 'account_id', 'source', 'partner_id'],
     sortable: ['created_at', 'amount', 'expected_close_on', 'next_follow_up', 'closed_on', 'stage', 'opportunity_status'],
     defaultSort: 'created_at desc',
     select: `t.*, a.legal_name AS account_name, COALESCE(a.legal_name, l.company_name) AS prospect_name, u.full_name AS owner_name,
              p.name AS partner_name,
-             (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name`,
+             (SELECT c.first_name || ' ' || COALESCE(c.last_name,'') FROM contacts c WHERE c.id = t.contact_id) AS contact_name,
+             COALESCE(
+               NULLIF(TRIM(t.remarks), ''),
+               (SELECT NULLIF(TRIM(COALESCE(act.notes, '')), '')
+                  FROM activities act
+                 WHERE act.tenant_id = t.tenant_id AND act.opportunity_id = t.id
+                   AND NULLIF(TRIM(COALESCE(act.notes, '')), '') IS NOT NULL
+                 ORDER BY act.created_at DESC
+                 LIMIT 1)
+             ) AS latest_remark,
+             COALESCE(
+               t.remarks_updated_at,
+               (SELECT act.created_at
+                  FROM activities act
+                 WHERE act.tenant_id = t.tenant_id AND act.opportunity_id = t.id
+                   AND NULLIF(TRIM(COALESCE(act.notes, '')), '') IS NOT NULL
+                 ORDER BY act.created_at DESC
+                 LIMIT 1)
+             ) AS latest_remark_at`,
     joins: 'LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN users u ON u.id = t.owner_id LEFT JOIN partners p ON p.id = t.partner_id',
     beforeCreate: async (data, ctx, client) => {
       const stage = String(data.stage || 'new_opportunity');
@@ -1511,6 +1547,170 @@ router.patch(
       changes: { opportunityStatus: oppStatus, activityStatus, holdReason },
     });
     res.json({ data: res2[0] });
+  }),
+);
+
+router.patch(
+  '/opportunities/:id/remark',
+  requirePermission('opportunities:write'),
+  asyncHandler(async (req, res) => {
+    const body = req.body ?? {};
+    const remark = String(body.remark ?? body.remarks ?? '').trim();
+    if (!remark) {
+      throw badRequest('Remark text is required');
+    }
+    if (remark.length > 4000) {
+      throw badRequest('Remark must be 4000 characters or less');
+    }
+
+    const rawType = String(body.type ?? 'note').trim().toLowerCase();
+    const allowedTypes = new Set(['note', 'call', 'meeting', 'email', 'whatsapp', 'demo', 'follow_up']);
+    const actType = allowedTypes.has(rawType) ? rawType : 'note';
+    const channelMap: Record<string, string> = {
+      note: 'note',
+      call: 'phone',
+      meeting: 'meeting',
+      email: 'email',
+      whatsapp: 'whatsapp',
+      demo: 'teams',
+      follow_up: 'phone',
+    };
+    const channel = channelMap[actType] ?? 'note';
+
+    const activityStatus = body.activityStatus ?? body.activity_status;
+    const rawFollowUp = body.nextFollowUp ?? body.next_follow_up;
+    const nextFollowUp =
+      rawFollowUp === undefined
+        ? undefined
+        : rawFollowUp === null || String(rawFollowUp).trim() === ''
+          ? null
+          : String(rawFollowUp).trim().slice(0, 10);
+    if (nextFollowUp && !/^\d{4}-\d{2}-\d{2}$/.test(nextFollowUp)) {
+      throw badRequest('Next follow-up date must be in YYYY-MM-DD format');
+    }
+    const nextStep =
+      body.nextStep !== undefined || body.next_step !== undefined
+        ? String(body.nextStep ?? body.next_step ?? '').trim() || null
+        : undefined;
+
+    const result = await withTransaction(async (client) => {
+      const oppRes = await client.query<any>(
+        'SELECT * FROM opportunities WHERE tenant_id = $1 AND id = $2 FOR UPDATE',
+        [req.ctx.tenantId, req.params.id],
+      );
+      const opp = oppRes.rows[0];
+      if (!opp) throw notFound('Opportunity not found');
+
+      const isClosed = opp.stage === 'won' || opp.stage === 'lost';
+      const nextActStatus = !isClosed && activityStatus ? String(activityStatus) : null;
+      const shouldUpdateFollowUp = !isClosed && nextFollowUp !== undefined;
+      const shouldUpdateNextStep = !isClosed && nextStep !== undefined;
+
+      const updatedRes = await client.query<any>(
+        `UPDATE opportunities
+            SET remarks = $3,
+                remarks_updated_at = now(),
+                activity_status = COALESCE($4, activity_status),
+                next_follow_up = CASE WHEN $5::boolean THEN $6::date ELSE next_follow_up END,
+                next_step = CASE WHEN $7::boolean THEN $8 ELSE next_step END,
+                updated_at = now()
+          WHERE tenant_id = $1 AND id = $2
+          RETURNING *`,
+        [
+          req.ctx.tenantId,
+          opp.id,
+          remark,
+          nextActStatus,
+          shouldUpdateFollowUp,
+          nextFollowUp ?? null,
+          shouldUpdateNextStep,
+          nextStep ?? null,
+        ],
+      );
+      const updatedOpp = updatedRes.rows[0];
+
+      // Log into timeline activities so Timeline, AI Intelligence, and AI Follow-up Email stay in sync
+      const actCode = await nextCode(req.ctx.tenantId, 'activity', client);
+      const subjectLabelMap: Record<string, string> = {
+        note: 'Remark updated',
+        call: 'Call remark',
+        meeting: 'Meeting remark',
+        email: 'Email remark',
+        whatsapp: 'WhatsApp remark',
+        demo: 'Demo remark',
+        follow_up: 'Follow-up remark',
+      };
+      const subjectBase = subjectLabelMap[actType] ?? 'Remark updated';
+      const shortSnippet = remark.length > 90 ? `${remark.slice(0, 87)}…` : remark;
+      const actSubject = `${subjectBase}: ${shortSnippet}`;
+
+      const actRes = await client.query<any>(
+        `INSERT INTO activities
+           (tenant_id, code, type, channel, direction, subject, notes, due_at, completed_at,
+            duration_mins, priority, status, next_action, next_follow_up_at,
+            visibility, owner_id, created_by, account_id, contact_id, opportunity_id)
+         VALUES ($1,$2,$3,$4,'outgoing',$5,$6,now(),now(),0,'medium','done',$7,$8,'tenant',$9,$10,$11,$12,$13)
+         RETURNING *`,
+        [
+          req.ctx.tenantId,
+          actCode,
+          actType,
+          channel,
+          actSubject.slice(0, 240),
+          remark,
+          shouldUpdateNextStep ? nextStep : null,
+          shouldUpdateFollowUp && nextFollowUp ? new Date(`${nextFollowUp}T09:00:00Z`).toISOString() : null,
+          req.ctx.userId,
+          req.ctx.userId,
+          opp.account_id ?? null,
+          opp.contact_id ?? null,
+          opp.id,
+        ],
+      );
+      const activity = actRes.rows[0];
+
+      await client.query(
+        `INSERT INTO activity_links (tenant_id, activity_id, entity_type, entity_id)
+         VALUES ($1,$2,'opportunity',$3) ON CONFLICT DO NOTHING`,
+        [req.ctx.tenantId, activity.id, opp.id],
+      );
+
+      await recordAudit(
+        {
+          tenantId: req.ctx.tenantId,
+          userId: req.ctx.userId,
+          userName: req.ctx.userName,
+          entity: 'opportunities',
+          entityId: opp.id,
+          action: 'remark_update',
+          summary: `${opp.code} remark updated: ${shortSnippet}`,
+          changes: {
+            type: actType,
+            remark: shortSnippet,
+            activityStatus: nextActStatus ?? undefined,
+            nextFollowUp: shouldUpdateFollowUp ? nextFollowUp : undefined,
+          },
+        },
+        client,
+      );
+
+      return {
+        ...updatedOpp,
+        latest_remark: updatedOpp.remarks,
+        latest_remark_at: updatedOpp.remarks_updated_at,
+        activity,
+      };
+    });
+
+    emitIntelligenceEvent({
+      tenantId: req.ctx.tenantId,
+      event: 'opportunity_remark_updated',
+      entityType: 'opportunity',
+      entityId: result.id,
+      actorId: req.ctx.userId,
+    });
+
+    res.json({ data: result });
   }),
 );
 

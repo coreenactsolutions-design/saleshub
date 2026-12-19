@@ -1836,6 +1836,8 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
     ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS signed_agreement_ref text;
     ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closure_doc_name text;
     ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS closure_doc_url text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS remarks text;
+    ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS remarks_updated_at timestamptz;
 
     ALTER TABLE opportunities DROP CONSTRAINT IF EXISTS opportunities_stage_check;
     ALTER TABLE opportunities ADD CONSTRAINT opportunities_stage_check CHECK (
