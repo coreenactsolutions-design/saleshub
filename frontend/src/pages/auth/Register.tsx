@@ -112,7 +112,7 @@ export default function Register() {
       style={{ background: 'var(--paper)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
     >
       {/* Left Brand & Rollout Steps */}
-      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between p-10 xl:p-12" style={{ background: '#171614', color: '#F7F4EE' }}>
+      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between p-10 xl:p-12" style={{ background: '#161D26', color: '#F1F5F9' }}>
         <div className="absolute inset-0 opacity-75">
           <ServiceHubHeroCanvas playing activeChapter={2} />
         </div>
@@ -136,24 +136,24 @@ export default function Register() {
           </div>
           <h2
             className="text-3xl xl:text-4xl leading-[1.08] font-bold"
-            style={{ fontFamily: 'var(--display)', color: '#F7F4EE', textWrap: 'balance' }}
+            style={{ fontFamily: 'var(--display)', color: '#F1F5F9', textWrap: 'balance' }}
           >
             Start your 14-day Flo360 free trial.
           </h2>
-          <p className="mt-4 text-sm leading-relaxed" style={{ color: '#D4CEC3' }}>
+          <p className="mt-4 text-sm leading-relaxed" style={{ color: '#94A3B8' }}>
             Every new workspace unlocks 14 days of Professional features — including Google Sheets two-way sync, GST billing, and flo AI — with plans starting at {formatRupees(catalog.startingPrice)}/user/month.
           </p>
 
           <div className="mt-7 space-y-3">
             {[
-              { step: '01', title: 'Select your target plan', desc: 'Pick Starter, Growth, Professional, or Enterprise — switch anytime before billing starts.', badgeBg: '#5B3DF5', badgeFg: '#FFFFFF' },
-              { step: '02', title: 'Workspace provisioning & approval', desc: 'Your isolated multi-tenant workspace is provisioned with default roles and 14-day trial entitlements.', badgeBg: '#BE2476', badgeFg: '#FFFFFF' },
-              { step: '03', title: 'Sign in & run live sales operations', desc: 'Import leads, sync Google Sheets, generate GST invoices, and automate follow-ups.', badgeBg: '#DC4A25', badgeFg: '#FFFFFF' },
+              { step: '01', title: 'Select your target plan', desc: 'Pick Starter, Growth, Professional, or Enterprise — switch anytime before billing starts.', badgeBg: '#0A88FA', badgeFg: '#FFFFFF' },
+              { step: '02', title: 'Workspace provisioning & approval', desc: 'Your isolated multi-tenant workspace is provisioned with default roles and 14-day trial entitlements.', badgeBg: '#72C55A', badgeFg: '#FFFFFF' },
+              { step: '03', title: 'Sign in & run live sales operations', desc: 'Import leads, sync Google Sheets, generate GST invoices, and automate follow-ups.', badgeBg: '#C800F5', badgeFg: '#FFFFFF' },
             ].map((item) => (
               <div
                 key={item.step}
                 className="rounded-xl p-3.5 flex items-start gap-3"
-                style={{ background: 'rgba(247,244,238,0.05)', border: '1px solid rgba(247,244,238,0.12)' }}
+                style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}
               >
                 <span
                   className="px-2 py-0.5 rounded-md text-[11px] font-bold font-mono shrink-0"
@@ -162,8 +162,8 @@ export default function Register() {
                   {item.step}
                 </span>
                 <div>
-                  <div className="text-[13.5px] font-semibold" style={{ color: '#F7F4EE' }}>{item.title}</div>
-                  <div className="text-xs mt-0.5" style={{ color: '#C8C0B2' }}>{item.desc}</div>
+                  <div className="text-[13.5px] font-semibold" style={{ color: '#F1F5F9' }}>{item.title}</div>
+                  <div className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{item.desc}</div>
                 </div>
               </div>
             ))}

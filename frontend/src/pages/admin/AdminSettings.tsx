@@ -1,16 +1,17 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ImagePlus, RotateCcw, Sparkles, Upload } from 'lucide-react';
+import { Check, ImagePlus, Palette, RotateCcw, Sparkles, Upload } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
 import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
+import { PALETTE_LIST, normalizePaletteId, type PaletteId } from '@/lib/themePalettes';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 import { formatRupees } from '@/lib/pricing';
 
 export default function AdminSettings() {
-  const { can, refresh, me } = useAuth();
+  const { can, refresh, me, palette, applyPalette } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['admin-settings'], queryFn: () => api<{ data: any }>('/admin/settings') });
@@ -58,6 +59,17 @@ export default function AdminSettings() {
   const setSettingsPatch = (patch: Record<string, any>) => setForm({ ...values, settings: { ...invSettings, ...patch } });
   const previewColor = resolveBrandColor(values.brand_color);
   const previewLogoUrl = resolveCompanyLogoUrl(invSettings);
+  const activePaletteId: PaletteId = normalizePaletteId(invSettings.color_palette ?? palette);
+
+  const handleSelectPalette = (nextPalette: PaletteId, primaryHex: string, name: string) => {
+    applyPalette(nextPalette);
+    setForm({
+      ...values,
+      brand_color: primaryHex,
+      settings: { ...invSettings, color_palette: nextPalette },
+    });
+    push(`Previewing "${name}" palette — click Save changes to apply for everyone in this workspace`);
+  };
 
   const handleLogoUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -205,8 +217,86 @@ export default function AdminSettings() {
                 </div>
                 <div className="hint">Used on Tax Invoices, Proformas, Quotations, BI/GST/Productivity Reports & Customer Portal.</div>
               </div>
+              <div className="sm:col-span-2 pt-2 mt-1" style={{ borderTop: '1px solid var(--line)' }}>
+                <label className="label flex items-center gap-1.5">
+                  <Palette size={13} style={{ color: 'var(--brand)' }} />
+                  Application colour theme palette
+                </label>
+                <div className="grid grid-cols-1 gap-2.5">
+                  {PALETTE_LIST.map((p) => {
+                    const selected = activePaletteId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectPalette(p.id, p.primaryHex, p.name)}
+                        className="text-left rounded-xl p-3 transition-all cursor-pointer"
+                        style={{
+                          background: selected ? 'var(--brand-soft)' : 'var(--surface-2)',
+                          border: selected ? '1.5px solid var(--brand)' : '1px solid var(--line)',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {/* Mini app layout swatch preview */}
+                            <div
+                              className="rounded-lg overflow-hidden shrink-0 border flex"
+                              style={{ width: 48, height: 34, borderColor: 'rgba(15,23,42,0.12)', background: p.preview.canvas }}
+                              aria-hidden="true"
+                            >
+                              <div style={{ width: 12, background: p.preview.sidebar, borderRight: '1px solid rgba(15,23,42,0.08)' }} />
+                              <div className="flex-1 p-1 flex flex-col justify-between">
+                                <div className="h-2.5 rounded-sm" style={{ background: p.preview.primary }} />
+                                <div className="flex gap-1">
+                                  <div className="h-2 flex-1 rounded-sm" style={{ background: p.preview.card }} />
+                                  <div className="h-2 w-2.5 rounded-sm" style={{ background: p.preview.accent }} />
+                                </div>
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-bold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+                                {p.name}
+                                {selected ? <span className="badge badge-brand text-[10px] py-0 px-1.5">Active</span> : null}
+                              </div>
+                              <div className="text-[11.5px] muted leading-snug mt-0.5">{p.description}</div>
+                            </div>
+                          </div>
+                          {selected ? (
+                            <span
+                              className="w-5 h-5 rounded-full grid place-items-center shrink-0 mt-0.5"
+                              style={{ background: 'var(--brand)', color: 'var(--on-violet)' }}
+                            >
+                              <Check size={12} strokeWidth={2.8} />
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 mt-2.5">
+                          {p.swatches.map((sw) => (
+                            <span
+                              key={sw.hex}
+                              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[10.5px] mono font-medium"
+                              style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink-soft)' }}
+                              title={sw.name}
+                            >
+                              <span
+                                className="w-3 h-3 rounded-sm shrink-0 border"
+                                style={{ background: sw.hex, borderColor: 'rgba(15,23,42,0.12)' }}
+                              />
+                              {sw.name}
+                              <span className="opacity-65">{sw.hex}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="hint">
+                  Applies instantaneously across all sections, sidebar, buttons, KPI cards, charts, and invoice branding. Click Save changes to persist for all users.
+                </div>
+              </div>
               <div>
-                <label className="label">Brand colour</label>
+                <label className="label">Brand colour (invoices & accent)</label>
                 <input className="input" type="color" value={previewColor} onChange={(e) => set('brand_color', e.target.value)} style={{ padding: 4 }} />
               </div>
               <div>

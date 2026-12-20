@@ -447,35 +447,35 @@ export default function PricingPage() {
         <div
           className="rounded-2xl p-8 sm:p-10 text-center"
           style={{
-            background: '#171614',
-            color: '#F7F4EE',
-            border: '1px solid #2A2825',
+            background: '#161D26',
+            color: '#F1F5F9',
+            border: '1px solid rgba(255,255,255,0.08)',
           }}
         >
-          <div className="text-[12.5px] font-semibold font-mono uppercase tracking-wider" style={{ color: '#EC63AA' }}>
+          <div className="text-[12.5px] font-semibold font-mono uppercase tracking-wider" style={{ color: '#7DD3FC' }}>
             {catalog.trialDays}-day free trial · Starts at {formatRupees(catalog.startingPrice)}/user/month · No credit card required
           </div>
           <h2
             className="mt-2.5 text-[28px] sm:text-[36px] font-bold tracking-tight"
-            style={{ fontFamily: 'var(--display)', color: '#F7F4EE', textWrap: 'balance' }}
+            style={{ fontFamily: 'var(--display)', color: '#F1F5F9', textWrap: 'balance' }}
           >
             Ready to organise and accelerate your sales team?
           </h2>
-          <p className="mt-3 text-[14.5px] max-w-[54ch] mx-auto" style={{ color: '#D4CEC3' }}>
+          <p className="mt-3 text-[14.5px] max-w-[54ch] mx-auto" style={{ color: '#94A3B8' }}>
             Try Flo360 Professional features free for 14 days, or talk to our team for multi-branch Enterprise onboarding.
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               to={`/register?plan=growth&billing=${billing}`}
               className="btn h-11 px-6 font-semibold"
-              style={{ background: '#9582FF', color: '#120F21', borderColor: '#9582FF' }}
+              style={{ background: 'linear-gradient(135deg, #18B2FF 0%, #0080FF 100%)', color: '#FFFFFF', borderColor: '#0A88FA' }}
             >
               Start free trial <ArrowRight size={15} />
             </Link>
             <Link
               to="/explore/demo?plan=enterprise"
               className="btn h-11 px-6 font-semibold"
-              style={{ background: 'rgba(247,244,238,0.08)', color: '#F7F4EE', borderColor: 'rgba(247,244,238,0.24)' }}
+              style={{ background: 'rgba(255,255,255,0.08)', color: '#F1F5F9', borderColor: 'rgba(255,255,255,0.22)' }}
             >
               Contact sales
             </Link>

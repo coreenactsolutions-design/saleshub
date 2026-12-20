@@ -14,6 +14,7 @@ export interface Field {
   hint?: string;
   placeholder?: string;
   readOnly?: boolean;
+  computed?: (values: Record<string, any>) => any;
 }
 
 export type ColumnType =
@@ -309,9 +310,20 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { name: 'existing_erp', label: 'Existing ERP', type: 'text', placeholder: 'Current software / legacy ERP' },
       { name: 'decision_maker', label: 'Decision Maker', type: 'text', placeholder: 'Final decision authority' },
       { name: 'competitors', label: 'Competitor', type: 'text', placeholder: 'Other vendors involved' },
-      { name: 'amount', label: 'Estimated Deal Value (₹)', type: 'money', hint: 'Auto-calculated if left blank when License + Implementation are filled.' },
       { name: 'license_value', label: 'License Value (₹)', type: 'money' },
       { name: 'implementation_value', label: 'Implementation Value (₹)', type: 'money' },
+      {
+        name: 'amount',
+        label: 'Estimated Deal Value (₹)',
+        type: 'money',
+        readOnly: true,
+        hint: 'Auto-calculated as License Value + Implementation Value.',
+        computed: (v) => {
+          const lic = Number(v.license_value ?? 0) || 0;
+          const impl = Number(v.implementation_value ?? 0) || 0;
+          return Math.round((lic + impl) * 100) / 100;
+        },
+      },
       {
         name: 'stage',
         label: 'Opportunity Stage',

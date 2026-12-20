@@ -448,6 +448,12 @@ async function convertSingleLeadTx(
       : lead.subject || lead.contact_name;
   const oppName = String(opts.opportunityName ?? '').trim() || defaultOppName;
 
+  const hasLic =
+    (opts.licenseValue !== undefined && opts.licenseValue !== null && opts.licenseValue !== '') ||
+    (opts.license_value !== undefined && opts.license_value !== null && opts.license_value !== '');
+  const hasImpl =
+    (opts.implementationValue !== undefined && opts.implementationValue !== null && opts.implementationValue !== '') ||
+    (opts.implementation_value !== undefined && opts.implementation_value !== null && opts.implementation_value !== '');
   const licenseValue = Number(opts.licenseValue ?? opts.license_value ?? 0) || 0;
   const implValue = Number(opts.implementationValue ?? opts.implementation_value ?? 0) || 0;
   const explicitAmt =
@@ -455,10 +461,10 @@ async function convertSingleLeadTx(
       ? Number(opts.amount)
       : null;
   const oppAmount =
-    explicitAmt !== null
-      ? explicitAmt
-      : licenseValue + implValue > 0
-        ? licenseValue + implValue
+    hasLic || hasImpl
+      ? Math.round((licenseValue + implValue) * 100) / 100
+      : explicitAmt !== null
+        ? explicitAmt
         : Number(lead.estimated_value ?? 0);
 
   const rawProb =
@@ -1301,8 +1307,8 @@ router.use(
       }
       const lic = Number(data.license_value ?? 0) || 0;
       const impl = Number(data.implementation_value ?? 0) || 0;
-      if ((data.amount === undefined || Number(data.amount) === 0) && lic + impl > 0) {
-        data.amount = lic + impl;
+      if (data.license_value !== undefined || data.implementation_value !== undefined) {
+        data.amount = Math.round((lic + impl) * 100) / 100;
       }
       if (data.partner_id) {
         const resolved = await resolveTenantPartner(client, ctx.tenantId, data.partner_id, data.partner_share_pct);
@@ -1315,7 +1321,7 @@ router.use(
     },
     beforeUpdate: async (data, existing, ctx, client) => {
       if (existing.stage === 'won' || existing.stage === 'lost') {
-        const lockedFields = ['stage', 'opportunity_status', 'amount', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
+        const lockedFields = ['stage', 'opportunity_status', 'amount', 'license_value', 'implementation_value', 'probability', 'expected_close_on', 'closed_on', 'account_id'];
         const attemptingLocked = Object.keys(data).some((k) => lockedFields.includes(k));
         if (attemptingLocked) {
           throw conflict(`Closed (${existing.stage}) opportunities are locked. Use the Reopen Deal workflow first.`);
@@ -1367,12 +1373,10 @@ router.use(
       }
       const nextLic = data.license_value !== undefined ? Number(data.license_value || 0) : Number(existing.license_value || 0);
       const nextImpl = data.implementation_value !== undefined ? Number(data.implementation_value || 0) : Number(existing.implementation_value || 0);
-      if (
-        (data.license_value !== undefined || data.implementation_value !== undefined) &&
-        data.amount === undefined &&
-        nextLic + nextImpl > 0
-      ) {
-        data.amount = nextLic + nextImpl;
+      const licChanged = data.license_value !== undefined && nextLic !== Number(existing.license_value || 0);
+      const implChanged = data.implementation_value !== undefined && nextImpl !== Number(existing.implementation_value || 0);
+      if (licChanged || implChanged || nextLic + nextImpl > 0) {
+        data.amount = Math.round((nextLic + nextImpl) * 100) / 100;
       }
       return data;
     },

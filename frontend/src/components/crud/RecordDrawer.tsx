@@ -41,6 +41,23 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
     mutationFn: async () => {
       const payload: Record<string, any> = {};
       config.fields.forEach((f) => {
+        if (f.computed) {
+          const computedVal = f.computed(values);
+          if (computedVal !== '' && computedVal !== undefined) {
+            // Preserve existing legacy amount when editing an opportunity whose license & implementation are both 0 and untouched
+            const unchangedLegacyAmount =
+              isEdit &&
+              config.key === 'opportunities' &&
+              f.name === 'amount' &&
+              Number(values.license_value ?? 0) === 0 &&
+              Number(values.implementation_value ?? 0) === 0 &&
+              Number(record?.license_value ?? 0) === 0 &&
+              Number(record?.implementation_value ?? 0) === 0 &&
+              Number(record?.amount ?? 0) > 0;
+            payload[f.name] = unchangedLegacyAmount ? Number(record.amount) : computedVal;
+          }
+          return;
+        }
         const v = values[f.name];
         if (v === '' || v === undefined) return;
         payload[f.name] = v;
@@ -134,20 +151,45 @@ export function RecordDrawer({ config, record, open, onClose, extra, onSaved, re
           ) : null}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5">
-            {config.fields.map((field) => (
-              <div key={field.name} className={field.full ? 'sm:col-span-2' : undefined}>
-                <label className="label" htmlFor={`f-${field.name}`}>
-                  {field.label}
-                  {field.required ? <span style={{ color: 'var(--danger)' }}> *</span> : null}
-                </label>
-                <FieldInput
-                  field={field}
-                  value={values[field.name]}
-                  onChange={(v) => setValues((prev) => ({ ...prev, [field.name]: v }))}
-                />
-                {field.hint && field.type !== 'bool' ? <div className="hint">{field.hint}</div> : null}
-              </div>
-            ))}
+            {config.fields.map((field) => {
+              const displayValue = field.computed
+                ? (() => {
+                    const comp = field.computed(values);
+                    const showLegacyAmount =
+                      isEdit &&
+                      config.key === 'opportunities' &&
+                      field.name === 'amount' &&
+                      Number(values.license_value ?? 0) === 0 &&
+                      Number(values.implementation_value ?? 0) === 0 &&
+                      Number(record?.license_value ?? 0) === 0 &&
+                      Number(record?.implementation_value ?? 0) === 0 &&
+                      Number(record?.amount ?? 0) > 0;
+                    return showLegacyAmount ? Number(record.amount) : comp;
+                  })()
+                : values[field.name];
+              return (
+                <div key={field.name} className={field.full ? 'sm:col-span-2' : undefined}>
+                  <label className="label" htmlFor={`f-${field.name}`}>
+                    {field.label}
+                    {field.required ? <span style={{ color: 'var(--danger)' }}> *</span> : null}
+                  </label>
+                  <FieldInput
+                    field={field}
+                    value={displayValue}
+                    onChange={(v) => setValues((prev) => {
+                      const next = { ...prev, [field.name]: v };
+                      config.fields.forEach((cf) => {
+                        if (cf.computed) {
+                          next[cf.name] = cf.computed(next);
+                        }
+                      });
+                      return next;
+                    })}
+                  />
+                  {field.hint && field.type !== 'bool' ? <div className="hint">{field.hint}</div> : null}
+                </div>
+              );
+            })}
           </div>
 
           {extra ? <div className="mt-6">{extra}</div> : null}

@@ -22,6 +22,9 @@ export function FieldInput({
   field: Field; value: any; onChange: (v: any) => void;
 }) {
   const { data: refOptions, isLoading } = useRefOptions(field.type === 'ref' ? field.ref : undefined);
+  const roStyle = field.readOnly
+    ? { background: 'var(--surface-3)', color: 'var(--ink)', cursor: 'not-allowed', fontWeight: 600 }
+    : undefined;
 
   switch (field.type) {
     case 'textarea':
@@ -30,12 +33,20 @@ export function FieldInput({
           className="textarea"
           value={value ?? ''}
           placeholder={field.placeholder}
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value)}
         />
       );
     case 'select':
       return (
-        <select className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+        <select
+          className="select"
+          value={value ?? ''}
+          disabled={field.readOnly}
+          style={roStyle}
+          onChange={(e) => onChange(e.target.value)}
+        >
           <option value="">Select…</option>
           {field.options?.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
@@ -48,7 +59,8 @@ export function FieldInput({
           className="select"
           value={value ?? ''}
           onChange={(e) => onChange(e.target.value || null)}
-          disabled={isLoading}
+          disabled={isLoading || field.readOnly}
+          style={roStyle}
         >
           <option value="">{isLoading ? 'Loading…' : 'Select…'}</option>
           {refOptions?.map((o) => (
@@ -62,6 +74,7 @@ export function FieldInput({
           <input
             type="checkbox"
             checked={Boolean(value)}
+            disabled={field.readOnly}
             onChange={(e) => onChange(e.target.checked)}
             style={{ width: 16, height: 16, accentColor: 'var(--brand)' }}
           />
@@ -74,6 +87,8 @@ export function FieldInput({
           className="input"
           value={Array.isArray(value) ? value.join(', ') : value ?? ''}
           placeholder="Comma separated, e.g. ERP licence, AMC"
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
         />
       );
@@ -83,6 +98,8 @@ export function FieldInput({
           className="input"
           type="date"
           value={value ? String(value).slice(0, 10) : ''}
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value)}
         />
       );
@@ -92,16 +109,20 @@ export function FieldInput({
           className="input"
           type="number"
           value={value ?? ''}
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         />
       );
     case 'money':
       return (
         <input
-          className="input"
+          className="input mono tabular-nums"
           type="number"
           step="0.01"
           value={value ?? ''}
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         />
       );
@@ -111,6 +132,8 @@ export function FieldInput({
           className="input"
           value={value ?? ''}
           placeholder={field.placeholder}
+          readOnly={field.readOnly}
+          style={roStyle}
           onChange={(e) => onChange(e.target.value)}
         />
       );

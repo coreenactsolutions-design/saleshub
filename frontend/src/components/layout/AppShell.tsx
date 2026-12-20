@@ -993,19 +993,18 @@ export function AppShell() {
           {!isSidebarCollapsed ? (
             <div className="sidebar-callout">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)' }}>
+                <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)', color: 'var(--on-hero)' }}>
                   Priority deal
                 </div>
                 <button
                   type="button"
-                  className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-opacity hover:opacity-90"
-                  style={{ background: 'var(--violet)', color: 'var(--on-violet)' }}
+                  className="sidebar-callout-btn px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-opacity hover:opacity-90"
                   onClick={() => { setMobileNavOpen(false); setAssignOpen(true); }}
                 >
                   Assign
                 </button>
               </div>
-              <p className="text-[11.5px] mt-1 leading-snug" style={{ color: 'var(--neutral-data)' }}>
+              <p className="text-[11.5px] mt-1 leading-snug opacity-80" style={{ color: 'var(--on-hero)' }}>
                 Assign a manager to active pipeline deals.
               </p>
             </div>

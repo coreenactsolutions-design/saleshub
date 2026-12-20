@@ -14,6 +14,7 @@ import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
 import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
+import { OverviewDashboard } from '@/components/dashboard/OverviewDashboard';
 import { dateTime, fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 import { ERP_PIPELINE_STAGES, opportunityStageLabel } from '@/lib/erpPipeline';
 import { type GateTarget, type GateTransitionPayload, StageTransitionModal } from '@/components/crm/StageTransitionModal';
@@ -252,7 +253,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<'workday' | 'pipeline' | 'operations'>('workday');
+  const [tab, setTab] = useState<'overview' | 'workday' | 'pipeline' | 'operations'>('overview');
   const [pipelineView, setPipelineView] = useState<'kanban' | 'list'>('kanban');
   const [mobileStage, setMobileStage] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
@@ -278,7 +279,7 @@ export default function Dashboard() {
   const [dueTaskPreview, setDueTaskPreview] = useState<any | null>(null);
   const [remarkTarget, setRemarkTarget] = useState<any | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, dataUpdatedAt } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api<{ data: any }>('/dashboard'),
   });
@@ -527,43 +528,70 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      {/* Top Mode Switcher & Contextual Actions */}
+      {/* Top Greeting & Mode Switcher */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1 p-1 rounded-xl max-w-full overflow-x-auto [-webkit-overflow-scrolling:touch]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-          <button
-            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
-            style={{
-              background: tab === 'workday' ? 'var(--brand)' : 'transparent',
-              color: tab === 'workday' ? 'var(--on-violet)' : 'var(--ink-soft)',
-            }}
-            onClick={() => setTab('workday')}
+        <div className="flex items-center gap-4 flex-wrap min-w-0">
+          <h1
+            className="text-[22px] sm:text-[25px] font-bold tracking-tight m-0 whitespace-nowrap"
+            style={{ fontFamily: 'var(--display)', color: 'var(--ink)' }}
           >
-            <Sparkles size={13} /> My AI Workday
-          </button>
-          <button
-            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap"
-            style={{
-              background: tab === 'pipeline' ? 'var(--brand)' : 'transparent',
-              color: tab === 'pipeline' ? 'var(--on-violet)' : 'var(--ink-soft)',
-            }}
-            onClick={() => setTab('pipeline')}
-          >
-            Pipeline board
-          </button>
-          <button
-            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap"
-            style={{
-              background: tab === 'operations' ? 'var(--brand)' : 'transparent',
-              color: tab === 'operations' ? 'var(--on-violet)' : 'var(--ink-soft)',
-            }}
-            onClick={() => setTab('operations')}
-          >
-            Revenue & operations
-          </button>
+            Welcome back, {firstName}
+          </h1>
+          <div className="flex items-center gap-1 p-1 rounded-xl max-w-full overflow-x-auto [-webkit-overflow-scrolling:touch]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
+            <button
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap"
+              style={{
+                background: tab === 'overview' ? 'var(--hero-gradient)' : 'transparent',
+                color: tab === 'overview' ? 'var(--on-hero)' : 'var(--ink-soft)',
+              }}
+              onClick={() => setTab('overview')}
+            >
+              Overview
+            </button>
+            <button
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5"
+              style={{
+                background: tab === 'workday' ? 'var(--hero-gradient)' : 'transparent',
+                color: tab === 'workday' ? 'var(--on-hero)' : 'var(--ink-soft)',
+              }}
+              onClick={() => setTab('workday')}
+            >
+              <Sparkles size={13} /> My AI Workday
+            </button>
+            <button
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap"
+              style={{
+                background: tab === 'pipeline' ? 'var(--hero-gradient)' : 'transparent',
+                color: tab === 'pipeline' ? 'var(--on-hero)' : 'var(--ink-soft)',
+              }}
+              onClick={() => setTab('pipeline')}
+            >
+              Pipeline board
+            </button>
+            <button
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap"
+              style={{
+                background: tab === 'operations' ? 'var(--hero-gradient)' : 'transparent',
+                color: tab === 'operations' ? 'var(--on-hero)' : 'var(--ink-soft)',
+              }}
+              onClick={() => setTab('operations')}
+            >
+              Revenue &amp; ops
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {tab === 'workday' ? (
+          {tab === 'overview' ? (
+            can('opportunities:write') ? (
+              <button
+                className="btn btn-primary btn-sm whitespace-nowrap"
+                onClick={() => { setSelected(null); setDrawerOpen(true); }}
+              >
+                + New opportunity
+              </button>
+            ) : null
+          ) : tab === 'workday' ? (
             <>
               {can('ai:use') ? (
                 <button
@@ -629,28 +657,30 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* ========================= TAB 1: PERSONAL AI WORKDAY ========================= */}
-      {tab === 'workday' ? (
+      {/* ========================= TAB 0: OVERVIEW (REFERENCE LAYOUT) ========================= */}
+      {tab === 'overview' ? (
+        <OverviewDashboard
+          dashboardData={d}
+          updatedAt={dataUpdatedAt}
+          canCreateDeal={can('opportunities:write')}
+          onNewDeal={() => { setSelected(null); setDrawerOpen(true); }}
+        />
+      ) : tab === 'workday' ? (
         workdayRes.isLoading ? (
           <Spinner label="Building your personalised flo360 workday" />
         ) : (
           <div className="space-y-5">
             {/* Compact Header Summary */}
-            <div className="flex items-baseline justify-between gap-3 flex-wrap">
-              <div>
-                <h1 className="text-[22px] font-semibold tracking-tight" style={{ fontFamily: 'var(--display)' }}>
-                  Welcome back, {firstName}
-                </h1>
-                <p className="text-[13px] muted mt-0.5">
-                  {me?.user?.role_name} · {me?.tenant?.name}
-                  {wd?.workday?.showingWorkspaceScope ? ' · Showing workspace overview' : ' · Personalised to your assigned work'}
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <p className="text-[13px] muted m-0">
+                {me?.user?.role_name} · {me?.tenant?.name}
+                {wd?.workday?.showingWorkspaceScope ? ' · Showing workspace overview' : ' · Personalised to your assigned work'}
+              </p>
               <div className="text-[12px] muted flex items-center gap-3 flex-wrap">
                 <span>
-                  Task origins: <strong style={{ color: 'var(--accent-sky-strong)' }}>{wd?.workday?.taskBreakdown?.ai ?? 0} AI</strong>
+                  Task origins: <strong style={{ color: 'var(--azure)' }}>{wd?.workday?.taskBreakdown?.ai ?? 0} AI</strong>
                   {' · '}
-                  <strong style={{ color: 'var(--warning)' }}>{wd?.workday?.taskBreakdown?.system ?? 0} System</strong>
+                  <strong style={{ color: 'var(--amber-ink)' }}>{wd?.workday?.taskBreakdown?.system ?? 0} System</strong>
                   {' · '}
                   <strong style={{ color: 'var(--ink)' }}>{wd?.workday?.taskBreakdown?.user ?? 0} Manual</strong>
                 </span>

@@ -6,6 +6,7 @@ import {
   api,
   bumpAuthEpoch,
   getAuthEpoch,
+  paletteStore,
   refreshSessionToken,
   registerSessionUpdateHandler,
   registerUnauthorizedHandler,
@@ -13,6 +14,7 @@ import {
   tokenStore,
   type RefreshedSession,
 } from './api';
+import { normalizePaletteId, type PaletteId } from './themePalettes';
 
 export interface UserPreferencesState {
   notifications?: {
@@ -125,6 +127,7 @@ interface AuthState {
   loading: boolean;
   isAuthenticated: boolean;
   theme: 'light' | 'dark';
+  palette: PaletteId;
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
   completeMfaLogin: (challengeToken: string, code: string, tenantId?: string) => Promise<void>;
@@ -136,6 +139,7 @@ interface AuthState {
   refresh: () => Promise<void>;
   toggleTheme: () => void;
   applyTheme: (next: 'light' | 'dark') => void;
+  applyPalette: (next: PaletteId) => void;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -185,6 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [status, setStatus] = useState<AuthStatus>('initializing');
   const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
+  const [palette, setPalette] = useState<PaletteId>(paletteStore.get());
   const tabIdRef = useRef(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -199,9 +204,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-palette', palette);
+  }, [palette]);
+
   const applyTheme = useCallback((next: 'light' | 'dark') => {
     themeStore.set(next);
     setTheme(next);
+  }, []);
+
+  const applyPalette = useCallback((next: PaletteId) => {
+    const normalized = normalizePaletteId(next);
+    paletteStore.set(normalized);
+    setPalette(normalized);
   }, []);
 
   const clearScheduledRefresh = useCallback(() => {
@@ -216,6 +231,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (savedTheme === 'light' || savedTheme === 'dark') {
       themeStore.set(savedTheme);
       setTheme(savedTheme);
+    }
+    const tenantPalette = (nextMe?.tenant as any)?.settings?.color_palette;
+    if (tenantPalette === 'azure' || tenantPalette === 'midnight' || tenantPalette === 'forest') {
+      paletteStore.set(tenantPalette);
+      setPalette(tenantPalette);
     }
   }, []);
 
@@ -637,6 +657,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       isAuthenticated,
       theme,
+      palette,
       can: (permission: string) => canWith(me?.permissions ?? [], permission),
       login,
       completeMfaLogin,
@@ -648,6 +669,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refresh,
       toggleTheme,
       applyTheme,
+      applyPalette,
     }),
     [
       me,
@@ -655,6 +677,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       isAuthenticated,
       theme,
+      palette,
       login,
       completeMfaLogin,
       signup,
@@ -665,6 +688,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refresh,
       toggleTheme,
       applyTheme,
+      applyPalette,
     ],
   );
 

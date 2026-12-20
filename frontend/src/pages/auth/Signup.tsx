@@ -76,7 +76,7 @@ export default function Signup() {
       style={{ background: 'var(--paper)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
     >
       {/* Left Architectural Brand Column */}
-      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between p-10 xl:p-12" style={{ background: '#171614', color: '#F7F4EE' }}>
+      <aside className="hidden lg:flex lg:col-span-5 relative overflow-hidden flex-col justify-between p-10 xl:p-12" style={{ background: '#161D26', color: '#F1F5F9' }}>
         <div className="absolute inset-0 opacity-75">
           <ServiceHubHeroCanvas playing activeChapter={1} />
         </div>
@@ -86,9 +86,9 @@ export default function Signup() {
         />
 
         <div className="relative z-10">
-          <Link to="/login" className="inline-flex flex-col items-start gap-2 no-underline" style={{ color: '#F7F4EE' }}>
+          <Link to="/login" className="inline-flex flex-col items-start gap-2 no-underline" style={{ color: '#F1F5F9' }}>
             <BrandLogo height={34} inverted />
-            <span className="text-[11px] font-mono uppercase tracking-[0.14em]" style={{ color: '#9582FF' }}>
+            <span className="text-[11px] font-mono uppercase tracking-[0.14em]" style={{ color: '#7DD3FC' }}>
               by Coreenact Solutions
             </span>
           </Link>
@@ -100,7 +100,7 @@ export default function Signup() {
           </div>
           <h2
             className="text-3xl xl:text-4xl leading-[1.08] font-bold"
-            style={{ fontFamily: 'var(--display)', color: '#F7F4EE', textWrap: 'balance' }}
+            style={{ fontFamily: 'var(--display)', color: '#F1F5F9', textWrap: 'balance' }}
           >
             Launch your isolated workspace in seconds.
           </h2>

@@ -1,6 +1,9 @@
+import { DEFAULT_PALETTE_ID, normalizePaletteId, type PaletteId } from '@/lib/themePalettes';
+
 const LEGACY_TOKEN_KEY = 'peoplehub.token';
 const LEGACY_SESSION_KEY = 'peoplehub.session.token';
 const THEME_KEY = 'peoplehub.theme';
+const PALETTE_KEY = 'peoplehub.palette';
 
 /**
  * Base URL of the API.
@@ -19,6 +22,7 @@ export const apiBase = (
 let memoryToken: string | null = null;
 let memoryTokenExpiresAt: number | null = null;
 let memoryTheme: 'light' | 'dark' = 'light';
+let memoryPalette: PaletteId = DEFAULT_PALETTE_ID;
 let authEpoch = 0;
 
 export interface RefreshedSession {
@@ -100,6 +104,26 @@ export const themeStore = {
       // Ignore storage restriction errors
     }
     document.documentElement.setAttribute('data-theme', t);
+  },
+};
+
+export const paletteStore = {
+  get: (): PaletteId => {
+    try {
+      return normalizePaletteId(localStorage.getItem(PALETTE_KEY) ?? memoryPalette);
+    } catch {
+      return memoryPalette;
+    }
+  },
+  set: (p: PaletteId) => {
+    const next = normalizePaletteId(p);
+    memoryPalette = next;
+    try {
+      localStorage.setItem(PALETTE_KEY, next);
+    } catch {
+      // Ignore storage restriction errors
+    }
+    document.documentElement.setAttribute('data-palette', next);
   },
 };
 

@@ -157,6 +157,13 @@ function ConvertLeadModal({
     return true;
   })();
 
+  const hasBreakdown = licenseValue !== '' || implementationValue !== '';
+  const computedAmount = hasBreakdown
+    ? Math.round(((Number(licenseValue) || 0) + (Number(implementationValue) || 0)) * 100) / 100
+    : amount !== ''
+      ? Number(amount)
+      : 0;
+
   const convertSingle = useMutation({
     mutationFn: () =>
       api<{ data: any }>(`/leads/${singleLead.id}/convert`, {
@@ -166,9 +173,15 @@ function ConvertLeadModal({
           ...(opportunityName.trim() ? { opportunityName: opportunityName.trim() } : {}),
           ...(erpProduct ? { erpProduct } : {}),
           ...(opportunityType ? { opportunityType } : {}),
-          ...(amount !== '' ? { amount: Number(amount) } : {}),
-          ...(licenseValue !== '' ? { licenseValue: Number(licenseValue) } : {}),
-          ...(implementationValue !== '' ? { implementationValue: Number(implementationValue) } : {}),
+          ...(hasBreakdown
+            ? {
+                licenseValue: Number(licenseValue) || 0,
+                implementationValue: Number(implementationValue) || 0,
+                amount: computedAmount,
+              }
+            : amount !== ''
+              ? { amount: Number(amount) }
+              : {}),
           ...(expectedCloseOn ? { expectedCloseOn } : {}),
           ...(nextFollowUp ? { nextFollowUp } : {}),
           ...(productInterestText.trim() ? { productInterest: productInterestText.trim() } : {}),
@@ -390,20 +403,9 @@ function ConvertLeadModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="label">Estimated Deal Value (₹)</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="Auto or manual"
-                />
-              </div>
-              <div>
                 <label className="label">License Value (₹)</label>
                 <input
-                  className="input"
+                  className="input mono tabular-nums"
                   type="number"
                   min={0}
                   value={licenseValue}
@@ -414,13 +416,30 @@ function ConvertLeadModal({
               <div>
                 <label className="label">Implementation Value (₹)</label>
                 <input
-                  className="input"
+                  className="input mono tabular-nums"
                   type="number"
                   min={0}
                   value={implementationValue}
                   onChange={(e) => setImplementationValue(e.target.value)}
                   placeholder="0"
                 />
+              </div>
+              <div>
+                <label className="label">Estimated Deal Value (₹)</label>
+                <input
+                  className="input mono tabular-nums"
+                  type="number"
+                  readOnly
+                  value={computedAmount}
+                  style={{ background: 'var(--surface-3)', color: 'var(--ink)', cursor: 'not-allowed', fontWeight: 600 }}
+                />
+                <div className="hint">
+                  {hasBreakdown
+                    ? 'License + Implementation'
+                    : Number(amount) > 0
+                      ? 'From lead estimate (auto-updates once License/Impl entered)'
+                      : 'Auto-calculated sum'}
+                </div>
               </div>
             </div>
 
