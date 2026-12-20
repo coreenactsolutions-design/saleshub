@@ -1,9 +1,16 @@
-import { DEFAULT_PALETTE_ID, normalizePaletteId, type PaletteId } from '@/lib/themePalettes';
+import {
+  DEFAULT_PALETTE_ID,
+  normalizePaletteId,
+  sanitizePaletteOverrides,
+  type PaletteId,
+  type PaletteOverrides,
+} from '@/lib/themePalettes';
 
 const LEGACY_TOKEN_KEY = 'peoplehub.token';
 const LEGACY_SESSION_KEY = 'peoplehub.session.token';
 const THEME_KEY = 'peoplehub.theme';
 const PALETTE_KEY = 'peoplehub.palette';
+const PALETTE_OVERRIDES_KEY = 'peoplehub.palette_overrides';
 
 /**
  * Base URL of the API.
@@ -23,6 +30,7 @@ let memoryToken: string | null = null;
 let memoryTokenExpiresAt: number | null = null;
 let memoryTheme: 'light' | 'dark' = 'light';
 let memoryPalette: PaletteId = DEFAULT_PALETTE_ID;
+let memoryPaletteOverrides: PaletteOverrides = {};
 let authEpoch = 0;
 
 export interface RefreshedSession {
@@ -124,6 +132,27 @@ export const paletteStore = {
       // Ignore storage restriction errors
     }
     document.documentElement.setAttribute('data-palette', next);
+  },
+};
+
+export const paletteOverridesStore = {
+  get: (): PaletteOverrides => {
+    try {
+      const raw = localStorage.getItem(PALETTE_OVERRIDES_KEY);
+      if (!raw) return memoryPaletteOverrides;
+      return sanitizePaletteOverrides(JSON.parse(raw));
+    } catch {
+      return memoryPaletteOverrides;
+    }
+  },
+  set: (overrides: PaletteOverrides) => {
+    const clean = sanitizePaletteOverrides(overrides);
+    memoryPaletteOverrides = clean;
+    try {
+      localStorage.setItem(PALETTE_OVERRIDES_KEY, JSON.stringify(clean));
+    } catch {
+      // Ignore storage restriction errors
+    }
   },
 };
 

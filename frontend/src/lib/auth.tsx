@@ -6,6 +6,7 @@ import {
   api,
   bumpAuthEpoch,
   getAuthEpoch,
+  paletteOverridesStore,
   paletteStore,
   refreshSessionToken,
   registerSessionUpdateHandler,
@@ -14,7 +15,15 @@ import {
   tokenStore,
   type RefreshedSession,
 } from './api';
-import { normalizePaletteId, type PaletteId } from './themePalettes';
+import {
+  applyPaletteCssVars,
+  normalizeHex,
+  normalizePaletteId,
+  sanitizePaletteOverrides,
+  type PaletteId,
+  type PaletteOverrides,
+  type SwatchRole,
+} from './themePalettes';
 
 export interface UserPreferencesState {
   notifications?: {
@@ -128,6 +137,7 @@ interface AuthState {
   isAuthenticated: boolean;
   theme: 'light' | 'dark';
   palette: PaletteId;
+  paletteOverrides: PaletteOverrides;
   can: (permission: string) => boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
   completeMfaLogin: (challengeToken: string, code: string, tenantId?: string) => Promise<void>;
@@ -140,6 +150,9 @@ interface AuthState {
   toggleTheme: () => void;
   applyTheme: (next: 'light' | 'dark') => void;
   applyPalette: (next: PaletteId) => void;
+  applyPaletteOverrides: (next: PaletteOverrides) => void;
+  setPaletteSwatch: (paletteId: PaletteId, role: SwatchRole, hex: string) => PaletteOverrides;
+  resetPaletteColors: (paletteId: PaletteId) => PaletteOverrides;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -190,6 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('initializing');
   const [theme, setTheme] = useState<'light' | 'dark'>(themeStore.get());
   const [palette, setPalette] = useState<PaletteId>(paletteStore.get());
+  const [paletteOverrides, setPaletteOverrides] = useState<PaletteOverrides>(() => paletteOverridesStore.get());
   const tabIdRef = useRef(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -206,7 +220,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-palette', palette);
-  }, [palette]);
+    applyPaletteCssVars(palette, theme, paletteOverrides);
+  }, [palette, theme, paletteOverrides]);
 
   const applyTheme = useCallback((next: 'light' | 'dark') => {
     themeStore.set(next);
@@ -218,6 +233,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     paletteStore.set(normalized);
     setPalette(normalized);
   }, []);
+
+  const applyPaletteOverrides = useCallback((next: PaletteOverrides) => {
+    const clean = sanitizePaletteOverrides(next);
+    paletteOverridesStore.set(clean);
+    setPaletteOverrides(clean);
+  }, []);
+
+  const setPaletteSwatch = useCallback((paletteId: PaletteId, role: SwatchRole, hex: string): PaletteOverrides => {
+    const valid = normalizeHex(hex);
+    if (!valid) return paletteOverrides;
+    const next: PaletteOverrides = {
+      ...paletteOverrides,
+      [paletteId]: {
+        ...(paletteOverrides[paletteId] ?? {}),
+        [role]: valid,
+      },
+    };
+    const clean = sanitizePaletteOverrides(next);
+    paletteOverridesStore.set(clean);
+    setPaletteOverrides(clean);
+    return clean;
+  }, [paletteOverrides]);
+
+  const resetPaletteColors = useCallback((paletteId: PaletteId): PaletteOverrides => {
+    const next: PaletteOverrides = { ...paletteOverrides };
+    delete next[paletteId];
+    const clean = sanitizePaletteOverrides(next);
+    paletteOverridesStore.set(clean);
+    setPaletteOverrides(clean);
+    return clean;
+  }, [paletteOverrides]);
 
   const clearScheduledRefresh = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -236,6 +282,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (tenantPalette === 'azure' || tenantPalette === 'midnight' || tenantPalette === 'forest') {
       paletteStore.set(tenantPalette);
       setPalette(tenantPalette);
+    }
+    const tenantOverrides = (nextMe?.tenant as any)?.settings?.palette_overrides;
+    if (tenantOverrides && typeof tenantOverrides === 'object') {
+      const clean = sanitizePaletteOverrides(tenantOverrides);
+      paletteOverridesStore.set(clean);
+      setPaletteOverrides(clean);
     }
   }, []);
 
@@ -658,6 +710,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated,
       theme,
       palette,
+      paletteOverrides,
       can: (permission: string) => canWith(me?.permissions ?? [], permission),
       login,
       completeMfaLogin,
@@ -670,6 +723,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toggleTheme,
       applyTheme,
       applyPalette,
+      applyPaletteOverrides,
+      setPaletteSwatch,
+      resetPaletteColors,
     }),
     [
       me,
@@ -678,6 +734,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated,
       theme,
       palette,
+      paletteOverrides,
       login,
       completeMfaLogin,
       signup,
@@ -689,6 +746,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toggleTheme,
       applyTheme,
       applyPalette,
+      applyPaletteOverrides,
+      setPaletteSwatch,
+      resetPaletteColors,
     ],
   );
 

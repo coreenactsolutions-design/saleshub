@@ -32,8 +32,8 @@ export const CHART_COLORS = [
 ];
 
 function useActiveChartColors(): [string, string, string, string, string] {
-  const { palette, theme } = useAuth();
-  return getPaletteChartColors(palette, theme);
+  const { palette, theme, paletteOverrides } = useAuth();
+  return getPaletteChartColors(palette, theme, paletteOverrides);
 }
 
 function PerformanceTooltip({ active, payload, label, accentColor }: any) {

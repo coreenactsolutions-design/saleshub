@@ -6,16 +6,37 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Badge, Spinner, useToast } from '@/components/ui/Primitives';
 import { COMPANY_DEFAULT_LOGO, CompanyLogoMark, resolveBrandColor, resolveCompanyLogoUrl } from '@/components/ui/CompanyBrand';
-import { PALETTE_LIST, normalizePaletteId, type PaletteId } from '@/lib/themePalettes';
+import {
+  PALETTE_LIST,
+  getPaletteDefinition,
+  hasPaletteOverrides,
+  normalizeHex,
+  normalizePaletteId,
+  sanitizePaletteOverrides,
+  type PaletteId,
+  type PaletteOverrides,
+  type SwatchRole,
+} from '@/lib/themePalettes';
 import { fmtDate, inr, titleCase } from '@/lib/format';
 import { formatRupees } from '@/lib/pricing';
 
 export default function AdminSettings() {
-  const { can, refresh, me, palette, applyPalette } = useAuth();
+  const {
+    can,
+    refresh,
+    me,
+    palette,
+    paletteOverrides,
+    applyPalette,
+    setPaletteSwatch,
+    resetPaletteColors,
+  } = useAuth();
   const { push } = useToast();
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: ['admin-settings'], queryFn: () => api<{ data: any }>('/admin/settings') });
   const [form, setForm] = useState<Record<string, any> | null>(null);
+  const [editingPaletteId, setEditingPaletteId] = useState<PaletteId | null>(null);
+  const [hexDrafts, setHexDrafts] = useState<Record<string, string>>({});
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const save = useMutation({
@@ -60,15 +81,63 @@ export default function AdminSettings() {
   const previewColor = resolveBrandColor(values.brand_color);
   const previewLogoUrl = resolveCompanyLogoUrl(invSettings);
   const activePaletteId: PaletteId = normalizePaletteId(invSettings.color_palette ?? palette);
+  const activeOverrides: PaletteOverrides =
+    invSettings.palette_overrides && typeof invSettings.palette_overrides === 'object'
+      ? sanitizePaletteOverrides(invSettings.palette_overrides)
+      : paletteOverrides;
 
   const handleSelectPalette = (nextPalette: PaletteId, primaryHex: string, name: string) => {
     applyPalette(nextPalette);
     setForm({
       ...values,
       brand_color: primaryHex,
-      settings: { ...invSettings, color_palette: nextPalette },
+      settings: {
+        ...invSettings,
+        color_palette: nextPalette,
+        palette_overrides: activeOverrides,
+      },
     });
     push(`Previewing "${name}" palette — click Save changes to apply for everyone in this workspace`);
+  };
+
+  const handleSwatchColorChange = (targetPalette: PaletteId, role: SwatchRole, hex: string) => {
+    const valid = normalizeHex(hex);
+    if (!valid) return;
+    if (activePaletteId !== targetPalette) {
+      applyPalette(targetPalette);
+    }
+    const nextOverrides = setPaletteSwatch(targetPalette, role, valid);
+    setForm({
+      ...values,
+      ...(role === 'primary' ? { brand_color: valid } : {}),
+      settings: {
+        ...invSettings,
+        color_palette: targetPalette,
+        palette_overrides: nextOverrides,
+      },
+    });
+  };
+
+  const handleResetPalette = (targetPalette: PaletteId, name: string) => {
+    const nextOverrides = resetPaletteColors(targetPalette);
+    const defaultDef = getPaletteDefinition(targetPalette);
+    setHexDrafts((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => {
+        if (k.startsWith(`${targetPalette}:`)) delete next[k];
+      });
+      return next;
+    });
+    setForm({
+      ...values,
+      ...(activePaletteId === targetPalette ? { brand_color: defaultDef.primaryHex } : {}),
+      settings: {
+        ...invSettings,
+        color_palette: activePaletteId,
+        palette_overrides: nextOverrides,
+      },
+    });
+    push(`Reset "${name}" colours to default — click Save changes to persist`);
   };
 
   const handleLogoUpload = (e: ChangeEvent<HTMLInputElement>) => {
@@ -223,21 +292,26 @@ export default function AdminSettings() {
                   Application colour theme palette
                 </label>
                 <div className="grid grid-cols-1 gap-2.5">
-                  {PALETTE_LIST.map((p) => {
+                  {PALETTE_LIST.map((basePalette) => {
+                    const p = getPaletteDefinition(basePalette.id, activeOverrides);
                     const selected = activePaletteId === p.id;
+                    const customized = hasPaletteOverrides(p.id, activeOverrides);
+                    const isEditing = editingPaletteId === p.id;
                     return (
-                      <button
+                      <div
                         key={p.id}
-                        type="button"
-                        onClick={() => handleSelectPalette(p.id, p.primaryHex, p.name)}
-                        className="text-left rounded-xl p-3 transition-all cursor-pointer"
+                        className="rounded-xl p-3 transition-all"
                         style={{
                           background: selected ? 'var(--brand-soft)' : 'var(--surface-2)',
                           border: selected ? '1.5px solid var(--brand)' : '1px solid var(--line)',
                         }}
                       >
                         <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectPalette(p.id, p.primaryHex, p.name)}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                          >
                             {/* Mini app layout swatch preview */}
                             <div
                               className="rounded-lg overflow-hidden shrink-0 border flex"
@@ -254,45 +328,154 @@ export default function AdminSettings() {
                               </div>
                             </div>
                             <div className="min-w-0">
-                              <div className="text-[13px] font-bold flex items-center gap-1.5" style={{ color: 'var(--ink)' }}>
+                              <div className="text-[13px] font-bold flex flex-wrap items-center gap-1.5" style={{ color: 'var(--ink)' }}>
                                 {p.name}
                                 {selected ? <span className="badge badge-brand text-[10px] py-0 px-1.5">Active</span> : null}
+                                {customized ? (
+                                  <span
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
+                                    style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink-soft)' }}
+                                  >
+                                    Custom
+                                  </span>
+                                ) : null}
                               </div>
                               <div className="text-[11.5px] muted leading-snug mt-0.5">{p.description}</div>
                             </div>
-                          </div>
-                          {selected ? (
-                            <span
-                              className="w-5 h-5 rounded-full grid place-items-center shrink-0 mt-0.5"
-                              style={{ background: 'var(--brand)', color: 'var(--on-violet)' }}
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '4px 8px', fontSize: 11 }}
+                              onClick={() => setEditingPaletteId(isEditing ? null : p.id)}
                             >
-                              <Check size={12} strokeWidth={2.8} />
-                            </span>
-                          ) : null}
+                              {isEditing ? 'Done' : 'Edit colours'}
+                            </button>
+                            {selected ? (
+                              <span
+                                className="w-5 h-5 rounded-full grid place-items-center shrink-0"
+                                style={{ background: 'var(--brand)', color: 'var(--on-violet)' }}
+                                title="Active palette"
+                              >
+                                <Check size={12} strokeWidth={2.8} />
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
+
+                        {/* Clickable swatch chips: click any swatch to pick a new color directly */}
                         <div className="flex flex-wrap gap-1.5 mt-2.5">
                           {p.swatches.map((sw) => (
-                            <span
-                              key={sw.hex}
-                              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[10.5px] mono font-medium"
+                            <label
+                              key={`${p.id}-${sw.key}`}
+                              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-[10.5px] mono font-medium cursor-pointer hover:opacity-90 transition-opacity"
                               style={{ background: 'var(--surface)', border: '1px solid var(--line)', color: 'var(--ink-soft)' }}
-                              title={sw.name}
+                              title={`Click to change ${sw.name} (${sw.roleLabel})`}
                             >
                               <span
-                                className="w-3 h-3 rounded-sm shrink-0 border"
-                                style={{ background: sw.hex, borderColor: 'rgba(15,23,42,0.12)' }}
-                              />
-                              {sw.name}
+                                className="w-3.5 h-3.5 rounded-sm shrink-0 border relative overflow-hidden"
+                                style={{ background: sw.hex, borderColor: 'rgba(15,23,42,0.18)' }}
+                              >
+                                <input
+                                  type="color"
+                                  value={sw.hex}
+                                  onChange={(e) => {
+                                    const next = e.target.value.toUpperCase();
+                                    setHexDrafts((prev) => ({ ...prev, [`${p.id}:${sw.key}`]: next }));
+                                    handleSwatchColorChange(p.id, sw.key, next);
+                                  }}
+                                  aria-label={`Change ${sw.name} color for ${p.name}`}
+                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                />
+                              </span>
+                              <span>{sw.name}</span>
                               <span className="opacity-65">{sw.hex}</span>
-                            </span>
+                            </label>
                           ))}
                         </div>
-                      </button>
+
+                        {/* Expanded per-palette color editor */}
+                        {isEditing ? (
+                          <div className="mt-3 pt-2.5 space-y-2" style={{ borderTop: '1px solid var(--line)' }}>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {p.swatches.map((sw) => {
+                                const draftKey = `${p.id}:${sw.key}`;
+                                const draftVal = hexDrafts[draftKey] ?? sw.hex;
+                                return (
+                                  <div
+                                    key={draftKey}
+                                    className="flex items-center gap-2 rounded-lg px-2 py-1.5"
+                                    style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}
+                                  >
+                                    <input
+                                      type="color"
+                                      value={sw.hex}
+                                      onChange={(e) => {
+                                        const next = e.target.value.toUpperCase();
+                                        setHexDrafts((prev) => ({ ...prev, [draftKey]: next }));
+                                        handleSwatchColorChange(p.id, sw.key, next);
+                                      }}
+                                      aria-label={`Pick ${sw.name} color`}
+                                      className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent p-0 shrink-0"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-[11px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                                        {sw.name}
+                                      </div>
+                                      <div className="text-[10px] muted truncate">{sw.roleLabel}</div>
+                                    </div>
+                                    <input
+                                      type="text"
+                                      className="input mono"
+                                      style={{ width: 80, padding: '3px 6px', fontSize: 11 }}
+                                      value={draftVal}
+                                      maxLength={7}
+                                      onChange={(e) => {
+                                        const raw = e.target.value.toUpperCase();
+                                        setHexDrafts((prev) => ({ ...prev, [draftKey]: raw }));
+                                        if (/^#[0-9A-F]{6}$/.test(raw)) {
+                                          handleSwatchColorChange(p.id, sw.key, raw);
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        const normalized = normalizeHex(draftVal);
+                                        if (normalized) {
+                                          setHexDrafts((prev) => ({ ...prev, [draftKey]: normalized }));
+                                          handleSwatchColorChange(p.id, sw.key, normalized);
+                                        } else {
+                                          setHexDrafts((prev) => {
+                                            const copy = { ...prev };
+                                            delete copy[draftKey];
+                                            return copy;
+                                          });
+                                        }
+                                      }}
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {customized ? (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ fontSize: 11 }}
+                                  onClick={() => handleResetPalette(p.id, p.name)}
+                                >
+                                  <RotateCcw size={12} /> Reset {p.name} defaults
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
                 <div className="hint">
-                  Applies instantaneously across all sections, sidebar, buttons, KPI cards, charts, and invoice branding. Click Save changes to persist for all users.
+                  Click any colour swatch or <strong>Edit colours</strong> inside Sky Azure, Midnight &amp; Isotonic, or Forest &amp; Terracotta to customize its colours live across sections, sidebar, buttons, KPI cards, and charts. Click Save changes to persist for all users.
                 </div>
               </div>
               <div>

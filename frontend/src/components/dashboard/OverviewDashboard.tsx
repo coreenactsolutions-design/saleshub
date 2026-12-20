@@ -52,8 +52,8 @@ export function OverviewDashboard({
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { palette, theme } = useAuth();
-  const paletteDef = getPaletteDefinition(palette);
+  const { palette, theme, paletteOverrides } = useAuth();
+  const paletteDef = getPaletteDefinition(palette, paletteOverrides);
   const stagePalette = theme === 'dark' ? paletteDef.stageColorsDark : paletteDef.stageColors;
   const dotPalette = theme === 'dark' ? paletteDef.chartColorsDark : paletteDef.chartColors;
 
