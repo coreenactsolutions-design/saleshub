@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDownUp, ArrowUpRight, Briefcase, DollarSign, Download, Filter,
+  ArrowDownUp, ArrowUpRight, Briefcase, Download, Filter, IndianRupee,
   MoreVertical, Receipt, RefreshCw, Search, TrendingUp, Users,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -329,7 +329,7 @@ export function OverviewDashboard({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="icon-circle" style={{ background: 'var(--kpi-3-bg)', color: 'var(--kpi-3-fg)' }}>
-                <DollarSign size={18} strokeWidth={2.3} />
+                <IndianRupee size={18} strokeWidth={2.3} />
               </div>
               <span className="kpi-label truncate">Won This Month</span>
             </div>
