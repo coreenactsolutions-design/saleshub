@@ -1586,7 +1586,7 @@ export default function UserProfile() {
                         <div className="flex items-center gap-3 min-w-0">
                           <span
                             className="grid place-items-center rounded-xl text-[12px] font-bold shrink-0"
-                            style={{ width: 38, height: 38, background: t.brand_color ?? '#0062D1', color: '#fff' }}
+                            style={{ width: 38, height: 38, background: t.brand_color ?? 'var(--violet)', color: 'var(--on-violet)' }}
                           >
                             {t.logo_initials || t.name.slice(0, 2).toUpperCase()}
                           </span>

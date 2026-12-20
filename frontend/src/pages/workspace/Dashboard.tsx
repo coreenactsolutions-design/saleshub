@@ -192,9 +192,9 @@ function ActivityHeatmap({
               {row.map((cell, cIdx) => {
                 const bg =
                   cell.level === 2
-                    ? '#0062D1'
+                    ? 'var(--violet)'
                     : cell.level === 1
-                      ? '#38BDF8'
+                      ? 'var(--magenta)'
                       : 'var(--brand-soft)';
                 return (
                   <div
@@ -531,30 +531,30 @@ export default function Dashboard() {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-1 p-1 rounded-xl max-w-full overflow-x-auto [-webkit-overflow-scrolling:touch]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
           <button
-            className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap flex items-center gap-1.5"
             style={{
               background: tab === 'workday' ? 'var(--brand)' : 'transparent',
-              color: tab === 'workday' ? '#ffffff' : 'var(--ink-soft)',
+              color: tab === 'workday' ? 'var(--on-violet)' : 'var(--ink-soft)',
             }}
             onClick={() => setTab('workday')}
           >
             <Sparkles size={13} /> My AI Workday
           </button>
           <button
-            className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap"
+            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap"
             style={{
               background: tab === 'pipeline' ? 'var(--brand)' : 'transparent',
-              color: tab === 'pipeline' ? '#ffffff' : 'var(--ink-soft)',
+              color: tab === 'pipeline' ? 'var(--on-violet)' : 'var(--ink-soft)',
             }}
             onClick={() => setTab('pipeline')}
           >
             Pipeline board
           </button>
           <button
-            className="px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap"
+            className="px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors whitespace-nowrap"
             style={{
               background: tab === 'operations' ? 'var(--brand)' : 'transparent',
-              color: tab === 'operations' ? '#ffffff' : 'var(--ink-soft)',
+              color: tab === 'operations' ? 'var(--on-violet)' : 'var(--ink-soft)',
             }}
             onClick={() => setTab('operations')}
           >
@@ -733,7 +733,7 @@ export default function Dashboard() {
                           className="px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors"
                           style={{
                             background: leadScope === 'all' ? 'var(--brand)' : 'transparent',
-                            color: leadScope === 'all' ? '#ffffff' : 'var(--ink-soft)',
+                            color: leadScope === 'all' ? 'var(--on-violet)' : 'var(--ink-soft)',
                           }}
                           onClick={() => setLeadScope('all')}
                         >
@@ -744,7 +744,7 @@ export default function Dashboard() {
                           className="px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors"
                           style={{
                             background: leadScope === 'mine' ? 'var(--brand)' : 'transparent',
-                            color: leadScope === 'mine' ? '#ffffff' : 'var(--ink-soft)',
+                            color: leadScope === 'mine' ? 'var(--on-violet)' : 'var(--ink-soft)',
                           }}
                           onClick={() => setLeadScope('mine')}
                         >
@@ -1348,9 +1348,9 @@ export default function Dashboard() {
                       type="button"
                       className="btn btn-sm"
                       style={{
-                        borderRadius: 8, border: 'none', height: 28,
+                        borderRadius: 6, border: 'none', height: 28,
                         background: pipelineView === 'list' ? 'var(--brand)' : 'transparent',
-                        color: pipelineView === 'list' ? '#ffffff' : 'var(--ink-soft)',
+                        color: pipelineView === 'list' ? 'var(--on-violet)' : 'var(--ink-soft)',
                       }}
                       onClick={() => setPipelineView('list')}
                     >
@@ -1360,9 +1360,9 @@ export default function Dashboard() {
                       type="button"
                       className="btn btn-sm"
                       style={{
-                        borderRadius: 8, border: 'none', height: 28,
+                        borderRadius: 6, border: 'none', height: 28,
                         background: pipelineView === 'kanban' ? 'var(--brand)' : 'transparent',
-                        color: pipelineView === 'kanban' ? '#ffffff' : 'var(--ink-soft)',
+                        color: pipelineView === 'kanban' ? 'var(--on-violet)' : 'var(--ink-soft)',
                       }}
                       onClick={() => setPipelineView('kanban')}
                     >
@@ -1380,10 +1380,10 @@ export default function Dashboard() {
                       <button
                         type="button"
                         onClick={() => setMobileStage('all')}
-                        className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                        className="px-3 py-1.5 rounded-md text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
                         style={{
                           background: mobileStage === 'all' ? 'var(--brand)' : 'var(--surface)',
-                          color: mobileStage === 'all' ? '#ffffff' : 'var(--ink-soft)',
+                          color: mobileStage === 'all' ? 'var(--on-violet)' : 'var(--ink-soft)',
                           border: '1px solid var(--line)',
                         }}
                       >
@@ -1394,10 +1394,10 @@ export default function Dashboard() {
                           key={col.key}
                           type="button"
                           onClick={() => setMobileStage(col.key)}
-                          className="px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                          className="px-3 py-1.5 rounded-md text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors"
                           style={{
                             background: mobileStage === col.key ? 'var(--brand)' : 'var(--surface)',
-                            color: mobileStage === col.key ? '#ffffff' : 'var(--ink-soft)',
+                            color: mobileStage === col.key ? 'var(--on-violet)' : 'var(--ink-soft)',
                             border: '1px solid var(--line)',
                           }}
                         >

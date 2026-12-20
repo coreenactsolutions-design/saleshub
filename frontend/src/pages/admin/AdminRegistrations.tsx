@@ -155,10 +155,10 @@ export default function AdminRegistrations() {
                   key={tab}
                   type="button"
                   onClick={() => setFilter(tab)}
-                  className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold capitalize transition-colors"
+                  className="px-3 py-1.5 rounded-md text-[12.5px] font-semibold capitalize transition-colors"
                   style={{
-                    background: active ? '#0062D1' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--ink-soft)',
+                    background: active ? 'var(--violet)' : 'transparent',
+                    color: active ? 'var(--on-violet)' : 'var(--ink-soft)',
                   }}
                 >
                   {tab}{tab === 'pending' ? ` (${pendingCount})` : ''}

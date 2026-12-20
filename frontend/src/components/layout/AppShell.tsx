@@ -812,7 +812,7 @@ export function AppShell() {
                 >
                   <span
                     className="grid place-items-center rounded-md text-[10px] font-bold"
-                    style={{ width: 20, height: 20, background: '#0062D1', color: '#fff' }}
+                    style={{ width: 20, height: 20, background: 'var(--violet)', color: 'var(--on-violet)' }}
                   >
                     {(t.name ?? '?').slice(0, 2).toUpperCase()}
                   </span>
@@ -998,14 +998,14 @@ export function AppShell() {
                 </div>
                 <button
                   type="button"
-                  className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-opacity hover:opacity-90"
-                  style={{ background: '#ffffff', color: '#090E1A' }}
+                  className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-opacity hover:opacity-90"
+                  style={{ background: 'var(--violet)', color: 'var(--on-violet)' }}
                   onClick={() => { setMobileNavOpen(false); setAssignOpen(true); }}
                 >
                   Assign
                 </button>
               </div>
-              <p className="text-[11.5px] mt-1 leading-snug" style={{ color: '#94A3B8' }}>
+              <p className="text-[11.5px] mt-1 leading-snug" style={{ color: 'var(--neutral-data)' }}>
                 Assign a manager to active pipeline deals.
               </p>
             </div>

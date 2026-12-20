@@ -246,7 +246,7 @@ export default function AdminPricing() {
                 {p.isPopular ? (
                   <span
                     className="text-[10px] font-bold uppercase px-2 py-0.5 rounded"
-                    style={{ background: '#EEF5FF', color: '#0062D1', border: '1px solid #C6DFFA' }}
+                    style={{ background: 'var(--brand-soft)', color: 'var(--brand-ink)', border: '1px solid var(--line-strong)' }}
                   >
                     Popular
                   </span>

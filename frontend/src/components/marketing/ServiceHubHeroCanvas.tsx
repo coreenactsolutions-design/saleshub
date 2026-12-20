@@ -12,24 +12,24 @@ interface TelemetryTag {
 
 const CHAPTER_STREAMS: Record<number, TelemetryTag[]> = {
   0: [
-    { title: 'LEAD-2026-090', metric: '94 BANT', tag: 'Auto-Routed', lane: 0.22, offset: 0.08, speed: 0.055, accent: '#22D3EE' },
-    { title: 'SUP-2026-114', metric: '14m Resp', tag: 'SLA 99.2%', lane: 0.52, offset: 0.42, speed: 0.048, accent: '#60A5FA' },
-    { title: 'QT-2026-2048', metric: '₹4.95L', tag: 'Approved', lane: 0.78, offset: 0.72, speed: 0.06, accent: '#FB7185' },
+    { title: 'LEAD-2026-090', metric: '94 BANT', tag: 'Auto-Routed', lane: 0.22, offset: 0.08, speed: 0.055, accent: '#9582FF' },
+    { title: 'SUP-2026-114', metric: '14m Resp', tag: 'SLA 99.2%', lane: 0.52, offset: 0.42, speed: 0.048, accent: '#EC63AA' },
+    { title: 'QT-2026-2048', metric: '₹4.95L', tag: 'Approved', lane: 0.78, offset: 0.72, speed: 0.06, accent: '#FF6E4A' },
   ],
   1: [
-    { title: 'PIPE-NORTH-04', metric: '75% Prob', tag: 'Negotiation', lane: 0.24, offset: 0.14, speed: 0.052, accent: '#38BDF8' },
-    { title: 'XLS-BATCH-500', metric: '500 Rows', tag: 'Deduplicated', lane: 0.54, offset: 0.52, speed: 0.045, accent: '#818CF8' },
-    { title: 'DEAL-8412', metric: '₹18.4L', tag: 'Won Close', lane: 0.78, offset: 0.84, speed: 0.058, accent: '#F43F5E' },
+    { title: 'PIPE-NORTH-04', metric: '75% Prob', tag: 'Negotiation', lane: 0.24, offset: 0.14, speed: 0.052, accent: '#9582FF' },
+    { title: 'XLS-BATCH-500', metric: '500 Rows', tag: 'Deduplicated', lane: 0.54, offset: 0.52, speed: 0.045, accent: '#D4CEC3' },
+    { title: 'DEAL-8412', metric: '₹18.4L', tag: 'Won Close', lane: 0.78, offset: 0.84, speed: 0.058, accent: '#FF6E4A' },
   ],
   2: [
-    { title: 'INV-FY26-0412', metric: 'CGST+SGST', tag: 'Tax Ready', lane: 0.22, offset: 0.12, speed: 0.05, accent: '#06B6D4' },
-    { title: 'IGST-18-SPLIT', metric: '₹75,600', tag: 'Reconciled', lane: 0.5, offset: 0.48, speed: 0.056, accent: '#3B82F6' },
-    { title: 'AGEING-0-30D', metric: '1:1 Audit', tag: 'Ledger Sync', lane: 0.77, offset: 0.8, speed: 0.047, accent: '#FB7185' },
+    { title: 'INV-FY26-0412', metric: 'CGST+SGST', tag: 'Tax Ready', lane: 0.22, offset: 0.12, speed: 0.05, accent: '#EC63AA' },
+    { title: 'IGST-18-SPLIT', metric: '₹75,600', tag: 'Reconciled', lane: 0.5, offset: 0.48, speed: 0.056, accent: '#9582FF' },
+    { title: 'AGEING-0-30D', metric: '1:1 Audit', tag: 'Ledger Sync', lane: 0.77, offset: 0.8, speed: 0.047, accent: '#FF6E4A' },
   ],
   3: [
-    { title: 'CLIENT-PORTAL', metric: '0 Disputed', tag: 'Portal Live', lane: 0.24, offset: 0.1, speed: 0.05, accent: '#38BDF8' },
-    { title: 'UAT-SIGN-OFF', metric: 'Authorized', tag: 'Tenant Safe', lane: 0.53, offset: 0.46, speed: 0.054, accent: '#A78BFA' },
-    { title: 'SLA-DELIVERY', metric: '98.4% SLA', tag: 'On-Time', lane: 0.78, offset: 0.76, speed: 0.046, accent: '#F43F5E' },
+    { title: 'CLIENT-PORTAL', metric: '0 Disputed', tag: 'Portal Live', lane: 0.24, offset: 0.1, speed: 0.05, accent: '#9582FF' },
+    { title: 'UAT-SIGN-OFF', metric: 'Authorized', tag: 'Tenant Safe', lane: 0.53, offset: 0.46, speed: 0.054, accent: '#EC63AA' },
+    { title: 'SLA-DELIVERY', metric: '98.4% SLA', tag: 'On-Time', lane: 0.78, offset: 0.76, speed: 0.046, accent: '#FF6E4A' },
   ],
 };
 
@@ -127,12 +127,12 @@ export function ServiceHubHeroCanvas({
       const t = timeRef.current;
       const ch = chapterRef.current;
 
-      // Rich Cobalt -> Indigo -> Crimson architectural base
+      // Editorial Ink -> Deep Violet -> Plum -> Vermilion architectural base
       const bg = ctx.createLinearGradient(0, 0, width, height);
-      bg.addColorStop(0, '#041434');
-      bg.addColorStop(0.45, '#072A6E');
-      bg.addColorStop(0.78, '#1B164F');
-      bg.addColorStop(1, '#4C0D26');
+      bg.addColorStop(0, '#12110F');
+      bg.addColorStop(0.45, '#1E163B');
+      bg.addColorStop(0.78, '#3B112B');
+      bg.addColorStop(1, '#3D150D');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
@@ -142,29 +142,29 @@ export function ServiceHubHeroCanvas({
           x: width * (0.22 + 0.18 * Math.sin(t * 0.55 + ch * 1.1)),
           y: height * (0.34 + 0.22 * Math.cos(t * 0.42)),
           r: Math.max(width, height) * 0.48,
-          c0: 'rgba(0, 188, 242, 0.78)',
-          c1: 'rgba(0, 98, 209, 0)',
+          c0: 'rgba(91, 61, 245, 0.65)',
+          c1: 'rgba(91, 61, 245, 0)',
         },
         {
           x: width * (0.54 + 0.22 * Math.cos(t * 0.48 + 1.4)),
           y: height * (0.58 + 0.2 * Math.sin(t * 0.62)),
           r: Math.max(width, height) * 0.44,
-          c0: 'rgba(79, 70, 229, 0.72)',
-          c1: 'rgba(79, 70, 229, 0)',
+          c0: 'rgba(190, 36, 118, 0.55)',
+          c1: 'rgba(190, 36, 118, 0)',
         },
         {
           x: width * (0.82 + 0.14 * Math.sin(t * 0.65 + 2.3)),
           y: height * (0.42 + 0.24 * Math.cos(t * 0.5 + ch)),
           r: Math.max(width, height) * 0.46,
-          c0: 'rgba(225, 29, 72, 0.82)',
-          c1: 'rgba(225, 29, 72, 0)',
+          c0: 'rgba(220, 74, 37, 0.58)',
+          c1: 'rgba(220, 74, 37, 0)',
         },
         {
           x: width * (0.38 + 0.28 * Math.sin(t * 0.38 + 4)),
           y: height * (0.76 + 0.15 * Math.cos(t * 0.7)),
           r: Math.max(width, height) * 0.36,
-          c0: 'rgba(2, 132, 199, 0.74)',
-          c1: 'rgba(2, 132, 199, 0)',
+          c0: 'rgba(149, 130, 255, 0.42)',
+          c1: 'rgba(149, 130, 255, 0)',
         },
       ];
 
@@ -181,7 +181,7 @@ export function ServiceHubHeroCanvas({
 
       // Subtle scrolling architectural coordinate grid
       ctx.save();
-      ctx.strokeStyle = 'rgba(148, 197, 255, 0.11)';
+      ctx.strokeStyle = 'rgba(247, 244, 238, 0.08)';
       ctx.lineWidth = 1;
       const step = Math.max(44, Math.round(width / 22));
       const ox = (t * 18) % step;
@@ -214,21 +214,21 @@ export function ServiceHubHeroCanvas({
         }
 
         const lineGrad = ctx.createLinearGradient(0, 0, width, 0);
-        lineGrad.addColorStop(0, 'rgba(34, 211, 238, 0.12)');
-        lineGrad.addColorStop(0.35, i % 2 === 0 ? 'rgba(56, 189, 248, 0.65)' : 'rgba(129, 140, 248, 0.62)');
-        lineGrad.addColorStop(0.75, 'rgba(251, 113, 133, 0.72)');
-        lineGrad.addColorStop(1, 'rgba(249, 115, 22, 0.18)');
+        lineGrad.addColorStop(0, 'rgba(149, 130, 255, 0.14)');
+        lineGrad.addColorStop(0.35, i % 2 === 0 ? 'rgba(149, 130, 255, 0.65)' : 'rgba(236, 99, 170, 0.62)');
+        lineGrad.addColorStop(0.75, 'rgba(255, 110, 74, 0.72)');
+        lineGrad.addColorStop(1, 'rgba(220, 74, 37, 0.18)');
         ctx.strokeStyle = lineGrad;
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.4;
         ctx.stroke();
 
         const u = (t * (0.16 + i * 0.03) + i * 0.23) % 1;
         const px = u * width;
         const py = baseY + Math.sin(u * 5.2 + phase) * amp + Math.cos(u * 2.8 - phase * 0.7) * (amp * 0.5);
         const spark = ctx.createRadialGradient(px, py, 0, px, py, 16);
-        spark.addColorStop(0, '#FFFFFF');
-        spark.addColorStop(0.35, i % 2 === 0 ? 'rgba(56, 189, 248, 0.9)' : 'rgba(251, 113, 133, 0.9)');
-        spark.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        spark.addColorStop(0, '#F7F4EE');
+        spark.addColorStop(0.35, i % 2 === 0 ? 'rgba(149, 130, 255, 0.9)' : 'rgba(255, 110, 74, 0.9)');
+        spark.addColorStop(1, 'rgba(149, 130, 255, 0)');
         ctx.fillStyle = spark;
         ctx.beginPath();
         ctx.arc(px, py, 16, 0, Math.PI * 2);
@@ -249,7 +249,7 @@ export function ServiceHubHeroCanvas({
           ctx.beginPath();
           ctx.arc(cx, cy, rad, angle, angle + Math.PI * 1.45);
           ctx.strokeStyle =
-            i === 0 ? 'rgba(34, 211, 238, 0.65)' : i === 1 ? 'rgba(96, 165, 250, 0.5)' : 'rgba(251, 113, 133, 0.55)';
+            i === 0 ? 'rgba(149, 130, 255, 0.65)' : i === 1 ? 'rgba(236, 99, 170, 0.52)' : 'rgba(255, 110, 74, 0.58)';
           ctx.lineWidth = i === 0 ? 3.5 : 2;
           ctx.stroke();
         }
@@ -261,7 +261,7 @@ export function ServiceHubHeroCanvas({
           { x: width * 0.72, y: height * 0.62 },
           { x: width * 0.85, y: height * 0.28 },
         ];
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.strokeStyle = 'rgba(149, 130, 255, 0.45)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         for (let i = 0; i < pts.length - 1; i += 1) {
@@ -273,12 +273,12 @@ export function ServiceHubHeroCanvas({
           const pulse = (t * 0.9 + idx * 0.28) % 1;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 8 + pulse * 36, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(34, 211, 238, ${(1 - pulse) * 0.55})`;
+          ctx.strokeStyle = `rgba(149, 130, 255, ${(1 - pulse) * 0.55})`;
           ctx.lineWidth = 1.8;
           ctx.stroke();
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
-          ctx.fillStyle = idx % 2 === 0 ? '#38BDF8' : '#FB7185';
+          ctx.fillStyle = idx % 2 === 0 ? '#9582FF' : '#FF6E4A';
           ctx.fill();
         });
       } else if (ch === 2) {
@@ -290,10 +290,10 @@ export function ServiceHubHeroCanvas({
           const x = startX + i * (barW + 8);
           const y = height * 0.78 - barH;
           const g = ctx.createLinearGradient(x, y, x, height * 0.78);
-          g.addColorStop(0, i % 4 === 0 ? 'rgba(251, 113, 133, 0.75)' : 'rgba(34, 211, 238, 0.72)');
-          g.addColorStop(1, 'rgba(30, 64, 175, 0.15)');
+          g.addColorStop(0, i % 4 === 0 ? 'rgba(255, 110, 74, 0.75)' : i % 3 === 0 ? 'rgba(236, 99, 170, 0.7)' : 'rgba(149, 130, 255, 0.72)');
+          g.addColorStop(1, 'rgba(23, 22, 20, 0.2)');
           ctx.fillStyle = g;
-          drawRoundedRect(ctx, x, y, barW, barH, 4);
+          drawRoundedRect(ctx, x, y, barW, barH, 3);
           ctx.fill();
         }
       } else {
@@ -303,12 +303,12 @@ export function ServiceHubHeroCanvas({
         [leftX, rightX].forEach((x, idx) => {
           ctx.beginPath();
           ctx.arc(x, cy, rad, 0, Math.PI * 2);
-          ctx.strokeStyle = idx === 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(251, 113, 133, 0.58)';
+          ctx.strokeStyle = idx === 0 ? 'rgba(149, 130, 255, 0.55)' : 'rgba(255, 110, 74, 0.58)';
           ctx.lineWidth = 2.5;
           ctx.stroke();
           ctx.beginPath();
           ctx.arc(x, cy, rad * 0.65, t * (idx === 0 ? 0.7 : -0.7), t * (idx === 0 ? 0.7 : -0.7) + Math.PI * 1.2);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.strokeStyle = 'rgba(247, 244, 238, 0.65)';
           ctx.lineWidth = 2.5;
           ctx.stroke();
         });
@@ -319,7 +319,7 @@ export function ServiceHubHeroCanvas({
           const py = cy + Math.sin(dir * Math.PI) * (i % 2 === 0 ? -height * 0.14 : height * 0.14);
           ctx.beginPath();
           ctx.arc(px, py, 5, 0, Math.PI * 2);
-          ctx.fillStyle = i % 2 === 0 ? '#38BDF8' : '#FB7185';
+          ctx.fillStyle = i % 2 === 0 ? '#9582FF' : '#EC63AA';
           ctx.fill();
         }
       }
@@ -336,9 +336,9 @@ export function ServiceHubHeroCanvas({
 
         ctx.globalAlpha = 0.72;
         drawRoundedRect(ctx, x, y, cardW, 44, 10);
-        ctx.fillStyle = 'rgba(9, 14, 26, 0.55)';
+        ctx.fillStyle = 'rgba(23, 22, 20, 0.62)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.strokeStyle = 'rgba(247, 244, 238, 0.22)';
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -347,11 +347,11 @@ export function ServiceHubHeroCanvas({
         ctx.arc(x + 14, y + 15, 3, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#E2E8F0';
+        ctx.fillStyle = '#D4CEC3';
         ctx.font = '600 10px "JetBrains Mono", monospace';
         ctx.fillText(tag.title, x + 24, y + 18);
 
-        ctx.fillStyle = '#FFFFFF';
+        ctx.fillStyle = '#F7F4EE';
         ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
         ctx.fillText(`${tag.metric} · ${tag.tag}`, x + 14, y + 34);
       });

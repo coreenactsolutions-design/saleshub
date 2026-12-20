@@ -212,7 +212,7 @@ export default function AdminTenants() {
                     <td>
                       <div className="flex items-center gap-2.5">
                         <span className="grid place-items-center rounded-md text-[10px] font-bold"
-                              style={{ width: 26, height: 26, background: t.brand_color ?? '#4f46e5', color: '#fff' }}>
+                              style={{ width: 26, height: 26, background: t.brand_color ?? 'var(--violet)', color: 'var(--on-violet)' }}>
                           {initials(t.name)}
                         </span>
                         <div>

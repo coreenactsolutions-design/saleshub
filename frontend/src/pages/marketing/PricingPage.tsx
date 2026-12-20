@@ -40,13 +40,10 @@ export function PricingPlanCards({
         return (
           <div
             key={plan.code}
-            className="rounded-2xl p-6 flex flex-col justify-between transition-all relative"
+            className="rounded-xl p-6 flex flex-col justify-between transition-all relative"
             style={{
               background: 'var(--surface)',
-              border: isPopular ? '2px solid #0062D1' : '1px solid #DCE3EE',
-              boxShadow: isPopular
-                ? '0 22px 46px -24px rgba(0, 98, 209, 0.25)'
-                : '0 8px 24px -18px rgba(9, 14, 26, 0.08)',
+              border: isPopular ? '2px solid var(--violet)' : '1px solid var(--line)',
             }}
           >
             <div>
@@ -54,14 +51,14 @@ export function PricingPlanCards({
               <div className="flex items-start justify-between gap-2 min-h-[28px]">
                 <h3
                   className="text-[19px] font-bold tracking-tight"
-                  style={{ fontFamily: 'var(--display)', color: '#090E1A' }}
+                  style={{ fontFamily: 'var(--display)', color: 'var(--ink)' }}
                 >
                   {plan.name}
                 </h3>
                 {isPopular ? (
                   <span
-                    className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md shrink-0"
-                    style={{ background: '#EEF5FF', color: '#0062D1', border: '1px solid #C6DFFA' }}
+                    className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded shrink-0"
+                    style={{ background: 'var(--brand-soft)', color: 'var(--brand-ink)', border: '1px solid var(--line-strong)' }}
                   >
                     {plan.badgeText || 'Most popular'}
                   </span>
@@ -156,8 +153,8 @@ export function PricingPlanCards({
                       <span
                         className="w-4 h-4 rounded-full grid place-items-center shrink-0 mt-0.5"
                         style={{
-                          background: isPopular ? '#EEF5FF' : '#F1F5F9',
-                          color: isPopular ? '#0062D1' : '#090E1A',
+                          background: isPopular ? 'var(--brand-soft)' : 'var(--surface-3)',
+                          color: isPopular ? 'var(--brand-ink)' : 'var(--ink)',
                         }}
                       >
                         <Check size={11} strokeWidth={2.5} />
@@ -170,7 +167,7 @@ export function PricingPlanCards({
                   <Link
                     to="/pricing"
                     className="inline-flex items-center gap-1 mt-3 text-[12px] font-semibold hover:underline underline-offset-4"
-                    style={{ color: 'var(--accent-sky-strong)' }}
+                    style={{ color: 'var(--violet)' }}
                   >
                     + {remainingCount} more features on Pricing page
                   </Link>
@@ -235,7 +232,7 @@ export default function PricingPage() {
               className="px-4 sm:px-5 py-2 rounded-full text-[13px] font-semibold transition-all cursor-pointer"
               style={{
                 background: billing === 'annual' ? 'var(--brand)' : 'transparent',
-                color: billing === 'annual' ? '#ffffff' : 'var(--ink-soft)',
+                color: billing === 'annual' ? 'var(--on-violet)' : 'var(--ink-soft)',
               }}
             >
               Annual billing
@@ -248,7 +245,7 @@ export default function PricingPage() {
               className="px-4 sm:px-5 py-2 rounded-full text-[13px] font-semibold transition-all cursor-pointer"
               style={{
                 background: billing === 'monthly' ? 'var(--brand)' : 'transparent',
-                color: billing === 'monthly' ? '#ffffff' : 'var(--ink-soft)',
+                color: billing === 'monthly' ? 'var(--on-violet)' : 'var(--ink-soft)',
               }}
             >
               Monthly billing
@@ -448,37 +445,37 @@ export default function PricingPage() {
       {/* Bottom Conversion Banner */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 pb-12">
         <div
-          className="rounded-3xl p-8 sm:p-10 text-center"
+          className="rounded-2xl p-8 sm:p-10 text-center"
           style={{
-            background: 'linear-gradient(135deg, #090E1A 0%, #0E1B38 100%)',
-            color: '#f8fafc',
-            border: '1px solid #1E293B',
+            background: '#171614',
+            color: '#F7F4EE',
+            border: '1px solid #2A2825',
           }}
         >
-          <div className="text-[12.5px] font-semibold" style={{ color: '#38BDF8' }}>
+          <div className="text-[12.5px] font-semibold font-mono uppercase tracking-wider" style={{ color: '#EC63AA' }}>
             {catalog.trialDays}-day free trial · Starts at {formatRupees(catalog.startingPrice)}/user/month · No credit card required
           </div>
           <h2
-            className="mt-2.5 text-[28px] sm:text-[36px] font-bold tracking-tight text-white"
-            style={{ fontFamily: 'var(--display)', textWrap: 'balance' }}
+            className="mt-2.5 text-[28px] sm:text-[36px] font-bold tracking-tight"
+            style={{ fontFamily: 'var(--display)', color: '#F7F4EE', textWrap: 'balance' }}
           >
             Ready to organise and accelerate your sales team?
           </h2>
-          <p className="mt-3 text-[14.5px] max-w-[54ch] mx-auto" style={{ color: '#cbd5e1' }}>
+          <p className="mt-3 text-[14.5px] max-w-[54ch] mx-auto" style={{ color: '#D4CEC3' }}>
             Try Flo360 Professional features free for 14 days, or talk to our team for multi-branch Enterprise onboarding.
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               to={`/register?plan=growth&billing=${billing}`}
               className="btn h-11 px-6 font-semibold"
-              style={{ background: '#0062D1', color: '#ffffff', borderColor: '#0062D1' }}
+              style={{ background: '#9582FF', color: '#120F21', borderColor: '#9582FF' }}
             >
               Start free trial <ArrowRight size={15} />
             </Link>
             <Link
               to="/explore/demo?plan=enterprise"
               className="btn h-11 px-6 font-semibold"
-              style={{ background: 'rgba(255,255,255,0.08)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.22)' }}
+              style={{ background: 'rgba(247,244,238,0.08)', color: '#F7F4EE', borderColor: 'rgba(247,244,238,0.24)' }}
             >
               Contact sales
             </Link>

@@ -41,7 +41,7 @@ export default function InvoicePrint() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F8FB] p-6">
+      <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'var(--paper)' }}>
         <Spinner label="Preparing invoice print view" />
       </div>
     );
@@ -49,10 +49,10 @@ export default function InvoicePrint() {
 
   if (error || !inv) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F8FB] p-6">
-        <div className="card empty max-w-md w-full bg-white text-[#090E1A]">
+      <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'var(--paper)' }}>
+        <div className="card empty max-w-md w-full" style={{ background: 'var(--surface)', color: 'var(--ink)' }}>
           <div className="serif text-[22px]">Invoice could not be loaded</div>
-          <div className="text-[13px] text-[#525866] mt-1">
+          <div className="text-[13px] mt-1" style={{ color: 'var(--ink-3)' }}>
             {(error as any)?.message ?? 'This invoice was not found in the active workspace.'}
           </div>
           <div className="mt-4">
@@ -73,21 +73,24 @@ export default function InvoicePrint() {
         : COPY_OPTIONS[0];
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] text-[#090E1A] pb-12">
+    <div className="min-h-screen pb-12" style={{ background: 'var(--paper)', color: 'var(--ink)' }}>
       {/* Screen-only print toolbar */}
-      <div className="no-print sticky top-0 z-30 border-b border-[#DCE3EE] bg-white/95 backdrop-blur">
+      <div
+        className="no-print sticky top-0 z-30 border-b backdrop-blur"
+        style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+      >
         <div className="max-w-[920px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to={`/invoices/${id}`}
               className="btn btn-sm whitespace-nowrap shrink-0"
-              style={{ background: '#ffffff', color: '#090E1A', borderColor: '#DCE3EE' }}
+              style={{ background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)' }}
             >
               <ArrowLeft size={14} /> Back to invoice
             </Link>
             <div className="min-w-0 hidden sm:block">
               <div className="text-[13px] font-semibold truncate">{inv.code}</div>
-              <div className="text-[11.5px] text-[#525866] truncate">
+              <div className="text-[11.5px] truncate" style={{ color: 'var(--ink-3)' }}>
                 {inv.supplier?.legal_name || inv.supplier?.name || 'Workspace'} · A4 print layout
               </div>
             </div>
@@ -156,7 +159,7 @@ export default function InvoicePrint() {
             <button
               type="button"
               className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
-              style={{ background: '#0062D1', borderColor: '#0062D1', color: '#ffffff' }}
+              style={{ background: 'var(--violet)', borderColor: 'var(--violet)', color: 'var(--on-violet)' }}
               onClick={() => window.print()}
             >
               <Printer size={14} /> Print / Save PDF

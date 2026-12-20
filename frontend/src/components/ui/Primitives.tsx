@@ -12,11 +12,11 @@ export function Badge({ value, label }: { value?: string | null; label?: string 
 }
 
 const AVATAR_TONES = [
-  { bg: '#dceafe', fg: '#1d4ed8' },
-  { bg: '#dcfce7', fg: '#166534' },
-  { bg: '#fef3c7', fg: '#92400e' },
-  { bg: '#e5e7eb', fg: '#1f2937' },
-  { bg: '#fae8ff', fg: '#86198f' },
+  { bg: '#EFECFC', fg: '#462BD1' },
+  { bg: '#FCEEE9', fg: '#B83617' },
+  { bg: '#FAECF3', fg: '#9A1B5E' },
+  { bg: '#EDE9E0', fg: '#171614' },
+  { bg: '#E8F5F0', fg: '#146146' },
 ];
 
 export function Avatar({ name, src, size = 32 }: { name?: string | null; src?: string | null; size?: number }) {
