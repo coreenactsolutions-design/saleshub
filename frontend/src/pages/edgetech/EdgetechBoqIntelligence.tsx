@@ -606,9 +606,11 @@ export default function EdgetechBoqIntelligence() {
           <div className="grid grid-cols-2 gap-2">
             {[
               { key: 'confirmed_duplicate', label: 'Confirm Duplicate', cls: 'btn-primary' },
+              { key: 'merged', label: 'Merge with Project', cls: '' },
               { key: 'linked', label: 'Link Enquiry to Project', cls: '' },
+              { key: 'register_separate', label: 'Register Separate Project', cls: '' },
               { key: 'rejected', label: 'Reject Match', cls: '' },
-              { key: 'new_approved', label: 'Approve Separate Project', cls: '' },
+              { key: 'new_approved', label: 'Approve Separate', cls: '' },
               { key: 'info_requested', label: 'Request More Info', cls: '' },
               { key: 'escalated', label: 'Escalate to NSH', cls: '' },
             ].map((act) => (

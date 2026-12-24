@@ -68,7 +68,9 @@ export default function EdgetechCommercialOps({
   const marginFrac = Math.min(0.8, Math.max(0, Number(costForm.target_margin_pct) / 100));
   const recPrice = marginFrac < 1 ? Math.round(totalCost / (1 - marginFrac)) : totalCost;
   const netPrice = Math.round(recPrice * (1 - Number(costForm.discount_pct) / 100));
-  const effMargin = netPrice > 0 ? (((netPrice - totalCost) / netPrice) * 100).toFixed(1) : '0.0';
+  const grossProfit = netPrice - totalCost;
+  const effMargin = netPrice > 0 ? ((grossProfit / netPrice) * 100).toFixed(1) : '0.0';
+  const markupPct = totalCost > 0 ? ((grossProfit / totalCost) * 100).toFixed(1) : '0.0';
 
   const comm = commRes?.data ?? {};
   const ops = opsRes?.data ?? {};
@@ -111,13 +113,13 @@ export default function EdgetechCommercialOps({
   });
 
   const decideMut = useMutation({
-    mutationFn: (decision: string) =>
-      api(`/edgetech/approvals/${activeApproval.id}/decide`, { method: 'POST', body: { decision, remarks: decisionRemarks } }),
+    mutationFn: (action: string) =>
+      api(`/edgetech/approvals/${activeApproval.id}/action`, { method: 'POST', body: { action, comments: decisionRemarks } }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['edgetech-commercial'] });
       setActiveApproval(null);
       setDecisionRemarks('');
-      push('Approval decision recorded.');
+      push('Approval action & audit history recorded.');
     },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -191,7 +193,7 @@ export default function EdgetechCommercialOps({
               <div>
                 <label className="label">Zone</label>
                 <select className="select" value={quoteForm.zone_code} onChange={(e) => setQuoteForm({ ...quoteForm, zone_code: e.target.value })}>
-                  {['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL'].map((z) => <option key={z} value={z}>{z}</option>)}
+                  {['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL', 'EXPORT'].map((z) => <option key={z} value={z}>{z}</option>)}
                 </select>
               </div>
               <div>
@@ -289,6 +291,37 @@ export default function EdgetechCommercialOps({
               {te.deviations ? <div className="text-[12px] muted"><strong>Deviation note:</strong> {te.deviations}</div> : null}
             </div>
           ))}
+
+          {/* Technical Submissions & Consultant Approval */}
+          <div className="card overflow-x-auto">
+            <div className="px-4 py-3 font-semibold text-[14px]" style={{ borderBottom: '1px solid var(--line)' }}>
+              Technical Submissions &amp; Consultant Approvals
+            </div>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }}>
+                  <th className="text-left px-3 py-2">Submission #</th>
+                  <th className="text-left px-3 py-2">Project</th>
+                  <th className="text-left px-3 py-2">Drawing / Rev</th>
+                  <th className="text-left px-3 py-2">Consultant</th>
+                  <th className="text-left px-3 py-2">Comments</th>
+                  <th className="text-left px-3 py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(comm.technical_submissions ?? []).map((ts: any) => (
+                  <tr key={ts.id} style={{ borderBottom: '1px solid var(--line)' }}>
+                    <td className="px-3 py-2 font-mono font-semibold">{ts.submission_no}</td>
+                    <td className="px-3 py-2">{ts.project_code} · {ts.project_name}</td>
+                    <td className="px-3 py-2">{ts.drawing_ref || '—'} ({ts.revision})</td>
+                    <td className="px-3 py-2">{ts.consultant_name || '—'}</td>
+                    <td className="px-3 py-2 muted max-w-xs truncate">{ts.consultant_comments || '—'}</td>
+                    <td className="px-3 py-2"><span className="badge">{String(ts.status).replace(/_/g, ' ')}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -315,10 +348,12 @@ export default function EdgetechCommercialOps({
                   <div><label className="label">Installation (₹)</label><input className="input" type="number" value={costForm.installation_cost} onChange={(e) => setCostForm({ ...costForm, installation_cost: Number(e.target.value) })} /></div>
                   <div><label className="label">Target Margin (%)</label><input className="input" type="number" value={costForm.target_margin_pct} onChange={(e) => setCostForm({ ...costForm, target_margin_pct: Number(e.target.value) })} /></div>
                 </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-                  <div><div className="text-[11px] muted">Total Cost</div><div className="text-[18px] font-bold">{inr(totalCost)}</div></div>
-                  <div><div className="text-[11px] muted">Recommended Price (pre-GST)</div><div className="text-[18px] font-bold" style={{ color: 'var(--brand)' }}>{inr(recPrice)}</div></div>
-                  <div><div className="text-[11px] muted">Effective Margin</div><div className="text-[18px] font-bold" style={{ color: Number(effMargin) < costForm.min_margin_pct ? 'var(--danger)' : 'var(--success)' }}>{effMargin}%</div></div>
+                <div className="grid grid-cols-2 md:grid-cols-6 gap-3 p-4 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                  <div><div className="text-[11px] muted">Total Cost</div><div className="text-[17px] font-bold">{inr(totalCost)}</div></div>
+                  <div><div className="text-[11px] muted">Selling Price (pre-GST)</div><div className="text-[17px] font-bold" style={{ color: 'var(--brand)' }}>{inr(netPrice)}</div></div>
+                  <div><div className="text-[11px] muted">Gross Profit</div><div className="text-[17px] font-bold">{inr(grossProfit)}</div></div>
+                  <div><div className="text-[11px] muted">Gross Margin %</div><div className="text-[17px] font-bold" style={{ color: Number(effMargin) < costForm.min_margin_pct ? 'var(--danger)' : 'var(--success)' }}>{effMargin}%</div></div>
+                  <div><div className="text-[11px] muted">Markup %</div><div className="text-[17px] font-bold">{markupPct}%</div></div>
                   <div className="flex items-center justify-end">
                     <button
                       type="button"
@@ -340,7 +375,9 @@ export default function EdgetechCommercialOps({
                       <th className="text-left px-3.5 py-2">Project</th>
                       <th className="text-left px-3.5 py-2">Total Cost</th>
                       <th className="text-left px-3.5 py-2">Selling Price</th>
-                      <th className="text-left px-3.5 py-2">Effective Margin</th>
+                      <th className="text-left px-3.5 py-2">Gross Profit</th>
+                      <th className="text-left px-3.5 py-2">Gross Margin %</th>
+                      <th className="text-left px-3.5 py-2">Markup %</th>
                       <th className="text-left px-3.5 py-2">Status</th>
                     </tr>
                   </thead>
@@ -351,7 +388,9 @@ export default function EdgetechCommercialOps({
                         <td className="px-3.5 py-2">{c.project_code}</td>
                         <td className="px-3.5 py-2">{inr(c.total_cost)}</td>
                         <td className="px-3.5 py-2 font-semibold">{inr(c.net_selling_price)}</td>
+                        <td className="px-3.5 py-2">{inr(c.gross_profit ?? Math.max(0, Number(c.net_selling_price) - Number(c.total_cost)))}</td>
                         <td className="px-3.5 py-2">{c.effective_margin_pct}%</td>
+                        <td className="px-3.5 py-2">{c.markup_pct ?? (Number(c.total_cost) > 0 ? (((Number(c.net_selling_price) - Number(c.total_cost)) / Number(c.total_cost)) * 100).toFixed(2) : '0.00')}%</td>
                         <td className="px-3.5 py-2"><span className="badge">{c.status}</span></td>
                       </tr>
                     ))}
@@ -365,27 +404,60 @@ export default function EdgetechCommercialOps({
 
       {/* APPROVALS */}
       {tab === 'approvals' && (
-        <div className="space-y-3">
-          {(comm.approvals ?? []).map((a: any) => (
-            <div key={a.id} className="card p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="badge uppercase text-[10px]">{a.approval_type.replace(/_/g, ' ')}</span>
-                  <span className="font-mono font-semibold text-[12.5px]">{a.entity_ref}</span>
-                  <span className="badge">{a.status}</span>
-                </div>
-                <div className="text-[13px] mt-1">{a.summary}</div>
-                <div className="text-[11.5px] muted mt-0.5">Required Approver: {a.required_role} · Requested by {a.requested_by_name}</div>
-              </div>
-              {a.status === 'pending' ? (
-                <button type="button" className="btn btn-primary btn-sm shrink-0" onClick={() => { setActiveApproval(a); setDecisionRemarks(''); }}>
-                  Review Decision
-                </button>
-              ) : (
-                <div className="text-[11.5px] muted text-right">Decided by {a.decided_by_name}: {a.decision_remarks}</div>
-              )}
+        <div className="space-y-4">
+          {/* Configurable Approval Matrix Summary */}
+          <div className="card overflow-x-auto">
+            <div className="px-4 py-3 font-semibold text-[14px]" style={{ borderBottom: '1px solid var(--line)' }}>
+              Configurable Approval Matrix ({(comm.approval_matrix ?? []).length} Active Rules)
             </div>
-          ))}
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }}>
+                  <th className="text-left px-3 py-2">Rule Code</th>
+                  <th className="text-left px-3 py-2">Transaction Type</th>
+                  <th className="text-left px-3 py-2">Policy Rule</th>
+                  <th className="text-left px-3 py-2">Region</th>
+                  <th className="text-left px-3 py-2">Routing Levels</th>
+                  <th className="text-left px-3 py-2">SLA</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(comm.approval_matrix ?? []).map((m: any) => (
+                  <tr key={m.id} style={{ borderBottom: '1px solid var(--line)' }}>
+                    <td className="px-3 py-2 font-mono font-semibold">{m.rule_code}</td>
+                    <td className="px-3 py-2">{String(m.transaction_type).replace(/_/g, ' ')}</td>
+                    <td className="px-3 py-2">{m.rule_name}</td>
+                    <td className="px-3 py-2"><span className="badge">{m.region_code}</span></td>
+                    <td className="px-3 py-2">{(m.routing_chain ?? []).map((r: any) => `L${r.level}: ${r.role}`).join(' → ')}</td>
+                    <td className="px-3 py-2">{m.sla_hours}h</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="space-y-3">
+            {(comm.approvals ?? []).map((a: any) => (
+              <div key={a.id} className="card p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="badge uppercase text-[10px]">{a.approval_type.replace(/_/g, ' ')}</span>
+                    <span className="font-mono font-semibold text-[12.5px]">{a.entity_ref}</span>
+                    <span className="badge">{String(a.status).replace(/_/g, ' ')}</span>
+                  </div>
+                  <div className="text-[13px] mt-1">{a.summary}</div>
+                  <div className="text-[11.5px] muted mt-0.5">Required Approver: {a.required_role} · Requested by {a.requested_by_name}</div>
+                </div>
+                {['pending', 'returned', 'clarification_requested', 'resubmitted', 'escalated'].includes(a.status) ? (
+                  <button type="button" className="btn btn-primary btn-sm shrink-0" onClick={() => { setActiveApproval(a); setDecisionRemarks(''); }}>
+                    Take Action
+                  </button>
+                ) : (
+                  <div className="text-[11.5px] muted text-right">Decided by {a.decided_by_name}: {a.decision_remarks}</div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -494,7 +566,7 @@ export default function EdgetechCommercialOps({
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               <div><label className="label">Project</label><select className="select" value={contribForm.project_id || defaultProjectId} onChange={(e) => setContribForm({ ...contribForm, project_id: e.target.value })}>{projects.map((p: any) => <option key={p.id} value={p.id}>{p.project_code}</option>)}</select></div>
               <div><label className="label">Sales Executive</label><input className="input" value={contribForm.user_name} onChange={(e) => setContribForm({ ...contribForm, user_name: e.target.value })} placeholder="Name" /></div>
-              <div><label className="label">Zone</label><select className="select" value={contribForm.zone_code} onChange={(e) => setContribForm({ ...contribForm, zone_code: e.target.value })}>{['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL'].map((z) => <option key={z} value={z}>{z}</option>)}</select></div>
+              <div><label className="label">Zone</label><select className="select" value={contribForm.zone_code} onChange={(e) => setContribForm({ ...contribForm, zone_code: e.target.value })}>{['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL', 'EXPORT'].map((z) => <option key={z} value={z}>{z}</option>)}</select></div>
               <div><label className="label">Role</label><select className="select" value={contribForm.contribution_role} onChange={(e) => setContribForm({ ...contribForm, contribution_role: e.target.value })}><option value="primary_owner">Primary Owner</option><option value="lead_generation">Lead Generation</option><option value="supporting_zone">Supporting Zone</option></select></div>
               <div><label className="label">Credit %</label><input className="input" type="number" value={contribForm.credit_pct} onChange={(e) => setContribForm({ ...contribForm, credit_pct: Number(e.target.value) })} /></div>
             </div>
@@ -547,11 +619,13 @@ export default function EdgetechCommercialOps({
         title={`Approval Decision · ${activeApproval?.entity_ref ?? ''}`}
         onClose={() => setActiveApproval(null)}
         footer={
-          <>
-            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('rejected')}>Reject</button>
-            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('escalated')}>Escalate</button>
-            <button className="btn btn-primary btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('approved')}>Approve</button>
-          </>
+          <div className="flex flex-wrap gap-2 justify-end">
+            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('reject')}>Reject</button>
+            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('return_for_correction')}>Return</button>
+            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('request_clarification')}>Clarify</button>
+            <button className="btn btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('escalate')}>Escalate</button>
+            <button className="btn btn-primary btn-sm" disabled={decisionRemarks.trim().length < 3} onClick={() => decideMut.mutate('approve')}>Approve</button>
+          </div>
         }
       >
         <div className="space-y-3">

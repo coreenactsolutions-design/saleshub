@@ -24,6 +24,7 @@ import {
 import projectFlowLifecycle from './projectFlowLifecycle';
 import d365BcRoutes from './d365Bc';
 import pfWorkspaceRoutes from './pfWorkspace';
+import edgetechScopeRoutes from './edgetechScope';
 
 const router = Router();
 router.use(authenticate);
@@ -46,6 +47,7 @@ const requireEdgetechTenant = asyncHandler(async (req: Request, _res: Response, 
 
 router.use(requireEdgetechTenant);
 router.use('/', projectFlowLifecycle);
+router.use('/', edgetechScopeRoutes);
 router.use('/d365-bc', d365BcRoutes);
 router.use('/workspace', pfWorkspaceRoutes);
 
@@ -615,7 +617,19 @@ router.get('/boqs', asyncHandler(async (req, res) => {
     line_items: items.filter((i: any) => i.boq_id === b.id),
   }));
 
-  res.json({ data: { boqs: enrichedBoqs, matches, projects } });
+  const canSeeConfidentialOwner = isManagerRole(req.ctx.roleCode, req.ctx.isPlatformAdmin);
+  const maskedMatches = matches.map((m: any) => {
+    const isOwnMatch = m.source_uploader === req.ctx.userName || m.matched_uploader === req.ctx.userName || m.primary_owner_name === req.ctx.userName;
+    if (canSeeConfidentialOwner || isOwnMatch) return m;
+    return {
+      ...m,
+      primary_owner_name: 'Confidential Owner (Manager View)',
+      matched_uploader: 'Masked User',
+      project_name: m.disclosure_status === 'not_disclosed' ? 'Confidential Project' : m.project_name,
+    };
+  });
+
+  res.json({ data: { boqs: enrichedBoqs, matches: maskedMatches, projects } });
 }));
 
 router.post('/boqs/upload', asyncHandler(async (req, res) => {
@@ -934,7 +948,7 @@ router.post('/duplicate-matches/:id/review', asyncHandler(async (req, res) => {
     throw forbidden('Only Sales Managers or National Sales Head can verify duplicate matches.');
   }
   const body = z.object({
-    decision: z.enum(['confirmed_duplicate', 'rejected', 'linked', 'new_approved', 'escalated', 'info_requested']),
+    decision: z.enum(['confirmed_duplicate', 'rejected', 'linked', 'new_approved', 'escalated', 'info_requested', 'merged', 'register_separate']),
     remarks: z.string().trim().min(3, 'Mandatory remarks are required for every verification decision.'),
   }).parse(req.body);
 
@@ -949,7 +963,7 @@ router.post('/duplicate-matches/:id/review', asyncHandler(async (req, res) => {
     [body.decision, req.ctx.userId, req.ctx.userName, body.remarks, match.id, req.ctx.tenantId],
   );
 
-  if (body.decision === 'confirmed_duplicate' || body.decision === 'linked') {
+  if (body.decision === 'confirmed_duplicate' || body.decision === 'linked' || body.decision === 'merged') {
     await query(
       `UPDATE edg_boq_documents SET processing_status = 'verified_duplicate', project_id = COALESCE($1, project_id) WHERE id = $2 AND tenant_id = $3`,
       [match.matched_project_id, match.source_boq_id, req.ctx.tenantId],
@@ -957,7 +971,7 @@ router.post('/duplicate-matches/:id/review', asyncHandler(async (req, res) => {
     if (match.matched_project_id) {
       await query('UPDATE edg_projects SET duplicate_verified = true WHERE id = $1 AND tenant_id = $2', [match.matched_project_id, req.ctx.tenantId]);
     }
-  } else if (body.decision === 'rejected' || body.decision === 'new_approved') {
+  } else if (body.decision === 'rejected' || body.decision === 'new_approved' || body.decision === 'register_separate') {
     await query(
       `UPDATE edg_boq_documents SET processing_status = 'verified_new' WHERE id = $1 AND tenant_id = $2`,
       [match.source_boq_id, req.ctx.tenantId],
@@ -1018,10 +1032,14 @@ router.put('/ai-config', asyncHandler(async (req, res) => {
 router.get('/commercial', asyncHandler(async (req, res) => {
   const tid = req.ctx.tenantId;
   const allowCommercial = canViewCommercial(req.ctx.roleCode, req.ctx.isPlatformAdmin);
-  const [techEvals, costings, quotations, approvals, projects] = await Promise.all([
+  const [techEvals, techSubs, costings, quotations, approvals, approvalMatrix, projects] = await Promise.all([
     query(
       `SELECT te.*, p.project_code, p.project_name FROM edg_technical_evaluations te
          JOIN edg_projects p ON p.id = te.project_id WHERE te.tenant_id = $1 ORDER BY te.created_at DESC`, [tid],
+    ),
+    query(
+      `SELECT ts.*, p.project_code, p.project_name FROM edg_technical_submissions ts
+         JOIN edg_projects p ON p.id = ts.project_id WHERE ts.tenant_id = $1 ORDER BY ts.updated_at DESC`, [tid],
     ),
     query(
       `SELECT c.*, p.project_code, p.project_name FROM edg_costings c
@@ -1033,6 +1051,7 @@ router.get('/commercial', asyncHandler(async (req, res) => {
          JOIN edg_projects p ON p.id = q.project_id WHERE q.tenant_id = $1 ORDER BY q.created_at DESC`, [tid],
     ),
     query('SELECT * FROM edg_approvals WHERE tenant_id = $1 ORDER BY created_at DESC', [tid]),
+    query('SELECT * FROM edg_approval_matrix WHERE tenant_id = $1 ORDER BY transaction_type ASC, min_value ASC', [tid]),
     query('SELECT id, project_code, project_name, zone_code, primary_owner_name, duplicate_verified, technical_approved, costing_approved, status FROM edg_projects WHERE tenant_id = $1 ORDER BY project_code ASC', [tid]),
   ]);
 
@@ -1040,6 +1059,7 @@ router.get('/commercial', asyncHandler(async (req, res) => {
     data: {
       commercial_access: allowCommercial,
       technical_evaluations: techEvals,
+      technical_submissions: techSubs,
       costings: allowCommercial ? costings : costings.map((c: any) => ({ id: c.id, costing_code: c.costing_code, project_id: c.project_id, project_code: c.project_code, project_name: c.project_name, status: c.status, restricted: true })),
       quotations: quotations.map((q: any) => {
         const restricted = !allowCommercial && q.owner_id !== req.ctx.userId;
@@ -1048,6 +1068,7 @@ router.get('/commercial', asyncHandler(async (req, res) => {
           : q;
       }),
       approvals,
+      approval_matrix: approvalMatrix,
       projects,
     },
   });
@@ -1124,14 +1145,14 @@ router.post('/costings', asyncHandler(async (req, res) => {
        labour_cost, overhead_cost, engineering_cost, qc_cost, packing_cost, freight_cost,
        installation_cost, commissioning_cost, warranty_cost, other_cost,
        total_cost, target_margin_pct, min_margin_pct, discount_pct, gst_pct,
-       recommended_price, net_selling_price, effective_margin_pct, grand_total, status, remarks
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING *`,
+       recommended_price, net_selling_price, effective_margin_pct, gross_profit, markup_pct, grand_total, status, remarks
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING *`,
     [
       req.ctx.tenantId, code, body.project_id, body.raw_material, body.bought_out, body.motor_cost, body.electrical_cost,
       body.labour_cost, body.overhead_cost, body.engineering_cost, body.qc_cost, body.packing_cost, body.freight_cost,
       body.installation_cost, body.commissioning_cost, body.warranty_cost, body.other_cost,
       calc.total_cost, body.target_margin_pct, body.min_margin_pct, body.discount_pct, body.gst_pct,
-      calc.recommended_price, calc.net_selling_price, calc.effective_margin_pct, calc.grand_total,
+      calc.recommended_price, calc.net_selling_price, calc.effective_margin_pct, calc.gross_profit, calc.markup_pct, calc.grand_total,
       needsMgmtApproval ? 'pending_approval' : 'approved',
       body.remarks ?? null,
     ],

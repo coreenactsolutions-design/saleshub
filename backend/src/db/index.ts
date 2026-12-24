@@ -12,6 +12,7 @@ export interface DbRunner {
 
 interface PGliteTxLike {
   query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[]; affectedRows?: number; fields?: any[] }>;
+  exec?(sql: string): Promise<unknown>;
 }
 
 interface PGliteLike extends PGliteTxLike {
@@ -43,7 +44,23 @@ function wrapPgliteRunner(runner: PGliteTxLike): PoolClient {
       text: string,
       params?: unknown[],
     ): Promise<QueryResult<T>> {
-      const res = await runner.query<T>(text, normalizeParams(params));
+      const normalized = normalizeParams(params);
+      if (!normalized && typeof runner.exec === 'function' && text.includes(';')) {
+        const results = (await runner.exec(text)) as Array<{
+          rows: T[];
+          affectedRows?: number;
+          fields?: any[];
+        }>;
+        const last = results[results.length - 1] ?? { rows: [] };
+        return {
+          rows: last.rows ?? [],
+          rowCount: last.affectedRows ?? last.rows?.length ?? 0,
+          command: '',
+          oid: 0,
+          fields: (last.fields ?? []) as any,
+        };
+      }
+      const res = await runner.query<T>(text, normalized);
       return {
         rows: res.rows,
         rowCount: res.affectedRows ?? res.rows.length,

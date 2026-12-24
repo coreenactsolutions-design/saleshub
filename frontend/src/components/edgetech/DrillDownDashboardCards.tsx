@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { inrShort } from '@/lib/format';
 import { Spinner } from '@/components/ui/Primitives';
 
-const ZONES = ['', 'NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL'];
+const ZONES = ['', 'NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL', 'EXPORT'];
 
 export function DrillDownDashboardCards() {
   const [zone, setZone] = useState('');

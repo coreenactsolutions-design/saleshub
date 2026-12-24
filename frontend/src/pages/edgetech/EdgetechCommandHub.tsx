@@ -24,9 +24,14 @@ import { DrillDownDashboardCards } from '@/components/edgetech/DrillDownDashboar
 
 export default function EdgetechCommandHub() {
   const [tab, setTab] = useState<'executive' | 'national' | 'ai'>('executive');
+  const [roleView, setRoleView] = useState('vp_sales_ops');
   const { data, isLoading, error } = useQuery({
     queryKey: ['edgetech-dashboards'],
     queryFn: () => api<{ data: any }>('/edgetech/dashboards'),
+  });
+  const { data: roleRes } = useQuery({
+    queryKey: ['edgetech-role-dashboard', roleView],
+    queryFn: () => api<{ data: any }>(`/edgetech/role-dashboard?role=${encodeURIComponent(roleView)}`),
   });
 
   if (isLoading) {
@@ -81,7 +86,49 @@ export default function EdgetechCommandHub() {
           <Link to="/edgetech/projects" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.18)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.35)' }}>
             <Building2 size={14} /> Project Master
           </Link>
+          <Link to="/project-flow/team" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.18)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.35)' }}>
+            <Users size={14} /> Team Master
+          </Link>
+          <Link to="/project-flow/acceptance-test" className="btn btn-sm" style={{ background: 'rgba(255,255,255,0.18)', color: '#ffffff', border: '1px solid rgba(255,255,255,0.35)' }}>
+            <CheckCircle2 size={14} /> E2E Acceptance
+          </Link>
         </div>
+      </div>
+
+      {/* Role-Based KPI Strip */}
+      <div className="card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[13px] font-semibold">Role-Based Control View</div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { key: 'vp_sales_ops', label: 'VP – Sales Ops' },
+              { key: 'rsh_south', label: 'Regional Head – South' },
+              { key: 'rsh_west', label: 'Regional Head – West' },
+              { key: 'sales_engineer', label: 'Sales Engineer' },
+              { key: 'sales_support', label: 'Sales Support' },
+              { key: 'sales_ops', label: 'Sales Operations' },
+            ].map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                className={`btn btn-sm ${roleView === r.key ? 'btn-primary' : ''}`}
+                onClick={() => setRoleView(r.key)}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {roleRes?.data?.kpis && (
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-[12px]">
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Projects</div><div className="text-[17px] font-bold">{roleRes.data.kpis.projects}</div><div className="muted text-[11px]">{inrShort(roleRes.data.kpis.pipeline_value)}</div></div>
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Opportunities</div><div className="text-[17px] font-bold">{roleRes.data.kpis.opportunities}</div><div className="muted text-[11px]">{roleRes.data.kpis.won_deals} Won</div></div>
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Quotations</div><div className="text-[17px] font-bold">{roleRes.data.kpis.quotations}</div><div className="muted text-[11px]">{inrShort(roleRes.data.kpis.quote_value)}</div></div>
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Pending Alerts</div><div className="text-[17px] font-bold" style={{ color: 'var(--warning)' }}>{roleRes.data.kpis.pending_duplicates} dup · {roleRes.data.kpis.pending_approvals} app</div><div className="muted text-[11px]">{roleRes.data.kpis.overdue_milestones} overdue mil.</div></div>
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Collections</div><div className="text-[17px] font-bold" style={{ color: 'var(--success)' }}>{inrShort(roleRes.data.kpis.collected)}</div><div className="muted text-[11px]">{roleRes.data.kpis.receipts} receipts</div></div>
+            <div className="p-2.5 rounded-lg" style={{ background: 'var(--surface-2)' }}><div className="muted">Team / AMC</div><div className="text-[17px] font-bold">{roleRes.data.kpis.team_active}/{roleRes.data.kpis.team_total}</div><div className="muted text-[11px]">{roleRes.data.kpis.amc_count} AMCs · {roleRes.data.kpis.team_pending} pending</div></div>
+          </div>
+        )}
       </div>
 
       {/* 16 Live Clickable Drill-Down Cards */}

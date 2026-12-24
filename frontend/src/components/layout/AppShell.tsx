@@ -138,6 +138,8 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
     icon: <Database size={16} />,
     items: [
       { to: '/project-flow/masters', label: 'Masters', icon: <Database size={15} />, permission: 'dashboard:read' },
+      { to: '/project-flow/team', label: 'Edgetech Team Master', icon: <Users size={15} />, permission: 'dashboard:read' },
+      { to: '/project-flow/acceptance-test', label: 'E2E Acceptance (32)', icon: <CheckCircle2 size={15} />, permission: 'dashboard:read' },
     ],
   },
   {

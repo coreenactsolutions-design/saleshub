@@ -67,6 +67,8 @@ const EdgetechCommandHub = lazy(() => import('@/pages/edgetech/EdgetechCommandHu
 const EdgetechBoqIntelligence = lazy(() => import('@/pages/edgetech/EdgetechBoqIntelligence'));
 const EdgetechProjectsAndZones = lazy(() => import('@/pages/edgetech/EdgetechProjectsAndZones'));
 const EdgetechCommercialOps = lazy(() => import('@/pages/edgetech/EdgetechCommercialOps'));
+const EdgetechTeamMaster = lazy(() => import('@/pages/edgetech/EdgetechTeamMaster'));
+const EdgetechAcceptanceTracker = lazy(() => import('@/pages/edgetech/EdgetechAcceptanceTracker'));
 const ProjectFlowLeadsPage = lazy(() =>
   import('@/pages/edgetech/ProjectFlowPreSales').then((m) => ({ default: m.ProjectFlowLeadsPage })),
 );
@@ -365,6 +367,8 @@ export default function App() {
           <Route path="/project-flow/reports" element={<ProjectFlowOnly><ProjectFlowReportsPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/d365-bc" element={<ProjectFlowOnly><D365BcIntegrationHub /></ProjectFlowOnly>} />
           <Route path="/project-flow/masters" element={<ProjectFlowOnly><ProjectFlowMastersHub /></ProjectFlowOnly>} />
+          <Route path="/project-flow/team" element={<ProjectFlowOnly><EdgetechTeamMaster /></ProjectFlowOnly>} />
+          <Route path="/project-flow/acceptance-test" element={<ProjectFlowOnly><EdgetechAcceptanceTracker /></ProjectFlowOnly>} />
 
           <Route path="/edgetech" element={<ProjectFlowOnly><EdgetechCommandHub /></ProjectFlowOnly>} />
           <Route path="/edgetech/boq-intelligence" element={<ProjectFlowOnly><EdgetechBoqIntelligence /></ProjectFlowOnly>} />

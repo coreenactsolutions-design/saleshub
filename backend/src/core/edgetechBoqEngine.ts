@@ -785,7 +785,9 @@ export function calculateEdgetechCosting(input: {
   const sellingPriceBeforeDiscount = marginFrac >= 1 ? totalCost : totalCost / (1 - marginFrac);
   const discountAmt = sellingPriceBeforeDiscount * (Math.min(50, num(input.discount_pct)) / 100);
   const netSellingPrice = Math.max(0, sellingPriceBeforeDiscount - discountAmt);
-  const effectiveMarginPct = netSellingPrice > 0 ? ((netSellingPrice - totalCost) / netSellingPrice) * 100 : 0;
+  const grossProfit = netSellingPrice - totalCost;
+  const effectiveMarginPct = netSellingPrice > 0 ? (grossProfit / netSellingPrice) * 100 : 0;
+  const markupPct = totalCost > 0 ? (grossProfit / totalCost) * 100 : 0;
   const gstAmt = netSellingPrice * (Math.min(28, num(input.gst_pct)) / 100);
   const grandTotal = netSellingPrice + gstAmt;
 
@@ -794,7 +796,9 @@ export function calculateEdgetechCosting(input: {
     recommended_price: Number(sellingPriceBeforeDiscount.toFixed(2)),
     discount_amount: Number(discountAmt.toFixed(2)),
     net_selling_price: Number(netSellingPrice.toFixed(2)),
+    gross_profit: Number(grossProfit.toFixed(2)),
     effective_margin_pct: Number(effectiveMarginPct.toFixed(2)),
+    markup_pct: Number(markupPct.toFixed(2)),
     gst_amount: Number(gstAmt.toFixed(2)),
     grand_total: Number(grandTotal.toFixed(2)),
   };

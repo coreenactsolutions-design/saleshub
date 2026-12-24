@@ -13,6 +13,7 @@ import {
   applyProjectFlowLifecycleSchema,
   seedEdgetechLifecycleExtras,
 } from './projectFlowSchema';
+import { ensureEdgetechConsolidatedUpgrade } from './edgetechConsolidatedScope';
 
 function sid(namespace: string, key: string): string {
   const hex = crypto
@@ -700,6 +701,7 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
           qt125: qtRow.rows[0].id,
         });
       }
+      await ensureEdgetechConsolidatedUpgrade(db, tid);
       return;
     }
   }
@@ -1266,6 +1268,8 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
     prj128,
     qt125,
   });
+
+  await ensureEdgetechConsolidatedUpgrade(db, tenantId);
 
   console.log('[db] Edgetech Air Systems (EDG) tenant & full Project Flow lifecycle ready.');
 }

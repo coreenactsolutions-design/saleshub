@@ -220,13 +220,13 @@ export async function seedEdgetechWorkspaceExtras(db: DbRunner, tenantId: string
   if (prj128) {
     await db.query(
       `INSERT INTO edg_transaction_comments (id, tenant_id, entity_type, entity_id, project_id, author_name, entry_type, message, next_follow_up)
-       VALUES ($1,$2,'project',$3,$3,'Rajesh Kulkarni','call','Confirmed FAT readiness with Bharat Steel utilities lead. Pre-dispatch 60% milestone release requested.',$4)
+       VALUES ($1,$2,'project',$3::text,$3::uuid,'Rajesh Kulkarni','call','Confirmed FAT readiness with Bharat Steel utilities lead. Pre-dispatch 60% milestone release requested.',$4)
        ON CONFLICT DO NOTHING`,
       [sid(`cmt-${tenantId}`, '1'), tenantId, prj128, daysAhead(2)],
     );
     await db.query(
       `INSERT INTO edg_transaction_documents (id, tenant_id, entity_type, entity_id, project_id, doc_name, doc_type, version, file_size_label, uploaded_by)
-       VALUES ($1,$2,'project',$3,$3,'BSC_AHU_GA_Drawing_Rev3.pdf','technical_drawing','v3.0','2.4 MB','Vikramaditya Deshmukh')
+       VALUES ($1,$2,'project',$3::text,$3::uuid,'BSC_AHU_GA_Drawing_Rev3.pdf','technical_drawing','v3.0','2.4 MB','Vikramaditya Deshmukh')
        ON CONFLICT DO NOTHING`,
       [sid(`doc-${tenantId}`, '1'), tenantId, prj128],
     );
