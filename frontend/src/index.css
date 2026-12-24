@@ -788,6 +788,32 @@ button { font-family: inherit; }
 .nav-group-items {
   padding: 2px 0 6px 6px;
 }
+.nav-flow-items {
+  margin-left: 11px;
+  padding: 2px 0 6px 8px;
+  border-left: 1.5px solid color-mix(in srgb, var(--brand) 24%, var(--sidebar-line));
+}
+.nav-step-num {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  min-width: 19px;
+  text-align: center;
+  padding: 2px 3px;
+  border-radius: 5px;
+  color: var(--brand);
+  background: var(--brand-soft);
+  flex: none;
+}
+.nav-item.active .nav-step-num {
+  background: color-mix(in srgb, var(--on-hero) 22%, transparent);
+  color: var(--on-hero);
+}
+[data-theme="dark"] .nav-item.active .nav-step-num {
+  background: color-mix(in srgb, var(--on-violet) 22%, transparent);
+  color: var(--on-violet);
+}
 .nav-subgroups {
   padding: 2px 0 6px 8px;
   margin-left: 10px;

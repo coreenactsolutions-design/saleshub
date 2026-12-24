@@ -31,6 +31,7 @@ interface NavItem {
   module?: string;
   superAdminOnly?: boolean;
   badgeKey?: 'pending_registrations';
+  step?: string;
 }
 
 interface NavSubgroup {
@@ -46,6 +47,7 @@ interface NavGroup {
   icon: React.ReactNode;
   items?: NavItem[];
   subgroups?: NavSubgroup[];
+  flowChain?: boolean;
 }
 
 const PROJECT_FLOW_NAV: NavGroup[] = [
@@ -59,70 +61,75 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
   },
   {
     key: 'pf_presales',
-    label: 'Pre-Sales & Enquiry',
+    label: '1. CRM · Pre-Sales',
     icon: <Target size={16} />,
+    flowChain: true,
     items: [
-      { to: '/project-flow/leads', label: 'Lead Management', icon: <Target size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/enquiries', label: 'Enquiry / RFQ', icon: <ClipboardList size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/boq-intelligence', label: 'AI BOQ Intelligence', icon: <FileSpreadsheet size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/projects', label: 'Project Master', icon: <Building2 size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/allocation', label: 'Project Allocation', icon: <UserCheck size={15} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_engineering',
-    label: 'Opportunity & Engineering',
-    icon: <Layers size={16} />,
-    items: [
-      { to: '/project-flow/opportunities', label: 'Opportunity Management', icon: <Layers size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/technical', label: 'Technical Evaluation', icon: <ClipboardCheck size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/costing', label: 'Costing & Estimation', icon: <Calculator size={15} />, permission: 'dashboard:read' },
+      { step: '01', to: '/project-flow/leads', label: 'Lead Management', icon: <Target size={14} />, permission: 'dashboard:read' },
+      { step: '02', to: '/project-flow/projects', label: 'Project Registration', icon: <Building2 size={14} />, permission: 'dashboard:read' },
+      { step: '03', to: '/project-flow/allocation', label: 'Duplicate Check & Allocation', icon: <UserCheck size={14} />, permission: 'dashboard:read' },
+      { step: '04', to: '/project-flow/opportunities', label: 'Opportunity Management', icon: <Layers size={14} />, permission: 'dashboard:read' },
+      { step: '05', to: '/project-flow/enquiries', label: 'Enquiry / RFQ', icon: <ClipboardList size={14} />, permission: 'dashboard:read' },
+      { step: '06', to: '/project-flow/boq-intelligence', label: 'AI BOQ Intelligence', icon: <FileSpreadsheet size={14} />, permission: 'dashboard:read' },
     ],
   },
   {
     key: 'pf_commercial',
-    label: 'Commercial & Sales',
+    label: '2. CRM · Commercial',
     icon: <FileText size={16} />,
+    flowChain: true,
     items: [
-      { to: '/project-flow/quotations', label: 'Quotation Management', icon: <FileText size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/approvals', label: 'Commercial Approvals', icon: <ShieldCheck size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/activities', label: 'Sales Activities', icon: <Activity size={15} />, permission: 'activities:read' },
-      { to: '/project-flow/purchase-orders', label: 'Customer PO', icon: <FileCheck2 size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/sales-orders', label: 'Sales Orders', icon: <Briefcase size={15} />, permission: 'dashboard:read' },
+      { step: '07', to: '/project-flow/technical', label: 'Technical Evaluation', icon: <ClipboardCheck size={14} />, permission: 'dashboard:read' },
+      { step: '08', to: '/project-flow/costing', label: 'Costing & Estimation', icon: <Calculator size={14} />, permission: 'dashboard:read' },
+      { step: '09', to: '/project-flow/quotations', label: 'Quotation Management', icon: <FileText size={14} />, permission: 'dashboard:read' },
+      { step: '10', to: '/project-flow/approvals', label: 'Commercial Approvals', icon: <ShieldCheck size={14} />, permission: 'dashboard:read' },
+      { step: '11', to: '/project-flow/activities', label: 'Negotiation & Activities', icon: <Activity size={14} />, permission: 'activities:read' },
+      { step: '12', to: '/project-flow/purchase-orders', label: 'Customer PO', icon: <FileCheck2 size={14} />, permission: 'dashboard:read' },
+    ],
+  },
+  {
+    key: 'pf_integration',
+    label: '3. Integration Layer',
+    icon: <ArrowLeftRight size={16} />,
+    flowChain: true,
+    items: [
+      { step: '13', to: '/project-flow/d365-bc', label: 'D365 Business Central', icon: <ArrowLeftRight size={14} />, permission: 'dashboard:read' },
     ],
   },
   {
     key: 'pf_execution',
-    label: 'Execution & Dispatch',
+    label: '4. D365 BC · Execution',
     icon: <Truck size={16} />,
+    flowChain: true,
     items: [
-      { to: '/project-flow/procurement', label: 'Procurement & POs', icon: <Package size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/inventory', label: 'Inventory & Reservations', icon: <Layers size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/execution', label: 'Order Execution', icon: <FolderKanban size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/dispatch', label: 'Quality & Dispatch', icon: <Truck size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/installation', label: 'Installation & Commissioning', icon: <Wrench size={15} />, permission: 'dashboard:read' },
+      { step: '14', to: '/project-flow/sales-orders', label: 'Sales Orders', icon: <Briefcase size={14} />, permission: 'dashboard:read' },
+      { step: '15', to: '/project-flow/procurement', label: 'Procurement & POs', icon: <Package size={14} />, permission: 'dashboard:read' },
+      { step: '16', to: '/project-flow/inventory', label: 'Inventory & Reservations', icon: <Layers size={14} />, permission: 'dashboard:read' },
+      { step: '17', to: '/project-flow/execution', label: 'Production / Execution', icon: <FolderKanban size={14} />, permission: 'dashboard:read' },
+      { step: '18', to: '/project-flow/dispatch', label: 'Quality & Dispatch', icon: <Truck size={14} />, permission: 'dashboard:read' },
+      { step: '19', to: '/project-flow/installation', label: 'Installation & Commissioning', icon: <Wrench size={14} />, permission: 'dashboard:read' },
+      { step: '20', to: '/project-flow/invoices', label: 'Invoice & Collection', icon: <BadgeIndianRupee size={14} />, permission: 'dashboard:read' },
     ],
   },
   {
-    key: 'pf_finance',
-    label: 'Finance & Lifecycle',
-    icon: <BadgeIndianRupee size={16} />,
+    key: 'pf_post_sales',
+    label: '5. Closure, Alerts & AMC',
+    icon: <CheckCircle2 size={16} />,
+    flowChain: true,
     items: [
-      { to: '/project-flow/invoices', label: 'Invoice & Collection', icon: <BadgeIndianRupee size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/escalations', label: 'Milestones & Escalations', icon: <BellRing size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/service', label: 'Warranty & Service', icon: <Headphones size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/amc', label: 'AMC Management', icon: <RefreshCw size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/closures', label: 'Project Closure', icon: <CheckCircle2 size={15} />, permission: 'dashboard:read' },
+      { step: '21', to: '/project-flow/escalations', label: 'Payment Milestones & Alerts', icon: <BellRing size={14} />, permission: 'dashboard:read' },
+      { step: '22', to: '/project-flow/closures', label: 'Project Closure', icon: <CheckCircle2 size={14} />, permission: 'dashboard:read' },
+      { step: '23', to: '/project-flow/service', label: 'Warranty & Service', icon: <Headphones size={14} />, permission: 'dashboard:read' },
+      { step: '24', to: '/project-flow/amc', label: 'AMC Management', icon: <RefreshCw size={14} />, permission: 'dashboard:read' },
     ],
   },
   {
     key: 'pf_bi_admin',
-    label: 'Targets, BI & Setup',
+    label: 'Targets, BI & Masters',
     icon: <BarChart3 size={16} />,
     items: [
       { to: '/project-flow/targets', label: 'Sales Target & Incentives', icon: <Award size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/reports', label: 'Reports & Analytics', icon: <BarChart3 size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/d365-bc', label: 'D365 Business Central', icon: <ArrowLeftRight size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/masters', label: 'Master Data', icon: <Database size={15} />, permission: 'dashboard:read' },
     ],
   },
@@ -832,8 +839,25 @@ export function AppShell() {
     })
     .filter((g) => flattenGroupItems(g).length > 0);
 
-  // All sidebar module groups collapsed by default; user expands groups or navigates to activate
+  // All sidebar module groups collapsed by default for standard tenants;
+  // Project Flow-only tenants open the sequential process-flow groups automatically.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const flowInitTenantRef = useRef<string | null>(null);
+  useEffect(() => {
+    const tid = me?.tenant?.id ?? null;
+    if (isProjectFlowOnly && tid && flowInitTenantRef.current !== tid) {
+      flowInitTenantRef.current = tid;
+      setOpenGroups((prev) => ({
+        ...prev,
+        pf_overview: true,
+        pf_presales: true,
+        pf_commercial: true,
+        pf_integration: true,
+        pf_execution: true,
+        pf_post_sales: true,
+      }));
+    }
+  }, [isProjectFlowOnly, me?.tenant?.id]);
   const [openSubgroups, setOpenSubgroups] = useState<Record<string, boolean>>({
     ta_workspace: true,
     ta_task_management: true,
@@ -957,6 +981,7 @@ export function AppShell() {
                   onClick={() => setMobileNavOpen(false)}
                   className={() => `nav-item ${active ? 'active' : ''}`}
                 >
+                  {item.step ? <span className="nav-step-num">{item.step}</span> : null}
                   {item.icon}
                   <span className="truncate">{item.label}</span>
                   {badgeCount > 0 ? <span className="count">{badgeCount}</span> : null}
@@ -1041,7 +1066,9 @@ export function AppShell() {
                       })}
                     </div>
                   ) : (
-                    <div className="nav-group-items">{(group.items ?? []).map(renderNavLink)}</div>
+                    <div className={group.flowChain ? 'nav-group-items nav-flow-items' : 'nav-group-items'}>
+                      {(group.items ?? []).map(renderNavLink)}
+                    </div>
                   )
                 ) : null}
               </div>
