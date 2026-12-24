@@ -243,7 +243,8 @@ async function initPglite(): Promise<void> {
   }
 
   const count = await instance.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
-  if ((count.rows[0]?.c ?? 0) === 0) {
+  const seededFresh = (count.rows[0]?.c ?? 0) === 0;
+  if (seededFresh) {
     const { seedAll } = await import('./seed');
     await instance.transaction(async (tx) => {
       const client = wrapPgliteRunner(tx);
@@ -252,10 +253,9 @@ async function initPglite(): Promise<void> {
     });
   } else {
     await ensurePricingCatalogSeeded(pgliteExecRunner);
+    const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+    await ensureEdgetechTenantSeeded(pgliteExecRunner);
   }
-
-  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-  await ensureEdgetechTenantSeeded(pgliteExecRunner);
   const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
   await ensureRbacSchemaAndSeed(pgliteExecRunner);
 

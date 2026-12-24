@@ -75,14 +75,33 @@ export function createApp() {
 
   app.get('/api/v1/health', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    const currentStatus = getDbStatus();
-    if (currentStatus.mode === 'uninitialized') {
-      ensureDbReady().catch(() => undefined);
-      return res.status(503).json({
-        status: currentStatus.lastError ? 'degraded' : 'starting',
-        service: 'flo360-api',
-        error: currentStatus.lastError ?? 'Workspace database is starting up',
-      });
+    if (getDbMode() === 'uninitialized') {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const ready = await Promise.race([
+          ensureDbReady().then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), 6_000);
+            timer.unref?.();
+          }),
+        ]);
+        if (!ready) {
+          const st = getDbStatus();
+          return res.status(503).json({
+            status: st.lastError ? 'degraded' : 'starting',
+            service: 'flo360-api',
+            error: st.lastError ?? 'Workspace database is starting up',
+          });
+        }
+      } catch (err: any) {
+        return res.status(503).json({
+          status: 'degraded',
+          service: 'flo360-api',
+          error: err?.message ?? 'Workspace database startup failed',
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     try {
       await pool.query('SELECT 1');
@@ -118,7 +137,7 @@ export function createApp() {
         const ready = await Promise.race([
           ensureDbReady().then(() => true),
           new Promise<boolean>((resolve) => {
-            timer = setTimeout(() => resolve(false), 8_000);
+            timer = setTimeout(() => resolve(false), 15_000);
             timer.unref?.();
           }),
         ]);
