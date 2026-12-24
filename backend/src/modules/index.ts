@@ -21,6 +21,7 @@ import productivityRoutes from './productivity';
 import profileRoutes from './profile';
 import googleSheetsRoutes from './googleSheets';
 import edgetechRoutes from './edgetech';
+import rbacRoutes from './rbac';
 import { d365BcWebhookRouter } from './d365Bc';
 
 export const apiRouter = Router();
@@ -31,6 +32,7 @@ apiRouter.use('/profile', profileRoutes);
 apiRouter.use('/dashboard', dashboardRoutes);
 apiRouter.use('/ai', aiRoutes);
 apiRouter.use('/admin', adminRoutes);
+apiRouter.use('/rbac', rbacRoutes);
 apiRouter.use('/reports', reportRoutes);
 apiRouter.use('/portal', portalRoutes);
 apiRouter.use('/integrations/google', googleSheetsRoutes);

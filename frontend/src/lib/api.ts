@@ -220,6 +220,7 @@ function shouldSkipRefreshForPath(path: string, errorCode?: string): boolean {
   if (path.startsWith('/auth/register-demo')) return true;
   if (path.startsWith('/auth/forgot-password')) return true;
   if (path.startsWith('/auth/reset-password')) return true;
+  if (path.startsWith('/auth/activate')) return true;
   if (errorCode && errorCode.startsWith('google_')) return true;
   return false;
 }

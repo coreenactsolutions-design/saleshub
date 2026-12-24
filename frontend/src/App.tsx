@@ -54,9 +54,11 @@ const Reports = lazy(() => import('@/pages/insights/Reports'));
 const Portal = lazy(() => import('@/pages/insights/Portal'));
 const PresentationDeck = lazy(() => import('@/pages/insights/PresentationDeck'));
 
-const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
+const UserMasterPage = lazy(() => import('@/pages/admin/UserMasterPage'));
+const UserProfileDetailPage = lazy(() => import('@/pages/admin/UserProfileDetailPage'));
+const RbacMatrixPage = lazy(() => import('@/pages/admin/RbacMatrixPage'));
+const ReportingHierarchyPage = lazy(() => import('@/pages/admin/ReportingHierarchyPage'));
 const AdminRegistrations = lazy(() => import('@/pages/admin/AdminRegistrations'));
-const AdminRoles = lazy(() => import('@/pages/admin/AdminRoles'));
 const AdminTenants = lazy(() => import('@/pages/admin/AdminTenants'));
 const AdminPricing = lazy(() => import('@/pages/admin/AdminPricing'));
 const AdminAudit = lazy(() => import('@/pages/admin/AdminAudit'));
@@ -318,8 +320,11 @@ export default function App() {
           <Route path="/portal" element={<Guarded permission="portal:read" module="portal"><Portal /></Guarded>} />
 
           <Route path="/admin/registrations" element={<Guarded permission="tenants:read" superAdminOnly><AdminRegistrations /></Guarded>} />
-          <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
-          <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
+          <Route path="/admin/users" element={<Guarded permission="users:read"><UserMasterPage /></Guarded>} />
+          <Route path="/admin/users/:userId" element={<Guarded permission="users:read"><UserProfileDetailPage /></Guarded>} />
+          <Route path="/admin/roles" element={<Guarded permission="roles:read"><RbacMatrixPage /></Guarded>} />
+          <Route path="/admin/rbac-matrix" element={<Guarded permission="roles:read"><RbacMatrixPage /></Guarded>} />
+          <Route path="/admin/hierarchy" element={<Guarded permission="users:read"><ReportingHierarchyPage /></Guarded>} />
           <Route path="/admin/tenants" element={<Guarded permission="tenants:read" superAdminOnly><AdminTenants /></Guarded>} />
           <Route path="/admin/pricing" element={<Guarded permission="tenants:write"><AdminPricing /></Guarded>} />
           <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />

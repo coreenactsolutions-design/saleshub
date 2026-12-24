@@ -39,6 +39,12 @@ export default function Login() {
   const [forgotBusy, setForgotBusy] = useState(false);
   const [forgotErr, setForgotErr] = useState<string | null>(null);
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const activateToken = new URLSearchParams(location.search).get('activate')?.trim() || '';
+  const [actPass, setActPass] = useState('');
+  const [actConfirm, setActConfirm] = useState('');
+  const [actBusy, setActBusy] = useState(false);
+  const [actErr, setActErr] = useState<string | null>(null);
+  const [actDone, setActDone] = useState(false);
 
   if (loading) {
     return (
@@ -190,6 +196,34 @@ export default function Login() {
     }
   };
 
+  const submitActivate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActErr(null);
+    if (actPass.length < 8) {
+      setActErr('Password must be at least 8 characters');
+      return;
+    }
+    if (actPass !== actConfirm) {
+      setActErr('Passwords do not match');
+      return;
+    }
+    setActBusy(true);
+    try {
+      const res = await api<{ data: { email?: string; message?: string } }>('/auth/activate', {
+        method: 'POST',
+        body: { token: activateToken, newPassword: actPass },
+      });
+      if (res.data?.email) setEmail(res.data.email);
+      setActDone(true);
+      setActPass('');
+      setActConfirm('');
+    } catch (err: any) {
+      setActErr(err.message ?? 'Activation link is invalid or expired.');
+    } finally {
+      setActBusy(false);
+    }
+  };
+
   return (
     <div
       className="min-h-screen w-full flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden"
@@ -232,7 +266,74 @@ export default function Login() {
             <ApiBanner />
           </div>
 
-          {mfaChallenge ? (
+          {activateToken && !actDone ? (
+            <form onSubmit={submitActivate} className="mt-6 space-y-4">
+              <div
+                className="rounded-xl px-3.5 py-3 text-xs flex items-start gap-2.5"
+                style={{ background: 'var(--brand-soft)', color: 'var(--ink)' }}
+              >
+                <ShieldCheck size={16} className="shrink-0 mt-0.5" style={{ color: 'var(--brand)' }} />
+                <div>
+                  <div className="font-semibold">Activate your account</div>
+                  <div className="mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+                    Set a new password to activate your account and sign in.
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="label" htmlFor="act-pass">New password</label>
+                <input
+                  id="act-pass"
+                  type="password"
+                  className="input !h-11 text-sm"
+                  minLength={8}
+                  required
+                  value={actPass}
+                  onChange={(e) => setActPass(e.target.value)}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="act-confirm">Confirm new password</label>
+                <input
+                  id="act-confirm"
+                  type="password"
+                  className="input !h-11 text-sm"
+                  minLength={8}
+                  required
+                  value={actConfirm}
+                  onChange={(e) => setActConfirm(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  autoComplete="new-password"
+                />
+              </div>
+              {actErr ? (
+                <div
+                  role="alert"
+                  className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                  style={{
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    border: '1px solid color-mix(in srgb, var(--danger) 24%, transparent)',
+                  }}
+                >
+                  {actErr}
+                </div>
+              ) : null}
+              <button type="submit" disabled={actBusy} className="btn btn-primary w-full !h-11 text-sm">
+                <span>{actBusy ? 'Activating…' : 'Activate account & set password'}</span>
+                <ArrowRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm w-full"
+                onClick={() => navigate('/login', { replace: true })}
+              >
+                <ArrowLeft size={13} /> Back to sign in
+              </button>
+            </form>
+          ) : mfaChallenge ? (
             <form onSubmit={submitMfa} className="mt-6 space-y-4">
               <div
                 className="rounded-xl px-3.5 py-3 text-xs flex items-start gap-2.5"
@@ -348,6 +449,14 @@ export default function Login() {
             </form>
           ) : (
             <form onSubmit={submit} className="mt-6 space-y-4">
+              {actDone ? (
+                <div
+                  className="rounded-xl px-3.5 py-2.5 text-xs font-medium"
+                  style={{ background: 'var(--success-soft)', color: 'var(--success)' }}
+                >
+                  Account activated! Sign in below with your new password.
+                </div>
+              ) : null}
               <div>
                 <label
                   className="block text-xs font-semibold mb-1.5"

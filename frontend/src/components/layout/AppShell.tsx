@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, AlertOctagon, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Award, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
   Building2, Calculator, Calendar, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
-  ClipboardCheck, ClipboardList, Clock, CreditCard, Database, FileCheck2, FileSpreadsheet, FileStack, FileText, FolderKanban, GitCompare, Globe, Handshake,
+  ClipboardCheck, ClipboardList, Clock, CreditCard, Database, FileCheck2, FileSpreadsheet, FileStack, FileText, FolderKanban, GitBranch, GitCompare, Globe, Handshake,
   Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
   Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
   PhoneCall, Plug, Plus, Presentation, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
@@ -15,6 +15,7 @@ import { useAuth, canWith } from '@/lib/auth';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { ForcedPasswordChangeModal } from '@/components/rbac/ForcedPasswordChangeModal';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -148,6 +149,7 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
     icon: <Settings size={16} />,
     items: [
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
+      { to: '/admin/hierarchy', label: 'Org Hierarchy', icon: <GitBranch size={15} />, permission: 'users:read' },
       { to: '/admin/roles', label: 'Roles & Access', icon: <Shield size={15} />, permission: 'roles:read' },
       { to: '/admin/audit', label: 'Audit Log', icon: <History size={15} />, permission: 'audit:read' },
       { to: '/admin/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
@@ -383,7 +385,8 @@ const NAV: NavGroup[] = [
       { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
       { to: '/admin/registrations', label: 'Demo & Free Trial Requests', icon: <UserCheck size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
-      { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
+      { to: '/admin/hierarchy', label: 'Org Hierarchy', icon: <GitBranch size={15} />, permission: 'users:read' },
+      { to: '/admin/roles', label: 'Roles & Access', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
       { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read', superAdminOnly: true },
       { to: '/admin/pricing', label: 'Pricing & plans', icon: <BadgeIndianRupee size={15} />, permission: 'tenants:write', superAdminOnly: true },
       { to: '/admin/audit', label: 'Audit log', icon: <Activity size={15} />, permission: 'audit:read' },
@@ -1479,6 +1482,7 @@ export function AppShell() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} navGroups={activeNav} />
       <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      <ForcedPasswordChangeModal />
       {copilotOpen ? (
         <Suspense fallback={null}>
           <FloCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
