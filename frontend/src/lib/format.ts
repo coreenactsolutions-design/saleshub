@@ -103,6 +103,21 @@ const TONES: Record<string, Tone> = {
   scheduled: 'info', running: 'brand', paused: 'warning', submitted: 'warning', done: 'success',
   todo: 'neutral', review: 'brand', blocked: 'danger', renewed: 'success',
   won_deal: 'success', breached: 'danger', within_sla: 'success', amc: 'brand', warranty: 'info', chargeable: 'warning', internal: 'neutral',
+  // Edgetech / Project Flow lifecycle & statuses
+  verified_new: 'success', verified_duplicate: 'danger', potential_duplicate: 'warning',
+  extraction_completed: 'success', pending_verification: 'warning', pending_validation: 'warning',
+  order_won: 'success', quotation_submitted: 'brand', technical_evaluation: 'info',
+  costing: 'info', costing_estimation: 'info', signed_off: 'success',
+  commissioned: 'success', renewal_due: 'warning', due_renewal: 'warning',
+  returned: 'warning', return_for_correction: 'warning', clarification_requested: 'warning',
+  request_clarification: 'warning', delegated: 'info', reassigned: 'info', resubmitted: 'brand',
+  escalated: 'danger', merged: 'brand', register_separate: 'info', confirmed_duplicate: 'danger',
+  new_approved: 'success', approved_with_comments: 'success', revise_and_resubmit: 'warning',
+  under_review: 'info', deviation_review: 'warning', validated: 'success',
+  synced: 'success', retrying: 'warning', failed: 'danger', allocated: 'info',
+  advance: 'info', in_transit: 'brand', delivered: 'success',
+  not_disclosed: 'neutral', disclosed: 'info', compliant: 'success', partial_compliance: 'warning',
+  deviation: 'danger', pass: 'success', suspended: 'danger', disabled: 'neutral',
 };
 
 export const tone = (status?: string | null): Tone => TONES[(status ?? '').toLowerCase()] ?? 'neutral';
@@ -110,6 +125,70 @@ export const tone = (status?: string | null): Tone => TONES[(status ?? '').toLow
 export const badgeClass = (status?: string | null) => {
   const t = tone(status);
   return t === 'neutral' ? 'badge' : `badge badge-${t}`;
+};
+
+export const statusColor = (status?: string | null): string => {
+  switch (tone(status)) {
+    case 'success': return 'var(--success)';
+    case 'warning': return 'var(--warning)';
+    case 'danger': return 'var(--danger)';
+    case 'info': return 'var(--info)';
+    case 'brand': return 'var(--brand)';
+    default: return 'var(--ink-muted)';
+  }
+};
+
+const ACRONYMS: Record<string, string> = {
+  boq: 'BOQ',
+  po: 'PO',
+  so: 'SO',
+  erp: 'ERP',
+  amc: 'AMC',
+  qc: 'QC',
+  fat: 'FAT',
+  e2e: 'E2E',
+  gst: 'GST',
+  bc: 'BC',
+  rfq: 'RFQ',
+  ahu: 'AHU',
+  moc: 'MOC',
+  sla: 'SLA',
+  ar: 'AR',
+  vp: 'VP',
+  nsh: 'NSH',
+  rsh: 'RSH',
+  ho: 'HO',
+  qtn: 'QTN',
+  cfm: 'CFM',
+  hp: 'HP',
+  ai: 'AI',
+  lr: 'LR',
+  id: 'ID',
+  d365: 'D365',
+};
+
+export const statusLabel = (value?: string | null): string => {
+  if (!value) return '—';
+  return String(value)
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      const low = word.toLowerCase();
+      if (ACRONYMS[low]) return ACRONYMS[low];
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(' ');
+};
+
+export const safeNum = (value: number | string | null | undefined, fallback = 0): number => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+export const pct = (value: number | string | null | undefined, decimals = 1): string => {
+  const n = safeNum(value, 0);
+  return `${n.toFixed(decimals)}%`;
 };
 
 const GST_STATES: Record<string, string> = {

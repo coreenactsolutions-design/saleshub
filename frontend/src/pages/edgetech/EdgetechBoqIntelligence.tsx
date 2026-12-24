@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -6,12 +6,14 @@ import {
   FileSpreadsheet,
   GitCompare,
   History,
+  Search,
   Settings,
   ShieldAlert,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { num, pct, statusColor, statusLabel } from '@/lib/format';
 import { Modal, Spinner, useToast } from '@/components/ui/Primitives';
 
 const WEIGHT_LABELS: Record<string, string> = {
@@ -28,10 +30,14 @@ const WEIGHT_LABELS: Record<string, string> = {
   customer_project_alias: 'Customer & project aliases',
 };
 
+const ALL_ZONES = ['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL', 'EXPORT'];
+
 export default function EdgetechBoqIntelligence() {
   const qc = useQueryClient();
   const { push } = useToast();
   const [tab, setTab] = useState<'alerts' | 'upload' | 'library' | 'revisions' | 'config'>('alerts');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedMatch, setSelectedMatch] = useState<any>(null);
   const [reviewRemarks, setReviewRemarks] = useState('');
 
@@ -168,6 +174,32 @@ export default function EdgetechBoqIntelligence() {
     reader.readAsDataURL(file);
   };
 
+  const boqs = useMemo(() => data?.data?.boqs ?? [], [data?.data?.boqs]);
+  const matches = useMemo(() => data?.data?.matches ?? [], [data?.data?.matches]);
+  const pendingMatches = matches.filter((m) => m.status === 'pending');
+
+  const filteredMatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return matches.filter((m) => {
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${m.source_boq_code} ${m.source_file_name} ${m.matched_boq_code} ${m.project_code} ${m.project_name} ${m.source_zone} ${m.matched_zone}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [matches, statusFilter, search]);
+
+  const filteredBoqs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return boqs.filter((b) => {
+      if (statusFilter !== 'ALL' && b.zone_code !== statusFilter) return false;
+      if (!q) return true;
+      return `${b.boq_code} ${b.file_name} ${b.project_code} ${b.uploaded_by_name} ${b.drawing_number}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [boqs, statusFilter, search]);
+
   if (isLoading) {
     return (
       <div className="p-10 flex items-center justify-center">
@@ -175,10 +207,6 @@ export default function EdgetechBoqIntelligence() {
       </div>
     );
   }
-
-  const boqs = data?.data?.boqs ?? [];
-  const matches = data?.data?.matches ?? [];
-  const pendingMatches = matches.filter((m) => m.status === 'pending');
 
   return (
     <div className="space-y-5">
@@ -189,25 +217,25 @@ export default function EdgetechBoqIntelligence() {
             Upload BOQs, extract technical HVAC specs, generate 3-tier fingerprints, and detect cross-zone duplicate projects.
           </p>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('upload')}>
+        <button type="button" className="btn btn-primary btn-sm whitespace-nowrap shrink-0" onClick={() => setTab('upload')}>
           <Upload size={14} /> Upload &amp; Analyze BOQ
         </button>
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: 'var(--line)' }}>
+      <div className="tabs mb-0">
         {[
-          { key: 'alerts', label: `Duplicate Alerts (${pendingMatches.length})`, icon: <ShieldAlert size={14} /> },
+          { key: 'alerts', label: `Duplicate Alerts (${num(pendingMatches.length)})`, icon: <ShieldAlert size={14} /> },
           { key: 'upload', label: 'Upload BOQ', icon: <Upload size={14} /> },
-          { key: 'library', label: `BOQ Library (${boqs.length})`, icon: <FileSpreadsheet size={14} /> },
+          { key: 'library', label: `BOQ Library (${num(boqs.length)})`, icon: <FileSpreadsheet size={14} /> },
           { key: 'revisions', label: 'Revision History', icon: <History size={14} /> },
-          { key: 'config', label: 'AI Matching Weights', icon: <Settings size={14} /> },
+          { key: 'config', label: 'Matching Weights', icon: <Settings size={14} /> },
         ].map((t) => (
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key as any)}
-            className={`btn btn-sm ${tab === t.key ? 'btn-primary' : ''}`}
+            onClick={() => { setTab(t.key as any); setSearch(''); setStatusFilter('ALL'); }}
+            className={`tab inline-flex items-center gap-2 whitespace-nowrap shrink-0 ${tab === t.key ? 'active' : ''}`}
           >
             {t.icon} {t.label}
           </button>
@@ -217,133 +245,154 @@ export default function EdgetechBoqIntelligence() {
       {/* TAB 1: DUPLICATE ALERTS & SIDE-BY-SIDE COMPARISON */}
       {tab === 'alerts' && (
         <div className="space-y-4">
-          {matches.length === 0 ? (
-            <div className="card empty">No duplicate BOQ matches detected yet. Upload a BOQ to run cross-zone analysis.</div>
-          ) : (
-            matches.map((m) => (
-              <div key={m.id} className="card p-5 space-y-4">
-                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className="badge"
-                        style={{
-                          background: m.severity === 'very_high' ? 'var(--danger-soft)' : m.severity === 'high' ? 'var(--warning-soft)' : 'var(--info-soft)',
-                          color: m.severity === 'very_high' ? 'var(--danger)' : m.severity === 'high' ? 'var(--warning)' : 'var(--info)',
-                        }}
-                      >
-                        <AlertTriangle size={12} /> Potential Duplicate BOQ
-                      </span>
-                      {m.source_zone !== m.matched_zone ? (
-                        <span className="badge">Cross-zone: {m.source_zone} ↔ {m.matched_zone}</span>
-                      ) : null}
-                      <span className="badge">Evidence: {m.evidence_strength}</span>
-                      <span className="badge">{m.status.replace(/_/g, ' ')}</span>
-                    </div>
-                    <h2 className="text-[17px] font-bold">
-                      {m.source_boq_code} ({m.source_file_name}) ↔ {m.matched_boq_code} ({m.project_code || 'Unlinked'})
-                    </h2>
-                    <p className="text-[12.5px] muted max-w-3xl">{m.ai_explanation}</p>
-                  </div>
-                  <div className="text-left lg:text-right shrink-0">
-                    <div className="text-[11px] uppercase tracking-wider muted font-semibold">Technical similarity</div>
-                    <div
-                      className="text-[36px] font-extrabold leading-none mt-1"
-                      style={{ color: m.similarity_score >= 90 ? 'var(--danger)' : m.similarity_score >= 75 ? 'var(--warning)' : 'var(--brand)' }}
-                    >
-                      {m.similarity_score}%
-                    </div>
-                    <div className="text-[11px] muted mt-1">
-                      {m.similarity_score >= 90 ? 'Hold independent quote' : m.similarity_score >= 75 ? 'Mandatory manager review' : 'Review advised'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Existing Project Summary + Matching / Changed / Missing */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[12.5px]">
-                  <div className="p-3.5 rounded-xl space-y-1.5" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-                    <div className="text-[11px] uppercase tracking-wider muted font-semibold">Existing Project Details</div>
-                    <div><span className="muted">Project ID:</span> <strong>{m.project_code ?? '—'}</strong></div>
-                    <div><span className="muted">Project:</span> <strong>{m.project_name ?? 'Confidential'}</strong></div>
-                    <div><span className="muted">Assigned to:</span> <strong>{m.primary_owner_name ?? '—'}</strong></div>
-                    <div><span className="muted">Zone:</span> <strong>{m.project_zone ?? m.matched_zone}</strong></div>
-                    <div><span className="muted">Status:</span> <strong>{m.project_status?.replace(/_/g, ' ') ?? '—'}</strong></div>
-                    <div className="text-[11px] muted pt-1">Commercial pricing remains restricted to authorized owners.</div>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl space-y-1.5" style={{ background: 'var(--success-soft)', border: '1px solid var(--line)' }}>
-                    <div className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: 'var(--success)' }}>Matching Evidence</div>
-                    {(m.matching_evidence ?? []).slice(0, 6).map((ev: string) => (
-                      <div key={ev} className="flex items-start gap-1.5">
-                        <CheckCircle2 size={13} className="shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
-                        <span>{ev}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="p-3.5 rounded-xl space-y-1.5" style={{ background: 'var(--warning-soft)', border: '1px solid var(--line)' }}>
-                    <div className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: 'var(--warning)' }}>Changes &amp; Missing Info</div>
-                    {(m.conflicting_evidence ?? []).map((ev: string) => (
-                      <div key={ev} className="font-medium">• Changed: {ev}</div>
-                    ))}
-                    {(m.missing_evidence ?? []).map((ev: string) => (
-                      <div key={ev} className="muted">• Unknown: {ev}</div>
-                    ))}
-                    <div className="text-[11px] muted pt-1">Missing info is never treated as a mismatch.</div>
-                  </div>
-                </div>
-
-                {/* Side-by-Side Comparison Table */}
-                <div className="overflow-x-auto rounded-xl" style={{ border: '1px solid var(--line)' }}>
-                  <table className="w-full text-[12.5px]">
-                    <thead>
-                      <tr style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }}>
-                        <th className="text-left px-3.5 py-2 font-semibold">Parameter</th>
-                        <th className="text-left px-3.5 py-2 font-semibold">Existing ({m.matched_boq_code})</th>
-                        <th className="text-left px-3.5 py-2 font-semibold">New ({m.source_boq_code})</th>
-                        <th className="text-left px-3.5 py-2 font-semibold">Comparison</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(m.diff_rows ?? []).map((row: any) => (
-                        <tr key={row.parameter} style={{ borderBottom: '1px solid var(--line)' }}>
-                          <td className="px-3.5 py-2 font-medium">{row.parameter}</td>
-                          <td className="px-3.5 py-2">{row.existingValue}</td>
-                          <td className="px-3.5 py-2">{row.newValue}</td>
-                          <td className="px-3.5 py-2">
-                            <span
-                              className="badge"
-                              style={{
-                                background: row.status === 'match' ? 'var(--success-soft)' : row.status === 'changed' ? 'var(--warning-soft)' : 'var(--surface-3)',
-                                color: row.status === 'match' ? 'var(--success)' : row.status === 'changed' ? 'var(--warning)' : 'var(--ink-muted)',
-                              }}
-                            >
-                              {row.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="text-[12px] muted">
-                    {m.reviewer_name ? `Reviewed by ${m.reviewer_name}: "${m.review_remarks}"` : 'Action required: Manager verification before releasing independent quotation.'}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setSelectedMatch(m);
-                      setReviewRemarks('');
-                    }}
-                  >
-                    <GitCompare size={14} /> Verify / Decide Match
-                  </button>
-                </div>
+          <div className="card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 muted" />
+                <input
+                  className="input h-8 pl-9 pr-3 text-[12.5px] w-[240px]"
+                  placeholder="Search BOQ, project, zone…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
               </div>
-            ))
+              <select className="select h-8 w-auto text-[12.5px] font-medium" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="ALL">All Statuses</option>
+                <option value="pending">Pending Verification</option>
+                <option value="confirmed_duplicate">Confirmed Duplicate</option>
+                <option value="merged">Merged</option>
+                <option value="linked">Linked</option>
+                <option value="register_separate">Register Separate</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
+            <span className="text-[12px] muted mono">{num(filteredMatches.length)} match(es)</span>
+          </div>
+
+          {filteredMatches.length === 0 ? (
+            <div className="card empty">
+              No matching duplicate BOQ alerts found. Upload a BOQ to run cross-zone analysis.
+            </div>
+          ) : (
+            filteredMatches.map((m) => {
+              const score = Number(m.similarity_score ?? 0);
+              const scoreColor = score >= 90 ? 'var(--danger)' : score >= 75 ? 'var(--warning)' : 'var(--brand)';
+              return (
+                <div key={m.id} className="card overflow-hidden">
+                  <div className="p-5 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold">
+                        <span className="inline-flex items-center gap-1.5" style={{ color: scoreColor }}>
+                          <AlertTriangle size={13} /> Potential Duplicate BOQ
+                        </span>
+                        {m.source_zone !== m.matched_zone ? (
+                          <span className="mono muted">{m.source_zone} ↔ {m.matched_zone}</span>
+                        ) : null}
+                        <span className="muted">Evidence: {statusLabel(m.evidence_strength)}</span>
+                        <span style={{ color: statusColor(m.status) }}>{statusLabel(m.status)}</span>
+                      </div>
+                      <h2 className="text-[17px] font-bold">
+                        <span className="mono">{m.source_boq_code}</span> ({m.source_file_name}) ↔ <span className="mono">{m.matched_boq_code}</span> ({m.project_code || 'Unlinked'})
+                      </h2>
+                      <p className="text-[12.5px] muted max-w-3xl">{m.ai_explanation}</p>
+                    </div>
+                    <div className="text-left lg:text-right shrink-0">
+                      <div className="text-[11px] uppercase tracking-wider muted font-semibold">Similarity</div>
+                      <div className="text-[34px] font-extrabold mono leading-none mt-1" style={{ color: scoreColor }}>
+                        {pct(score, 0)}
+                      </div>
+                      <div className="text-[11px] muted mt-1">
+                        {score >= 90 ? 'Hold independent quote' : score >= 75 ? 'Manager review required' : 'Review advised'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Flat 3-column evidence summary */}
+                  <div
+                    className="grid grid-cols-1 lg:grid-cols-3 text-[12.5px]"
+                    style={{ borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}
+                  >
+                    <div className="p-4 space-y-1" style={{ background: 'var(--surface-2)' }}>
+                      <div className="text-[11px] uppercase tracking-wider muted font-semibold mb-1.5">Existing Project</div>
+                      <div><span className="muted">ID:</span> <strong className="mono">{m.project_code ?? '—'}</strong></div>
+                      <div><span className="muted">Project:</span> <strong>{m.project_name ?? 'Confidential'}</strong></div>
+                      <div><span className="muted">Assigned:</span> <strong>{m.primary_owner_name ?? '—'}</strong></div>
+                      <div><span className="muted">Zone:</span> <strong className="mono">{m.project_zone ?? m.matched_zone}</strong></div>
+                      <div><span className="muted">Status:</span> <strong>{statusLabel(m.project_status)}</strong></div>
+                    </div>
+
+                    <div className="p-4 space-y-1" style={{ background: 'var(--success-soft)' }}>
+                      <div className="text-[11px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: 'var(--success)' }}>Matching Evidence</div>
+                      {(m.matching_evidence ?? []).slice(0, 5).map((ev: string) => (
+                        <div key={ev} className="flex items-start gap-1.5">
+                          <CheckCircle2 size={13} className="shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
+                          <span>{ev}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="p-4 space-y-1" style={{ background: 'var(--warning-soft)' }}>
+                      <div className="text-[11px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: 'var(--warning)' }}>Changes &amp; Unknowns</div>
+                      {(m.conflicting_evidence ?? []).map((ev: string) => (
+                        <div key={ev} className="font-medium">Changed: {ev}</div>
+                      ))}
+                      {(m.missing_evidence ?? []).map((ev: string) => (
+                        <div key={ev} className="muted">Unknown: {ev}</div>
+                      ))}
+                      <div className="text-[11px] muted pt-1">Missing info is never treated as a mismatch.</div>
+                    </div>
+                  </div>
+
+                  {/* Side-by-Side Comparison Table */}
+                  <div className="table-wrap" style={{ borderRadius: 0 }}>
+                    <table className="data static">
+                      <thead>
+                        <tr>
+                          <th>Parameter</th>
+                          <th>Existing (<span className="mono">{m.matched_boq_code}</span>)</th>
+                          <th>New (<span className="mono">{m.source_boq_code}</span>)</th>
+                          <th className="num">Comparison</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(m.diff_rows ?? []).map((row: any) => (
+                          <tr key={row.parameter}>
+                            <td className="font-medium">{row.parameter}</td>
+                            <td className="muted">{row.existingValue}</td>
+                            <td>{row.newValue}</td>
+                            <td className="num whitespace-nowrap">
+                              <span
+                                className="font-semibold text-[12px]"
+                                style={{
+                                  color: row.status === 'match' ? 'var(--success)' : row.status === 'changed' ? 'var(--warning)' : 'var(--ink-muted)',
+                                }}
+                              >
+                                {statusLabel(row.status)}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2" style={{ background: 'var(--surface-2)', borderTop: '1px solid var(--line)' }}>
+                    <div className="text-[12px] muted">
+                      {m.reviewer_name
+                        ? `Reviewed by ${m.reviewer_name}: "${m.review_remarks}"`
+                        : 'Action required: Manager verification before releasing independent quotation.'}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
+                      onClick={() => { setSelectedMatch(m); setReviewRemarks(''); }}
+                    >
+                      <GitCompare size={14} /> Verify / Decide Match
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       )}
@@ -372,7 +421,7 @@ export default function EdgetechBoqIntelligence() {
             <div>
               <label className="label">Sales Zone</label>
               <select className="select" value={zoneCode} onChange={(e) => setZoneCode(e.target.value)}>
-                {['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL'].map((z) => <option key={z} value={z}>{z}</option>)}
+                {ALL_ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
               </select>
             </div>
             <div>
@@ -385,7 +434,7 @@ export default function EdgetechBoqIntelligence() {
             </div>
             <div>
               <label className="label">Drawing Number (optional)</label>
-              <input className="input" value={drawingNo} onChange={(e) => setDrawingNo(e.target.value)} />
+              <input className="input mono" value={drawingNo} onChange={(e) => setDrawingNo(e.target.value)} />
             </div>
             <div>
               <label className="label">Link as Revision Of (optional)</label>
@@ -405,7 +454,7 @@ export default function EdgetechBoqIntelligence() {
           </div>
 
           <div>
-            <label className="label">Technical Specification / Equipment Schedule Text (for OCR/text extraction or test scenario)</label>
+            <label className="label">Technical Specification / Equipment Schedule Text</label>
             <textarea
               className="input min-h-[110px]"
               value={rawText}
@@ -420,21 +469,25 @@ export default function EdgetechBoqIntelligence() {
             </div>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary whitespace-nowrap shrink-0"
               disabled={uploadMut.isPending}
               onClick={() => uploadMut.mutate()}
             >
-              {uploadMut.isPending ? 'Extracting & comparing…' : 'Run AI Extraction & Duplicate Check'}
+              {uploadMut.isPending ? 'Extracting & comparing…' : 'Run AI Extraction & Check'}
             </button>
           </div>
 
           {lastResult ? (
-            <div className="p-4 rounded-xl text-[12.5px] space-y-1.5" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
-              <div className="font-semibold">Latest Scan: {lastResult.boq?.boq_code} · Status: {lastResult.boq?.processing_status}</div>
-              <div>Extracted items: <strong>{lastResult.items?.length ?? 0}</strong> · Max similarity: <strong>{lastResult.max_score ?? 0}%</strong></div>
-              <div className="font-mono text-[10.5px] muted truncate">File FP: {lastResult.fingerprints?.fileFingerprint}</div>
-              <div className="font-mono text-[10.5px] muted truncate">Content FP: {lastResult.fingerprints?.contentFingerprint}</div>
-              <div className="font-mono text-[10.5px] muted truncate">Technical FP: {lastResult.fingerprints?.technicalFingerprint}</div>
+            <div className="p-4 rounded-xl text-[12.5px] space-y-1.5" style={{ background: 'var(--surface-2)' }}>
+              <div className="font-semibold">
+                Latest Scan: <span className="mono">{lastResult.boq?.boq_code}</span> · {statusLabel(lastResult.boq?.processing_status)}
+              </div>
+              <div className="tnum">
+                Extracted items: <strong className="mono">{num(lastResult.items?.length ?? 0)}</strong> · Max similarity: <strong className="mono">{pct(lastResult.max_score ?? 0, 0)}</strong>
+              </div>
+              <div className="mono text-[11px] muted truncate">File FP: {lastResult.fingerprints?.fileFingerprint}</div>
+              <div className="mono text-[11px] muted truncate">Content FP: {lastResult.fingerprints?.contentFingerprint}</div>
+              <div className="mono text-[11px] muted truncate">Technical FP: {lastResult.fingerprints?.technicalFingerprint}</div>
             </div>
           ) : null}
         </div>
@@ -442,54 +495,77 @@ export default function EdgetechBoqIntelligence() {
 
       {/* TAB 3: BOQ LIBRARY & LINE ITEM CORRECTION */}
       {tab === 'library' && (
-        <div className="space-y-3">
-          {boqs.map((b) => (
-            <div key={b.id} className="card p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4">
+          <div className="card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 muted" />
+                <input
+                  className="input h-8 pl-9 pr-3 text-[12.5px] w-[240px]"
+                  placeholder="Search BOQ code, file, owner…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <select className="select h-8 w-auto text-[12.5px] font-medium" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="ALL">All Zones</option>
+                {ALL_ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
+              </select>
+            </div>
+            <span className="text-[12px] muted mono">{num(filteredBoqs.length)} document(s)</span>
+          </div>
+
+          {filteredBoqs.map((b) => (
+            <div key={b.id} className="card overflow-hidden">
+              <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2" style={{ borderBottom: (b.line_items ?? []).length ? '1px solid var(--line)' : 'none' }}>
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-[14px]">{b.boq_code}</span>
-                    <span className="badge">{b.revision}</span>
-                    <span className="badge">{b.zone_code}</span>
-                    <span className="badge">{b.processing_status.replace(/_/g, ' ')}</span>
-                    {b.is_latest ? <span className="badge" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>Current</span> : null}
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="font-bold text-[14.5px] mono">{b.boq_code}</span>
+                    <span className="mono text-[12px] muted">{b.revision}</span>
+                    <span className="mono text-[12px] font-semibold" style={{ color: 'var(--ink-soft)' }}>{b.zone_code}</span>
+                    <span className="text-[12px] font-semibold" style={{ color: statusColor(b.processing_status) }}>
+                      {statusLabel(b.processing_status)}
+                    </span>
+                    {b.is_latest ? (
+                      <span className="text-[11.5px] font-semibold" style={{ color: 'var(--success)' }}>· Current</span>
+                    ) : null}
                   </div>
-                  <div className="text-[12.5px] muted mt-0.5">
-                    {b.file_name} · Uploaded by {b.uploaded_by_name} · Project: {b.project_code || 'Unlinked'} · Drawing: {b.drawing_number || 'Not disclosed'}
+                  <div className="text-[12px] muted mt-0.5">
+                    {b.file_name} · Uploaded by {b.uploaded_by_name} · Project: <span className="mono">{b.project_code || 'Unlinked'}</span> · Drawing: <span className="mono">{b.drawing_number || 'Not disclosed'}</span>
                   </div>
                 </div>
-                <div className="text-right font-mono text-[10.5px] muted">
+                <div className="text-right mono text-[11px] muted shrink-0">
                   <div>File: {String(b.file_fingerprint).slice(0, 12)}…</div>
                   <div>Tech: {String(b.technical_fingerprint).slice(0, 12)}…</div>
                 </div>
               </div>
 
-              {(b.line_items ?? []).length > 0 && (
-                <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--line)' }}>
-                  <table className="w-full text-[12px]">
+              {(b.line_items ?? []).length > 0 ? (
+                <div className="table-wrap" style={{ borderRadius: 0 }}>
+                  <table className="data static">
                     <thead>
-                      <tr style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--line)' }}>
-                        <th className="text-left px-3 py-1.5">Tag</th>
-                        <th className="text-left px-3 py-1.5">Standardized Equipment</th>
-                        <th className="text-left px-3 py-1.5">Qty</th>
-                        <th className="text-left px-3 py-1.5">Airflow (CFM)</th>
-                        <th className="text-left px-3 py-1.5">Pressure (mmWC)</th>
-                        <th className="text-left px-3 py-1.5">Motor (HP)</th>
-                        <th className="text-left px-3 py-1.5">MOC</th>
-                        <th className="text-right px-3 py-1.5">Edit</th>
+                      <tr>
+                        <th>Tag</th>
+                        <th>Standardized Equipment</th>
+                        <th className="num">Qty</th>
+                        <th className="num">Airflow (CFM)</th>
+                        <th className="num">Pressure (mmWC)</th>
+                        <th className="num">Motor (HP)</th>
+                        <th>MOC</th>
+                        <th className="num">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {b.line_items.map((it: any) => (
-                        <tr key={it.id} style={{ borderBottom: '1px solid var(--line)' }}>
-                          <td className="px-3 py-1.5 font-mono">{it.equipment_tag || '—'}</td>
-                          <td className="px-3 py-1.5 font-medium">{it.normalized_type}</td>
-                          <td className="px-3 py-1.5">{it.quantity}</td>
-                          <td className="px-3 py-1.5">{it.airflow_cfm ?? '—'}</td>
-                          <td className="px-3 py-1.5">{it.static_pressure_mmwc ?? '—'}</td>
-                          <td className="px-3 py-1.5">{it.motor_rating_hp ?? '—'}</td>
-                          <td className="px-3 py-1.5">{it.moc || '—'}</td>
-                          <td className="px-3 py-1.5 text-right">
+                        <tr key={it.id}>
+                          <td className="mono font-medium whitespace-nowrap">{it.equipment_tag || '—'}</td>
+                          <td className="font-medium">{it.normalized_type}</td>
+                          <td className="num mono">{num(it.quantity)}</td>
+                          <td className="num mono muted">{it.airflow_cfm != null ? num(it.airflow_cfm) : '—'}</td>
+                          <td className="num mono muted">{it.static_pressure_mmwc != null ? num(it.static_pressure_mmwc) : '—'}</td>
+                          <td className="num mono muted">{it.motor_rating_hp != null ? num(it.motor_rating_hp) : '—'}</td>
+                          <td className="muted whitespace-nowrap">{it.moc || '—'}</td>
+                          <td className="num whitespace-nowrap">
                             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingItem({ ...it })}>
                               Correct
                             </button>
@@ -499,7 +575,7 @@ export default function EdgetechBoqIntelligence() {
                     </tbody>
                   </table>
                 </div>
-              )}
+              ) : null}
             </div>
           ))}
         </div>
@@ -508,7 +584,7 @@ export default function EdgetechBoqIntelligence() {
       {/* TAB 4: REVISION HISTORY */}
       {tab === 'revisions' && (
         <div className="card p-5 space-y-3">
-          <h2 className="font-semibold text-[15px]">BOQ Revision Chain (R00 → Final)</h2>
+          <h2 className="font-bold text-[15px]">BOQ Revision Chain (R00 → Final)</h2>
           <p className="text-[12.5px] muted">Original BOQs are never overwritten; every revision preserves lineage for costing and quote impact reviews.</p>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-2">
             {boqs
@@ -524,11 +600,15 @@ export default function EdgetechBoqIntelligence() {
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-[16px]">{rev.revision}</span>
-                    {rev.is_latest ? <span className="badge">Current</span> : null}
+                    <span className="font-extrabold text-[17px] mono">{rev.revision}</span>
+                    {rev.is_latest ? (
+                      <span className="text-[11.5px] font-semibold" style={{ color: 'var(--brand)' }}>Current</span>
+                    ) : null}
                   </div>
                   <div className="text-[12.5px] font-semibold mt-1 truncate">{rev.file_name}</div>
-                  <div className="text-[11.5px] muted mt-0.5">{rev.boq_code} · {rev.line_items?.length ?? 0} extracted item(s)</div>
+                  <div className="text-[11.5px] muted mt-0.5 mono">
+                    {rev.boq_code} · {num(rev.line_items?.length ?? 0)} items
+                  </div>
                 </div>
               ))}
           </div>
@@ -540,25 +620,22 @@ export default function EdgetechBoqIntelligence() {
         <div className="card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-[15px]">Configurable 11-Parameter Duplicate Detection Weights</h2>
-              <p className="text-[12.5px] muted">Weights must total exactly 100%. Algorithm version: {configRes?.data?.algorithm_version}</p>
+              <h2 className="font-bold text-[15px]">Configurable 11-Parameter Duplicate Detection Weights</h2>
+              <p className="text-[12.5px] muted">Weights must total exactly 100%. Algorithm version: <span className="mono">{configRes?.data?.algorithm_version}</span></p>
             </div>
             <span
-              className="badge"
-              style={{
-                background: Math.round(weightSum) === 100 ? 'var(--success-soft)' : 'var(--danger-soft)',
-                color: Math.round(weightSum) === 100 ? 'var(--success)' : 'var(--danger)',
-              }}
+              className="text-[14px] font-bold mono"
+              style={{ color: Math.round(weightSum) === 100 ? 'var(--success)' : 'var(--danger)' }}
             >
-              Total: {weightSum}%
+              Total: {pct(weightSum, 0)}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {Object.entries(WEIGHT_LABELS).map(([k, label]) => (
-              <div key={k} className="p-3 rounded-xl" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+              <div key={k} className="p-3.5 rounded-xl" style={{ background: 'var(--surface-2)' }}>
                 <label className="label">{label} (%)</label>
                 <input
-                  className="input"
+                  className="input mono"
                   type="number"
                   min={0}
                   max={100}
@@ -572,7 +649,7 @@ export default function EdgetechBoqIntelligence() {
             {draftWeights ? <button type="button" className="btn btn-sm" onClick={() => setDraftWeights(null)}>Reset</button> : null}
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
               disabled={Math.round(weightSum) !== 100 || saveConfigMut.isPending}
               onClick={() => saveConfigMut.mutate()}
             >
@@ -591,8 +668,8 @@ export default function EdgetechBoqIntelligence() {
       >
         <div className="space-y-4">
           <div className="text-[13px] muted">
-            Similarity score: <strong>{selectedMatch?.similarity_score}%</strong> · Evidence strength: <strong>{selectedMatch?.evidence_strength}</strong>.
-            Mandatory decision remarks are stored permanently in the audit log.
+            Similarity score: <strong className="mono">{pct(selectedMatch?.similarity_score ?? 0, 0)}</strong> · Evidence strength: <strong>{statusLabel(selectedMatch?.evidence_strength)}</strong>.
+            Mandatory remarks are stored permanently in the audit log.
           </div>
           <div>
             <label className="label">Mandatory verification remarks</label>
@@ -643,11 +720,11 @@ export default function EdgetechBoqIntelligence() {
         {editingItem && (
           <div className="grid grid-cols-2 gap-3">
             <div><label className="label">Equipment Type</label><input className="input" value={editingItem.equipment_type} onChange={(e) => setEditingItem({ ...editingItem, equipment_type: e.target.value })} /></div>
-            <div><label className="label">Tag Number</label><input className="input" value={editingItem.equipment_tag ?? ''} onChange={(e) => setEditingItem({ ...editingItem, equipment_tag: e.target.value })} /></div>
-            <div><label className="label">Quantity</label><input className="input" type="number" value={editingItem.quantity} onChange={(e) => setEditingItem({ ...editingItem, quantity: e.target.value })} /></div>
-            <div><label className="label">Airflow (CFM)</label><input className="input" type="number" value={editingItem.airflow_cfm ?? ''} onChange={(e) => setEditingItem({ ...editingItem, airflow_cfm: e.target.value })} /></div>
-            <div><label className="label">Static Pressure (mmWC)</label><input className="input" type="number" value={editingItem.static_pressure_mmwc ?? ''} onChange={(e) => setEditingItem({ ...editingItem, static_pressure_mmwc: e.target.value })} /></div>
-            <div><label className="label">Motor Rating (HP)</label><input className="input" type="number" value={editingItem.motor_rating_hp ?? ''} onChange={(e) => setEditingItem({ ...editingItem, motor_rating_hp: e.target.value })} /></div>
+            <div><label className="label">Tag Number</label><input className="input mono" value={editingItem.equipment_tag ?? ''} onChange={(e) => setEditingItem({ ...editingItem, equipment_tag: e.target.value })} /></div>
+            <div><label className="label">Quantity</label><input className="input mono" type="number" value={editingItem.quantity} onChange={(e) => setEditingItem({ ...editingItem, quantity: e.target.value })} /></div>
+            <div><label className="label">Airflow (CFM)</label><input className="input mono" type="number" value={editingItem.airflow_cfm ?? ''} onChange={(e) => setEditingItem({ ...editingItem, airflow_cfm: e.target.value })} /></div>
+            <div><label className="label">Static Pressure (mmWC)</label><input className="input mono" type="number" value={editingItem.static_pressure_mmwc ?? ''} onChange={(e) => setEditingItem({ ...editingItem, static_pressure_mmwc: e.target.value })} /></div>
+            <div><label className="label">Motor Rating (HP)</label><input className="input mono" type="number" value={editingItem.motor_rating_hp ?? ''} onChange={(e) => setEditingItem({ ...editingItem, motor_rating_hp: e.target.value })} /></div>
             <div className="col-span-2"><label className="label">Material of Construction (MOC)</label><input className="input" value={editingItem.moc ?? ''} onChange={(e) => setEditingItem({ ...editingItem, moc: e.target.value })} /></div>
           </div>
         )}
