@@ -35,6 +35,8 @@ import {
   sendPlanChangeRequestEmail,
 } from '../core/mailer';
 import { recordAudit } from '../core/audit';
+import { confirmEmailChange, requestEmailChange } from '../core/emailChange';
+import { rateLimit } from '../core/rateLimit';
 import { clearTenantDataWithClient } from '../db/clear-tenant';
 
 const router = Router();
@@ -301,6 +303,49 @@ router.patch(
       return updated.rows[0];
     });
     res.json({ data: row });
+  }),
+);
+
+router.post(
+  '/users/:userId/email-change/request',
+  requirePermission('users:write'),
+  rateLimit({
+    name: 'admin-email-change-request',
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    keyFn: (req) => req.ctx.userId,
+    message: 'Too many verification codes requested. Please wait a few minutes and try again.',
+  }),
+  asyncHandler(async (req, res) => {
+    const member = await one<{ user_id: string }>(
+      'SELECT user_id FROM tenant_users WHERE tenant_id = $1 AND user_id = $2',
+      [req.ctx.tenantId, req.params.userId],
+    );
+    if (!member) throw notFound('User not found in this workspace');
+    const data = await requestEmailChange({
+      userId: req.params.userId,
+      newEmail: req.body?.new_email ?? req.body?.newEmail,
+      actor: { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName, ip: req.ip ?? null },
+    });
+    res.json({ data });
+  }),
+);
+
+router.post(
+  '/users/:userId/email-change/confirm',
+  requirePermission('users:write'),
+  asyncHandler(async (req, res) => {
+    const member = await one<{ user_id: string }>(
+      'SELECT user_id FROM tenant_users WHERE tenant_id = $1 AND user_id = $2',
+      [req.ctx.tenantId, req.params.userId],
+    );
+    if (!member) throw notFound('User not found in this workspace');
+    const data = await confirmEmailChange({
+      userId: req.params.userId,
+      code: req.body?.code,
+      actor: { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName, ip: req.ip ?? null },
+    });
+    res.json({ data });
   }),
 );
 

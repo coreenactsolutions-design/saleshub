@@ -58,6 +58,14 @@ export function UserFormModal({ open, onClose, onSaved, bootstrap, editingUser }
   const [tab, setTab] = useState<'personal' | 'org'>('personal');
   const [saving, setSaving] = useState(false);
   const [credentials, setCredentials] = useState<CreatedCredentials | null>(null);
+  const [emailChangeOpen, setEmailChangeOpen] = useState(false);
+  const [emailChangeStep, setEmailChangeStep] = useState<'request' | 'confirm'>('request');
+  const [emailChangeNew, setEmailChangeNew] = useState('');
+  const [emailChangeCode, setEmailChangeCode] = useState('');
+  const [emailChangeMasked, setEmailChangeMasked] = useState('');
+  const [emailChangeDemo, setEmailChangeDemo] = useState<string | null>(null);
+  const [emailChangeErr, setEmailChangeErr] = useState<string | null>(null);
+  const [emailChangeBusy, setEmailChangeBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -203,6 +211,58 @@ export function UserFormModal({ open, onClose, onSaved, bootstrap, editingUser }
     setTimeout(() => setCopiedKey(null), 1600);
   };
 
+  const editUserId = editingUser?.profile?.user_id ?? editingUser?.user_id ?? '';
+
+  const openEmailChange = () => {
+    setEmailChangeStep('request');
+    setEmailChangeNew('');
+    setEmailChangeCode('');
+    setEmailChangeMasked('');
+    setEmailChangeDemo(null);
+    setEmailChangeErr(null);
+    setEmailChangeOpen(true);
+  };
+
+  const requestAdminEmailChange = async () => {
+    if (!editUserId) return;
+    setEmailChangeErr(null);
+    setEmailChangeBusy(true);
+    try {
+      const res = await api<{ data: any }>(`/admin/users/${editUserId}/email-change/request`, {
+        method: 'POST',
+        body: { new_email: emailChangeNew.trim() },
+      });
+      setEmailChangeMasked(res.data.delivery_email_masked);
+      setEmailChangeDemo(res.data.demo_email_change_code ?? null);
+      setEmailChangeCode('');
+      setEmailChangeStep('confirm');
+    } catch (err: any) {
+      setEmailChangeErr(err?.message ?? 'Could not send the verification code.');
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
+  const confirmAdminEmailChange = async () => {
+    if (!editUserId) return;
+    setEmailChangeErr(null);
+    setEmailChangeBusy(true);
+    try {
+      const res = await api<{ data: { email: string } }>(`/admin/users/${editUserId}/email-change/confirm`, {
+        method: 'POST',
+        body: { code: emailChangeCode.trim() },
+      });
+      toast.push(`Login email changed to ${res.data.email}`);
+      setForm((prev) => ({ ...prev, official_email: res.data.email }));
+      setEmailChangeOpen(false);
+      onSaved();
+    } catch (err: any) {
+      setEmailChangeErr(err?.message ?? 'Could not verify the code.');
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!form.first_name.trim()) {
       setTab('personal');
@@ -246,6 +306,7 @@ export function UserFormModal({ open, onClose, onSaved, bootstrap, editingUser }
     : '';
 
   return (
+    <>
     <Modal
       open={open}
       title={
@@ -388,14 +449,21 @@ export function UserFormModal({ open, onClose, onSaved, bootstrap, editingUser }
                 </div>
 
                 <div>
-                  <label className="field-label">Official Email *</label>
-                  <input
-                    className="input"
-                    type="email"
-                    disabled={Boolean(editingUser)}
-                    value={form.official_email}
-                    onChange={(e) => setForm((p) => ({ ...p, official_email: e.target.value }))}
-                  />
+                  <label className="field-label">Official Email (Sign-in) *</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="input"
+                      type="email"
+                      disabled={Boolean(editingUser)}
+                      value={form.official_email}
+                      onChange={(e) => setForm((p) => ({ ...p, official_email: e.target.value }))}
+                    />
+                    {editingUser ? (
+                      <button type="button" className="btn btn-secondary btn-sm shrink-0" onClick={openEmailChange}>
+                        Change
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 <div>
                   <label className="field-label">Alternate Email</label>
@@ -584,5 +652,81 @@ export function UserFormModal({ open, onClose, onSaved, bootstrap, editingUser }
         </div>
       )}
     </Modal>
+
+    <Modal
+      open={emailChangeOpen}
+      title="Change sign-in email"
+      onClose={() => setEmailChangeOpen(false)}
+      footer={
+        emailChangeStep === 'request' ? (
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEmailChangeOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={emailChangeBusy || !emailChangeNew.trim()}
+              onClick={() => void requestAdminEmailChange()}
+            >
+              {emailChangeBusy ? 'Sending…' : 'Send verification code'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEmailChangeStep('request')}>Back</button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={emailChangeBusy || emailChangeCode.trim().length !== 6}
+              onClick={() => void confirmAdminEmailChange()}
+            >
+              {emailChangeBusy ? 'Verifying…' : 'Verify & change email'}
+            </button>
+          </>
+        )
+      }
+    >
+      {emailChangeStep === 'request' ? (
+        <div className="space-y-3">
+          <div className="text-[12.5px] muted">
+            Enter the new sign-in email for this user. A 6-digit code is sent to the new address and the change applies only after the code is entered.
+          </div>
+          <div>
+            <label className="field-label">New email</label>
+            <input
+              className="input"
+              type="email"
+              value={emailChangeNew}
+              placeholder="user@company.com"
+              onChange={(e) => setEmailChangeNew(e.target.value)}
+            />
+          </div>
+          {emailChangeErr ? <div className="text-[12.5px]" style={{ color: 'var(--danger, #dc2626)' }}>{emailChangeErr}</div> : null}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="text-[12.5px] muted">
+            Enter the 6-digit code sent to <span className="font-semibold">{emailChangeMasked}</span> (valid 10 minutes).
+          </div>
+          {emailChangeDemo ? (
+            <div className="text-[12px]" style={{ color: 'var(--accent-sky-strong)' }}>
+              Demo mode: the code is <span className="font-mono font-semibold">{emailChangeDemo}</span>
+            </div>
+          ) : null}
+          <div>
+            <label className="field-label">Verification code</label>
+            <input
+              className="input font-mono"
+              inputMode="numeric"
+              maxLength={6}
+              value={emailChangeCode}
+              placeholder="000000"
+              onChange={(e) => setEmailChangeCode(e.target.value.replace(/[^0-9]/g, ''))}
+            />
+          </div>
+          {emailChangeErr ? <div className="text-[12.5px]" style={{ color: 'var(--danger, #dc2626)' }}>{emailChangeErr}</div> : null}
+        </div>
+      )}
+    </Modal>
+    </>
   );
 }

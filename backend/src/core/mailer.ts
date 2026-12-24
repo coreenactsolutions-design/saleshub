@@ -377,3 +377,37 @@ export async function sendMfaCodeEmail(params: {
   });
 }
 
+
+export async function sendEmailChangeCodeEmail(params: {
+  to: string;
+  fullName: string;
+  code: string;
+}): Promise<boolean> {
+  return sendMail({
+    to: params.to,
+    subject: 'Flo360 email change verification code',
+    text: [
+      `Hi ${params.fullName},`,
+      '',
+      'Use this 6-digit code to confirm this address as your Flo360 sign-in email (valid for 10 minutes):',
+      '',
+      `  ${params.code}`,
+      '',
+      'If you did not ask to change your sign-in email, ignore this message — nothing changes until the code is entered.',
+    ].join('\n'),
+    html: `
+      <div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="margin:0 0 8px;color:#0f172a;">Confirm your new sign-in email</h2>
+        <p style="margin:0 0 16px;color:#475569;font-size:14px;">
+          Hi ${escapeHtml(params.fullName)}, enter this 6-digit code within 10 minutes to use this address to sign in to Flo360:
+        </p>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 18px;text-align:center;font-size:24px;font-weight:700;letter-spacing:6px;color:#0f172a;margin-bottom:16px;">
+          ${escapeHtml(params.code)}
+        </div>
+        <p style="margin:0;color:#64748b;font-size:12px;">
+          If you did not ask to change your sign-in email, you can ignore this message — nothing changes until the code is entered.
+        </p>
+      </div>
+    `,
+  });
+}

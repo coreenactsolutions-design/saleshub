@@ -34,6 +34,17 @@ DELETE /:resource/:id       → 204
 | POST | `/auth/switch-tenant` | `{ tenantId }` → new token |
 | POST | `/auth/change-password` | `{ currentPassword, newPassword }` |
 
+### Change sign-in email (6-digit code sent to the new address)
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/profile/email-change/request` | `{ new_email }` → sends a 6-digit code to the new address (10 min, 5 attempts). Returns `delivery_email_masked` (+ `demo_email_change_code` in demo mode without SMTP) |
+| POST | `/profile/email-change/confirm` | `{ code }` → applies the change and updates `users.email` + the profile copy |
+| POST | `/admin/users/:userId/email-change/request` | same flow, for an admin/HR editing another member (`users:write`) |
+| POST | `/admin/users/:userId/email-change/confirm` | `{ code }` → applies the change |
+
+The address is not changed until the code is confirmed; an email already used by another account is rejected with `409`.
+
 ## Workspace
 
 | Method | Path | Notes |
