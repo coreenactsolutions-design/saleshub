@@ -125,12 +125,19 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
   },
   {
     key: 'pf_bi_admin',
-    label: 'Targets, BI & Masters',
+    label: 'Targets & BI',
     icon: <BarChart3 size={16} />,
     items: [
       { to: '/project-flow/targets', label: 'Sales Target & Incentives', icon: <Award size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/reports', label: 'Reports & Analytics', icon: <BarChart3 size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/masters', label: 'Master Data', icon: <Database size={15} />, permission: 'dashboard:read' },
+    ],
+  },
+  {
+    key: 'pf_masters',
+    label: 'Masters',
+    icon: <Database size={16} />,
+    items: [
+      { to: '/project-flow/masters', label: 'Masters', icon: <Database size={15} />, permission: 'dashboard:read' },
     ],
   },
   {
@@ -855,6 +862,7 @@ export function AppShell() {
         pf_integration: true,
         pf_execution: true,
         pf_post_sales: true,
+        pf_masters: true,
       }));
     }
   }, [isProjectFlowOnly, me?.tenant?.id]);

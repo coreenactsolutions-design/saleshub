@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
@@ -67,14 +68,6 @@ export default function EdgetechProjectsAndZones({
     next_follow_up: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10), requirement_summary: '',
   });
 
-  // New zone form
-  const [newZoneOpen, setNewZoneOpen] = useState(false);
-  const [zForm, setZForm] = useState({ code: '', name: '', regional_manager_name: '', branch_office: '', annual_target: 30000000, states: '' });
-
-  // New intermediary form
-  const [newIntOpen, setNewIntOpen] = useState(false);
-  const [iForm, setIForm] = useState({ name: '', category: 'dealer', zone_code: 'WEST', city: '', state: '', contact_person: '', mobile: '' });
-
   const { data: prjRes, isLoading } = useQuery({
     queryKey: ['edgetech-projects'],
     queryFn: () => api<{ data: { projects: any[]; ownership_requests: any[] } }>('/edgetech/projects'),
@@ -128,21 +121,6 @@ export default function EdgetechProjectsAndZones({
   const updateStageMut = useMutation({
     mutationFn: ({ id, stage }: { id: string; stage: string }) => api(`/edgetech/enquiries/${id}/stage`, { method: 'PATCH', body: { pipeline_stage: stage } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['edgetech-enquiries'] }); qc.invalidateQueries({ queryKey: ['edgetech-dashboards'] }); push('Pipeline stage updated.'); },
-    onError: (e: any) => push(e.message, 'error'),
-  });
-
-  const createZoneMut = useMutation({
-    mutationFn: () => api('/edgetech/zones', {
-      method: 'POST',
-      body: { ...zForm, annual_target: Number(zForm.annual_target), states_covered: zForm.states.split(',').map((s) => s.trim()).filter(Boolean) },
-    }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['edgetech-zones'] }); setNewZoneOpen(false); push('Sales zone saved.'); },
-    onError: (e: any) => push(e.message, 'error'),
-  });
-
-  const createIntMut = useMutation({
-    mutationFn: () => api('/edgetech/intermediaries', { method: 'POST', body: iForm }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['edgetech-intermediaries'] }); setNewIntOpen(false); push('Intermediary added.'); },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -313,8 +291,9 @@ export default function EdgetechProjectsAndZones({
 
       {tab === 'zones' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewZoneOpen(true)}><Plus size={14} /> Add / Edit Zone</button>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[12.5px] muted">Zones and territories are created and managed centrally in Masters.</span>
+            <Link to="/project-flow/masters?tab=zones" className="btn btn-primary btn-sm">Manage in Masters →</Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {zones.map((z) => (
@@ -360,8 +339,9 @@ export default function EdgetechProjectsAndZones({
 
       {tab === 'intermediaries' && (
         <div className="space-y-3">
-          <div className="flex justify-end">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewIntOpen(true)}><Plus size={14} /> Add Intermediary / Customer</button>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[12.5px] muted">Customers and intermediaries are created and managed centrally in Masters.</span>
+            <Link to="/project-flow/masters?tab=intermediaries" className="btn btn-primary btn-sm">Manage in Masters →</Link>
           </div>
           <div className="card overflow-x-auto">
             <table className="w-full text-[12.5px]">
@@ -440,28 +420,6 @@ export default function EdgetechProjectsAndZones({
         </div>
       </Modal>
 
-      <Modal open={newZoneOpen} title="Add / Configure Sales Zone" onClose={() => setNewZoneOpen(false)} footer={<><button className="btn btn-sm" onClick={() => setNewZoneOpen(false)}>Cancel</button><button className="btn btn-primary btn-sm" onClick={() => createZoneMut.mutate()}>Save Zone</button></>}>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className="label">Zone Code</label><input className="input" value={zForm.code} onChange={(e) => setZForm({ ...zForm, code: e.target.value })} placeholder="e.g. NE" /></div>
-          <div><label className="label">Zone Name</label><input className="input" value={zForm.name} onChange={(e) => setZForm({ ...zForm, name: e.target.value })} placeholder="e.g. North East Zone" /></div>
-          <div><label className="label">Regional Manager</label><input className="input" value={zForm.regional_manager_name} onChange={(e) => setZForm({ ...zForm, regional_manager_name: e.target.value })} /></div>
-          <div><label className="label">Branch Office</label><input className="input" value={zForm.branch_office} onChange={(e) => setZForm({ ...zForm, branch_office: e.target.value })} /></div>
-          <div className="col-span-2"><label className="label">States Covered (comma-separated)</label><input className="input" value={zForm.states} onChange={(e) => setZForm({ ...zForm, states: e.target.value })} placeholder="Assam, Meghalaya, Tripura" /></div>
-          <div className="col-span-2"><label className="label">Annual Target (₹)</label><input className="input" type="number" value={zForm.annual_target} onChange={(e) => setZForm({ ...zForm, annual_target: Number(e.target.value) })} /></div>
-        </div>
-      </Modal>
-
-      <Modal open={newIntOpen} title="Add Customer / Intermediary" onClose={() => setNewIntOpen(false)} footer={<><button className="btn btn-sm" onClick={() => setNewIntOpen(false)}>Cancel</button><button className="btn btn-primary btn-sm" onClick={() => createIntMut.mutate()}>Save</button></>}>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2"><label className="label">Company Name</label><input className="input" value={iForm.name} onChange={(e) => setIForm({ ...iForm, name: e.target.value })} /></div>
-          <div><label className="label">Category</label><select className="select" value={iForm.category} onChange={(e) => setIForm({ ...iForm, category: e.target.value })}>{['direct_customer', 'end_customer', 'dealer', 'distributor', 'consultant', 'contractor', 'epc', 'channel_partner', 'oem', 'government'].map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
-          <div><label className="label">Zone</label><select className="select" value={iForm.zone_code} onChange={(e) => setIForm({ ...iForm, zone_code: e.target.value })}>{['NORTH', 'WEST', 'SOUTH', 'EAST', 'CENTRAL'].map((z) => <option key={z} value={z}>{z}</option>)}</select></div>
-          <div><label className="label">City</label><input className="input" value={iForm.city} onChange={(e) => setIForm({ ...iForm, city: e.target.value })} /></div>
-          <div><label className="label">State</label><input className="input" value={iForm.state} onChange={(e) => setIForm({ ...iForm, state: e.target.value })} /></div>
-          <div><label className="label">Contact Person</label><input className="input" value={iForm.contact_person} onChange={(e) => setIForm({ ...iForm, contact_person: e.target.value })} /></div>
-          <div><label className="label">Mobile</label><input className="input" value={iForm.mobile} onChange={(e) => setIForm({ ...iForm, mobile: e.target.value })} /></div>
-        </div>
-      </Modal>
     </div>
   );
 }
