@@ -519,7 +519,9 @@ router.get(
               (SELECT COUNT(*)::int FROM accounts a WHERE a.tenant_id = t.id) AS account_count,
               (SELECT COALESCE(SUM(i.total),0)::float FROM invoices i WHERE i.tenant_id = t.id AND i.status <> 'draft') AS billed,
               (SELECT u.email FROM tenant_users tu JOIN users u ON u.id = tu.user_id JOIN roles r ON r.id = tu.role_id
-                WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin') ORDER BY tu.created_at LIMIT 1) AS admin_email
+                WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin')
+                ORDER BY (lower(u.email) = 'shalv@coreenact.com') DESC, (r.code = 'platform_admin') DESC, tu.created_at ASC
+                LIMIT 1) AS admin_email
          FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id
         ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.name`,
     );

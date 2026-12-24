@@ -262,7 +262,7 @@ export default function App() {
           <Route path="/admin/registrations" element={<Guarded permission="tenants:read" superAdminOnly><AdminRegistrations /></Guarded>} />
           <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
           <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
-          <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />
+          <Route path="/admin/tenants" element={<Guarded permission="tenants:read" superAdminOnly><AdminTenants /></Guarded>} />
           <Route path="/admin/pricing" element={<Guarded permission="tenants:write"><AdminPricing /></Guarded>} />
           <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />
           <Route path="/admin/settings" element={<Guarded permission="tenants:write"><AdminSettings /></Guarded>} />

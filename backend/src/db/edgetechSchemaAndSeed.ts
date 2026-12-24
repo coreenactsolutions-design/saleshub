@@ -565,6 +565,68 @@ export async function applyEdgetechSchema(db: { query: (sql: string, params?: an
   `);
 }
 
+async function ensureEdgetechPlatformAdmin(db: DbRunner, tenantId: string): Promise<void> {
+  // Rename EDG tenant_admin to "Workspace Admin" so only true platform admins carry Platform Administrator / Super Admin scope
+  await db.query(
+    `UPDATE roles SET name = 'Workspace Admin'
+      WHERE tenant_id = $1 AND code = 'tenant_admin' AND name = 'Super Admin'`,
+    [tenantId],
+  ).catch(() => undefined);
+
+  const paRoleId = sid('role', `${EDGETECH_TENANT_CODE}:platform_admin`);
+  await db.query(
+    `INSERT INTO roles (id, tenant_id, code, name, description, permissions, is_system)
+     VALUES ($1,$2,'platform_admin','Platform Administrator','Full platform and multi-tenant Super Admin access across all workspaces.',$3,true)
+     ON CONFLICT (tenant_id, code) DO UPDATE SET name = EXCLUDED.name, permissions = EXCLUDED.permissions`,
+    [paRoleId, tenantId, ['*']],
+  );
+  const actualPaRole = await db.query<{ id: string }>(
+    `SELECT id FROM roles WHERE tenant_id = $1 AND code = 'platform_admin' LIMIT 1`,
+    [tenantId],
+  );
+  const resolvedPaRoleId = actualPaRole.rows[0]?.id ?? paRoleId;
+
+  const platformEmail = 'shalv@coreenact.com';
+  const existingUser = await db.query<{ id: string }>(
+    `SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+    [platformEmail],
+  );
+  let shalvId = existingUser.rows[0]?.id;
+  if (!shalvId) {
+    shalvId = sid('user', platformEmail);
+    const defaultHash = await bcrypt.hash(process.env.DEMO_PASSWORD || 'Flo360@123', 10);
+    await db.query(
+      `INSERT INTO users (id, email, full_name, password_hash, avatar_initials, is_platform_admin, status)
+       VALUES ($1,$2,'Shalv Sharma',$3,'SS',true,'active')
+       ON CONFLICT (email) DO NOTHING`,
+      [shalvId, platformEmail, defaultHash],
+    );
+    const fetched = await db.query<{ id: string }>(
+      `SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+      [platformEmail],
+    );
+    shalvId = fetched.rows[0]?.id ?? shalvId;
+  } else {
+    await db.query(
+      `UPDATE users SET is_platform_admin = true, status = 'active' WHERE id = $1`,
+      [shalvId],
+    );
+  }
+
+  await db.query(
+    `INSERT INTO tenant_users (id, tenant_id, user_id, role_id, title, department, status)
+     VALUES ($1,$2,$3,$4,'Platform Super Admin','Executive Leadership','active')
+     ON CONFLICT (tenant_id, user_id) DO UPDATE SET role_id = EXCLUDED.role_id, status = 'active'`,
+    [sid('tu', `${tenantId}:${platformEmail}`), tenantId, shalvId, resolvedPaRoleId],
+  );
+  await db.query(
+    `UPDATE subscriptions
+        SET seats_used = (SELECT COUNT(*)::int FROM tenant_users WHERE tenant_id = $1 AND status <> 'disabled')
+      WHERE tenant_id = $1`,
+    [tenantId],
+  ).catch(() => undefined);
+}
+
 export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
   await applyEdgetechSchema(db);
 
@@ -581,6 +643,8 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
         WHERE id = $1 AND COALESCE((settings->'features'->>'edgetech_suite')::boolean, false) = false`,
       [tid],
     ).catch(() => undefined);
+    // Always ensure shalv@coreenact.com is linked as EDG's Platform Administrator
+    await ensureEdgetechPlatformAdmin(db, tid);
     const adminCheck = await db.query<{ c: number }>(
       `SELECT COUNT(*)::int AS c FROM tenant_users tu
          JOIN users u ON u.id = tu.user_id
@@ -628,8 +692,14 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
   // Scoped roles for Edgetech Air Systems ONLY
   const roleDefs = [
     {
+      code: 'platform_admin',
+      name: 'Platform Administrator',
+      description: 'Full platform and multi-tenant Super Admin access across all workspaces.',
+      permissions: ['*'],
+    },
+    {
       code: 'tenant_admin',
-      name: 'Super Admin',
+      name: 'Workspace Admin',
       description: 'Complete Edgetech CRM configuration and tenant administration.',
       permissions: ['*'],
     },
@@ -732,6 +802,9 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
      ON CONFLICT DO NOTHING`,
     [sid('sub', EDGETECH_TENANT_CODE), tenantId, MODULE_ENTITLEMENTS, users.length, daysAhead(320)],
   );
+
+  // Ensure shalv@coreenact.com is linked as Platform Administrator (Super Admin) on EDG
+  await ensureEdgetechPlatformAdmin(db, tenantId);
 
   // Seed AI Configuration
   await db.query(
