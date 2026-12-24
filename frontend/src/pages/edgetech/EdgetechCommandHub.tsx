@@ -204,7 +204,7 @@ export default function EdgetechCommandHub() {
 
         {kpis ? (
           <div
-            className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 transition-opacity"
+            className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 transition-opacity alt-kpi"
             style={{ opacity: fetchingRole ? 0.6 : 1 }}
           >
             {[
@@ -369,7 +369,7 @@ export default function EdgetechCommandHub() {
       {/* TAB 1: SALES EXECUTIVE */}
       {tab === 'executive' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 alt-kpi">
             {[
               { label: 'Active opportunities', value: num(se.active_opportunities), tone: 'var(--brand)' },
               { label: 'Pipeline value', value: inrShort(se.pipeline_value), tone: 'var(--ink)' },
@@ -406,7 +406,7 @@ export default function EdgetechCommandHub() {
                   style={{ width: `${Math.min(100, Number(se.achievement_pct || 0))}%`, background: 'var(--brand)' }}
                 />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 alt-cards">
                 {[
                   { label: 'Upload BOQ', desc: 'Scan & fingerprint', to: '/edgetech/boq-intelligence', icon: <FileSpreadsheet size={16} /> },
                   { label: 'Projects & Zones', desc: 'Ownership & aliases', to: '/edgetech/projects', icon: <Layers size={16} /> },
@@ -466,7 +466,7 @@ export default function EdgetechCommandHub() {
       {/* TAB 2: NATIONAL SALES HEAD */}
       {tab === 'national' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 alt-kpi">
             {[
               { label: 'Total target', value: inrShort(nsh.total_target), sub: inr(nsh.total_target) },
               { label: 'Actual booking', value: inrShort(nsh.order_booking_value), sub: inr(nsh.order_booking_value) },
@@ -507,7 +507,7 @@ export default function EdgetechCommandHub() {
               <div className="px-5 py-4 font-bold text-[15px]" style={{ borderBottom: '1px solid var(--line)' }}>
                 Executive Control Queue
               </div>
-              <div className="divide-y flex-1" style={{ borderColor: 'var(--line)' }}>
+              <div className="divide-y flex-1 alt-list" style={{ borderColor: 'var(--line)' }}>
                 {[
                   { label: 'Pending approvals', value: nsh.pending_approvals, to: '/edgetech/commercial' },
                   { label: 'Duplicate BOQ alerts', value: nsh.duplicate_alerts, to: '/edgetech/boq-intelligence' },
@@ -585,7 +585,7 @@ export default function EdgetechCommandHub() {
       {/* TAB 3: AI PROJECT INTELLIGENCE */}
       {tab === 'ai' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 alt-kpi">
             {[
               { label: 'BOQs uploaded', value: num(ai.boqs_uploaded) },
               { label: 'Processed by AI', value: num(ai.boqs_processed) },

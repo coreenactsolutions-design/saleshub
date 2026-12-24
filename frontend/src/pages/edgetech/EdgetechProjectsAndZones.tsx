@@ -295,7 +295,7 @@ export default function EdgetechProjectsAndZones({
             <span className="text-[12.5px] muted">Zones and territories are created and managed centrally in Masters.</span>
             <Link to="/project-flow/masters?tab=zones" className="btn btn-primary btn-sm">Manage in Masters →</Link>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 alt-cards">
             {zones.map((z) => (
               <div key={z.id} className="card p-4 space-y-2">
                 <div className="flex items-center justify-between">

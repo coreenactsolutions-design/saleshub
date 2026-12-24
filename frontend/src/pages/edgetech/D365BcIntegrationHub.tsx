@@ -189,7 +189,7 @@ export default function D365BcIntegrationHub() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 alt-kpi">
         <div className="card p-3.5">
           <div className="text-[11.5px] muted">Master Entities</div>
           <div className="text-[22px] font-semibold mt-0.5">{summary.enabled_mappings ?? 0}/{summary.total_mappings ?? 0}</div>
@@ -260,7 +260,7 @@ export default function D365BcIntegrationHub() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-3 alt-cards">
               {/* Lane 1 */}
               <div className="rounded-xl p-4 border" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                 <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--brand)' }}>1. Coreenact CRM</div>

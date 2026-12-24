@@ -330,7 +330,7 @@ export default function ProjectFlowMastersHub() {
       </div>
 
       {/* Unified Master KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 alt-kpi">
         <button type="button" className="card p-3.5 text-left" onClick={() => switchTab('zones')} style={{ borderColor: tab === 'zones' ? 'var(--brand)' : undefined }}>
           <div className="text-[11.5px] muted">Zones &amp; Territories</div>
           <div className="text-[22px] font-bold mt-0.5">{zones.length} <span className="text-[13px] font-normal muted">/ {territories.length} terr.</span></div>
@@ -368,7 +368,7 @@ export default function ProjectFlowMastersHub() {
       {/* TAB 1: ZONES & TERRITORIES */}
       {tab === 'zones' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 alt-cards">
             {zones.map((z: any) => (
               <div key={z.id} className="card p-4 space-y-2">
                 <div className="flex items-center justify-between">

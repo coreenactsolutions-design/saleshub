@@ -100,7 +100,7 @@ export function DrillDownDashboardCards({
           ) : null}
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 alt-cards">
           {cards.map((c) => {
             const accent =
               c.tone === 'danger' ? 'var(--danger)' :

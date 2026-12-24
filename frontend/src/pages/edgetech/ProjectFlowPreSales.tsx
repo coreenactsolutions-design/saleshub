@@ -94,7 +94,7 @@ export function ProjectFlowLeadsPage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 alt-kpi">
         {[
           ['Total Leads', rows.length],
           ['Qualified', rows.filter((r) => r.status === 'qualified' || r.status === 'converted').length],
@@ -292,7 +292,7 @@ export function ProjectFlowOpportunitiesPage() {
         <button className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}><Plus size={14} /> New Opportunity</button>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 alt-kpi">
         <div className="card p-4"><div className="text-[11.5px] muted">Open Opportunities</div><div className="text-[22px] font-bold mt-1">{openOpps.length}</div></div>
         <div className="card p-4"><div className="text-[11.5px] muted">Total Pipeline</div><div className="text-[22px] font-bold mt-1">{inr(openOpps.reduce((s, o) => s + Number(o.estimated_value || 0), 0))}</div></div>
         <div className="card p-4"><div className="text-[11.5px] muted flex items-center gap-1"><TrendingUp size={13} /> Weighted Pipeline</div><div className="text-[22px] font-bold mt-1">{inr(Math.round(weighted))}</div></div>

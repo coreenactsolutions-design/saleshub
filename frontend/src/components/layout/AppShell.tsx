@@ -743,6 +743,20 @@ export function AppShell() {
   );
   const syncedCollapseRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [altStyle, setAltStyle] = useState<'soft' | 'vivid' | 'plain'>(() => {
+    try {
+      const saved = localStorage.getItem('flo360.altStyle');
+      if (saved === 'vivid' || saved === 'plain' || saved === 'soft') return saved;
+    } catch { /* ignore */ }
+    return 'soft';
+  });
+  useEffect(() => {
+    document.documentElement.dataset.altStyle = altStyle;
+    try { localStorage.setItem('flo360.altStyle', altStyle); } catch { /* ignore */ }
+  }, [altStyle]);
+  const cycleAltStyle = () => {
+    setAltStyle((prev) => (prev === 'soft' ? 'vivid' : prev === 'vivid' ? 'plain' : 'soft'));
+  };
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
@@ -1297,6 +1311,17 @@ export function AppShell() {
               <span className="hidden xl:inline-block text-[12px] muted px-2 whitespace-nowrap">
                 {me?.tenant?.name} · {pageName}
               </span>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm shrink-0 gap-1.5 px-2.5"
+                onClick={cycleAltStyle}
+                title={`List & card colour mode: ${altStyle} (click to switch)`}
+                aria-label="Switch list and card colour alternative"
+              >
+                <Palette size={14} style={{ color: altStyle === 'plain' ? 'var(--ink-muted)' : 'var(--brand)' }} />
+                <span className="hidden md:inline text-[11.5px] font-semibold capitalize">{altStyle}</span>
+              </button>
 
               <button className="btn btn-ghost btn-icon btn-sm shrink-0" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}

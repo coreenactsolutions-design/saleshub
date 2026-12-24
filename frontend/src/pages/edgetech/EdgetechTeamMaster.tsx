@@ -156,7 +156,7 @@ export default function EdgetechTeamMaster() {
       </div>
 
       {/* Clickable KPI Filter Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 alt-kpi">
         <button
           type="button"
           onClick={() => setStatusFilter('ALL')}

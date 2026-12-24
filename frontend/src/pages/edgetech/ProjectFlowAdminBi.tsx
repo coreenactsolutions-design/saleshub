@@ -79,7 +79,7 @@ export function ProjectFlowReportsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 alt-kpi">
         <div className="card p-4"><div className="text-[11.5px] muted">Weighted Pipeline</div><div className="text-[22px] font-bold mt-1">{inr(r.weighted_pipeline || 0)}</div></div>
         <div className="card p-4"><div className="text-[11.5px] muted">Total Won</div><div className="text-[22px] font-bold mt-1">{inr(r.won_value || 0)}</div></div>
         <div className="card p-4"><div className="text-[11.5px] muted">Lead → Qualified → Converted</div><div className="text-[19px] font-bold mt-1">{r.lead_funnel?.total ?? 0} → {r.lead_funnel?.qualified ?? 0} → {r.lead_funnel?.converted ?? 0}</div></div>

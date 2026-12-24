@@ -586,7 +586,7 @@ export default function EdgetechBoqIntelligence() {
         <div className="card p-5 space-y-3">
           <h2 className="font-bold text-[15px]">BOQ Revision Chain (R00 → Final)</h2>
           <p className="text-[12.5px] muted">Original BOQs are never overwritten; every revision preserves lineage for costing and quote impact reviews.</p>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-2">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-2 alt-cards">
             {boqs
               .filter((b) => b.project_code === 'PRJ-000125' && b.zone_code === 'NORTH')
               .sort((a, b) => a.revision.localeCompare(b.revision))
@@ -630,7 +630,7 @@ export default function EdgetechBoqIntelligence() {
               Total: {pct(weightSum, 0)}
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 alt-cards">
             {Object.entries(WEIGHT_LABELS).map(([k, label]) => (
               <div key={k} className="p-3.5 rounded-xl" style={{ background: 'var(--surface-2)' }}>
                 <label className="label">{label} (%)</label>
