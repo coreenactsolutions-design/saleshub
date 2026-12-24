@@ -13,7 +13,7 @@ import { Avatar, Badge, KpiCard, Modal, Progress, Spinner, useToast } from '@/co
 import { DataTable } from '@/components/crud/DataTable';
 import { RecordDrawer } from '@/components/crud/RecordDrawer';
 import { FollowUpEmailModal } from '@/components/ai/FollowUpEmailModal';
-import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/Charts';
+import { DonutChart, PipelineChart, RevenueChart, StackedMomentumChart } from '@/components/ui/LazyCharts';
 import { OverviewDashboard } from '@/components/dashboard/OverviewDashboard';
 import { dateTime, fmtDate, inr, inrShort, relative, titleCase } from '@/lib/format';
 import { ERP_PIPELINE_STAGES, opportunityStageLabel } from '@/lib/erpPipeline';

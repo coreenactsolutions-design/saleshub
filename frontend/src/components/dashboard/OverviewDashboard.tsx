@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { getPaletteDefinition } from '@/lib/themePalettes';
 import { Avatar, Spinner } from '@/components/ui/Primitives';
-import { ActivityDonutChart, PerformanceAreaChart } from '@/components/ui/Charts';
+import { ActivityDonutChart, PerformanceAreaChart } from '@/components/ui/LazyCharts';
 import { fmtDate, inr, inrShort, titleCase } from '@/lib/format';
 import { opportunityStageLabel } from '@/lib/erpPipeline';
 

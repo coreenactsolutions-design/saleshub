@@ -3,7 +3,7 @@ import { Printer } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 
-export const COMPANY_DEFAULT_LOGO = '/assets/aistudio/coreenact-logo_bfc38e0e.png';
+export const COMPANY_DEFAULT_LOGO = '/assets/aistudio/coreenact-logo_bfc38e0e.webp';
 
 export function resolveCompanyLogoUrl(settings?: Record<string, any> | null): string | null {
   if (settings && typeof settings === 'object') {

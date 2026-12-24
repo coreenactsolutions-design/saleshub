@@ -244,20 +244,26 @@ async function initPglite(): Promise<void> {
 
   const count = await instance.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
   const seededFresh = (count.rows[0]?.c ?? 0) === 0;
+  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+  const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
   if (seededFresh) {
     const { seedAll } = await import('./seed');
+    // One transaction for the whole bootstrap: ~2400 statements without a per-statement commit.
     await instance.transaction(async (tx) => {
       const client = wrapPgliteRunner(tx);
       await seedAll(client, { truncate: false });
       await ensurePricingCatalogSeeded(client);
+      await ensureEdgetechTenantSeeded(client);
+      await ensureRbacSchemaAndSeed(client);
     });
   } else {
-    await ensurePricingCatalogSeeded(pgliteExecRunner);
-    const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-    await ensureEdgetechTenantSeeded(pgliteExecRunner);
+    await instance.transaction(async (tx) => {
+      const client = wrapPgliteRunner(tx);
+      await ensurePricingCatalogSeeded(client);
+      await ensureEdgetechTenantSeeded(client);
+      await ensureRbacSchemaAndSeed(client);
+    });
   }
-  const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
-  await ensureRbacSchemaAndSeed(pgliteExecRunner);
 
   pglite = instance;
   dbMode = 'pglite';
@@ -288,26 +294,48 @@ function parseValidDatabaseUrl(raw: string): string | null {
 }
 
 async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
+  const startedAt = Date.now();
+  const lap = (label: string) => console.log(`[db] ${label}: ${Date.now() - startedAt} ms`);
   const check = await candidate.query<{ tbl: string | null }>(
     "SELECT to_regclass('public.tenants') AS tbl",
   );
   if (!check.rows[0]?.tbl) {
     console.log('[db] initializing Flo360 schema on external PostgreSQL...');
     await candidate.query(loadSchemaSql());
-  } else {
-    await applySchemaUpgrades(candidate);
   }
-  const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
-  if ((count.rows[0]?.c ?? 0) === 0) {
-    console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
-    const { seedAll } = await import('./seed');
-    await seedAll(candidate, { truncate: false });
+  lap('schema ready');
+
+  // Everything below runs in ONE transaction: a fresh bootstrap issues ~2700 statements and
+  // autocommitting each one (with a WAL flush per statement) is what makes first boot slow.
+  const client = await candidate.connect();
+  try {
+    await client.query('BEGIN');
+    if (check.rows[0]?.tbl) {
+      await applySchemaUpgrades(client);
+    }
+    const count = await client.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
+    if ((count.rows[0]?.c ?? 0) === 0) {
+      console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
+      const { seedAll } = await import('./seed');
+      await seedAll(client, { truncate: false });
+    }
+    lap('demo seed');
+    await ensurePricingCatalogSeeded(client);
+    lap('pricing catalog');
+    const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+    await ensureEdgetechTenantSeeded(client);
+    lap('edgetech seed');
+    const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
+    await ensureRbacSchemaAndSeed(client);
+    lap('rbac seed');
+    await client.query('COMMIT');
+    lap('commit');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
   }
-  await ensurePricingCatalogSeeded(candidate);
-  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-  await ensureEdgetechTenantSeeded(candidate);
-  const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
-  await ensureRbacSchemaAndSeed(candidate);
 }
 
 async function ensurePricingCatalogSeeded(
@@ -370,7 +398,19 @@ async function ensurePricingCatalogSeeded(
   }
 }
 
+/**
+ * Bump this string whenever DDL is added/changed inside applySchemaUpgrades. The block below is
+ * skipped once this version has been applied, so every boot does not re-run ~2000 lines of DDL.
+ */
+const SCHEMA_UPGRADE_VERSION = '2026-12-24.1';
+
 export async function applySchemaUpgrades(candidate: { query: (sql: string, params?: any[]) => Promise<any> }): Promise<void> {
+  await candidate.query(
+    `CREATE TABLE IF NOT EXISTS app_meta (key text PRIMARY KEY, value text, updated_at timestamptz NOT NULL DEFAULT now())`,
+  );
+  const applied = await candidate.query(`SELECT value FROM app_meta WHERE key = 'schema_upgrade_version'`);
+  if (applied?.rows?.[0]?.value === SCHEMA_UPGRADE_VERSION) return;
+
   await candidate.query(`
       CREATE TABLE IF NOT EXISTS demo_registrations (
         id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1939,6 +1979,11 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
     );
     CREATE INDEX IF NOT EXISTS idx_email_change_codes_user ON email_change_codes (user_id, created_at DESC);
   `);
+  await candidate.query(
+    `INSERT INTO app_meta (key, value) VALUES ('schema_upgrade_version', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [SCHEMA_UPGRADE_VERSION],
+  );
 }
 
 export async function ensureDbReady(): Promise<void> {

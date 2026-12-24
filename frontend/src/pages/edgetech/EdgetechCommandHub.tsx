@@ -25,7 +25,7 @@ import {
   ActivityDonutChart,
   ComparisonBarChart,
   InteractiveBarChart,
-} from '@/components/ui/Charts';
+} from '@/components/ui/LazyCharts';
 import { DrillDownDashboardCards } from '@/components/edgetech/DrillDownDashboardCards';
 
 const ROLE_OPTIONS = [

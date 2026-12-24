@@ -595,7 +595,7 @@ export default function Landing() {
                     </span>
                   ) : (
                     <img
-                      src="/assets/aistudio/coreenact-logo_bfc38e0e.png"
+                      src="/assets/aistudio/coreenact-logo_bfc38e0e.webp"
                       alt="Coreenact Solutions"
                       referrerPolicy="no-referrer"
                       onError={() => setLogoFallback(true)}
