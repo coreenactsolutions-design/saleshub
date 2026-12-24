@@ -96,6 +96,8 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
     label: 'Execution & Dispatch',
     icon: <Truck size={16} />,
     items: [
+      { to: '/project-flow/procurement', label: 'Procurement & POs', icon: <Package size={15} />, permission: 'dashboard:read' },
+      { to: '/project-flow/inventory', label: 'Inventory & Reservations', icon: <Layers size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/execution', label: 'Order Execution', icon: <FolderKanban size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/dispatch', label: 'Quality & Dispatch', icon: <Truck size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/installation', label: 'Installation & Commissioning', icon: <Wrench size={15} />, permission: 'dashboard:read' },
@@ -107,6 +109,7 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
     icon: <BadgeIndianRupee size={16} />,
     items: [
       { to: '/project-flow/invoices', label: 'Invoice & Collection', icon: <BadgeIndianRupee size={15} />, permission: 'dashboard:read' },
+      { to: '/project-flow/escalations', label: 'Milestones & Escalations', icon: <BellRing size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/service', label: 'Warranty & Service', icon: <Headphones size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/amc', label: 'AMC Management', icon: <RefreshCw size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/closures', label: 'Project Closure', icon: <CheckCircle2 size={15} />, permission: 'dashboard:read' },
@@ -119,6 +122,7 @@ const PROJECT_FLOW_NAV: NavGroup[] = [
     items: [
       { to: '/project-flow/targets', label: 'Sales Target & Incentives', icon: <Award size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/reports', label: 'Reports & Analytics', icon: <BarChart3 size={15} />, permission: 'dashboard:read' },
+      { to: '/project-flow/d365-bc', label: 'D365 Business Central', icon: <ArrowLeftRight size={15} />, permission: 'dashboard:read' },
       { to: '/project-flow/masters', label: 'Master Data', icon: <Database size={15} />, permission: 'dashboard:read' },
     ],
   },

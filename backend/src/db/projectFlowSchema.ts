@@ -5,6 +5,16 @@ import {
   DEFAULT_BOQ_WEIGHTS,
   DEFAULT_TERMINOLOGY_MAP,
 } from '../core/edgetechBoqEngine';
+import {
+  applyD365BcSchema,
+  ensureD365BcTenantInitialized,
+  seedEdgetechD365BcExtras,
+} from './d365BcSchema';
+import {
+  applyPfWorkspaceSchema,
+  ensurePfWorkspaceTenantInitialized,
+  seedEdgetechWorkspaceExtras,
+} from './pfWorkspaceSchema';
 
 type DbRunner = {
   query<T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]): Promise<QueryResult<T>>;
@@ -385,6 +395,8 @@ export async function applyProjectFlowLifecycleSchema(db: DbRunner): Promise<voi
       UNIQUE (tenant_id, fiscal_year, zone_code, owner_name)
     );
   `);
+  await applyD365BcSchema(db);
+  await applyPfWorkspaceSchema(db);
 }
 
 /**
@@ -451,6 +463,10 @@ export async function ensureProjectFlowTenantInitialized(
       );
     }
   }
+
+  // Always ensure D365 BC connection metadata & master mappings exist for any Project Flow tenant
+  await ensureD365BcTenantInitialized(db, tenantId, 'Workspace Company', ownerName);
+  await ensurePfWorkspaceTenantInitialized(db, tenantId);
 }
 
 /**
@@ -470,6 +486,9 @@ export async function seedEdgetechLifecycleExtras(
   },
 ): Promise<void> {
   await ensureProjectFlowTenantInitialized(db, tenantId, 'Rajesh Kulkarni');
+
+  await seedEdgetechD365BcExtras(db, tenantId);
+  await seedEdgetechWorkspaceExtras(db, tenantId);
 
   const leadCheck = await db.query<{ c: number }>(
     'SELECT COUNT(*)::int AS c FROM edg_leads WHERE tenant_id = $1',

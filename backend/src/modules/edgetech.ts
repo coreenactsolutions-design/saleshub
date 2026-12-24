@@ -22,6 +22,8 @@ import {
 } from '../core/edgetechBoqEngine';
 
 import projectFlowLifecycle from './projectFlowLifecycle';
+import d365BcRoutes from './d365Bc';
+import pfWorkspaceRoutes from './pfWorkspace';
 
 const router = Router();
 router.use(authenticate);
@@ -44,6 +46,8 @@ const requireEdgetechTenant = asyncHandler(async (req: Request, _res: Response, 
 
 router.use(requireEdgetechTenant);
 router.use('/', projectFlowLifecycle);
+router.use('/d365-bc', d365BcRoutes);
+router.use('/workspace', pfWorkspaceRoutes);
 
 const MANAGER_ROLES = new Set([
   'tenant_admin',

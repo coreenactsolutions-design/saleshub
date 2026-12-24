@@ -4,6 +4,7 @@ import { ArrowRightCircle, CheckCircle2, Plus, Target, TrendingUp } from 'lucide
 import { api } from '@/lib/api';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, inr, titleCase } from '@/lib/format';
+import { TransactionWorkspaceDrawer, type WorkspaceTarget } from '@/components/edgetech/TransactionWorkspaceDrawer';
 
 const LEAD_SOURCES = [
   'Direct enquiry', 'Website enquiry', 'IndiaMART', 'Consultant reference', 'Dealer reference',
@@ -40,6 +41,7 @@ export function ProjectFlowLeadsPage() {
   const { push } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [qualTarget, setQualTarget] = useState<any | null>(null);
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const [form, setForm] = useState({
     lead_name: '', company_name: '', contact_person: '', designation: '', mobile: '', email: '',
     industry: 'Pharmaceuticals', lead_source: 'Direct enquiry', zone_code: 'NORTH', territory: '',
@@ -120,7 +122,11 @@ export function ProjectFlowLeadsPage() {
                 <tr><td colSpan={9} className="text-center py-8 muted">No leads yet. Create your first Project Flow lead.</td></tr>
               ) : rows.map((l) => (
                 <tr key={l.id}>
-                  <td className="mono font-semibold text-[12px]">{l.lead_code}</td>
+                  <td className="mono font-semibold text-[12px]">
+                    <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'lead', id: l.id })}>
+                      {l.lead_code}
+                    </button>
+                  </td>
                   <td>
                     <div className="font-semibold text-[13px]">{l.lead_name}</div>
                     <div className="text-[11.5px] muted">{l.company_name} · {l.industry}</div>
@@ -233,6 +239,7 @@ export function ProjectFlowLeadsPage() {
           <div className="sm:col-span-2"><label className="label">Qualification remarks *</label><textarea className="input" rows={2} value={qual.qualification_remarks} onChange={(e) => setQual({ ...qual, qualification_remarks: e.target.value })} /></div>
         </div>
       </Modal>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }
@@ -242,6 +249,7 @@ export function ProjectFlowOpportunitiesPage() {
   const { push } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [closeTarget, setCloseTarget] = useState<any | null>(null);
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const [form, setForm] = useState({
     opportunity_name: '', customer_name: '', zone_code: 'NORTH', product_category: 'Air Handling Units',
     estimated_value: 4500000, stage: 'qualification', expected_order_date: '', risk_level: 'medium', next_action: '',
@@ -313,7 +321,11 @@ export function ProjectFlowOpportunitiesPage() {
             <tbody>
               {opps.map((o) => (
                 <tr key={o.id}>
-                  <td className="mono font-semibold text-[12px]">{o.opp_code}</td>
+                  <td className="mono font-semibold text-[12px]">
+                    <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'opportunity', id: o.id })}>
+                      {o.opp_code}
+                    </button>
+                  </td>
                   <td><div className="font-semibold text-[13px]">{o.opportunity_name}</div><div className="text-[11.5px] muted">{o.customer_name} · {o.owner_name}</div></td>
                   <td className="text-[12px]">{o.zone_code}<div className="text-[11px] muted">{o.product_category}</div></td>
                   <td className="num mono">{inr(o.estimated_value)}</td>
@@ -390,6 +402,7 @@ export function ProjectFlowOpportunitiesPage() {
           <div className="sm:col-span-2"><label className="label">Management remarks *</label><textarea className="input" rows={2} value={closure.management_remarks} onChange={(e) => setClosure({ ...closure, management_remarks: e.target.value })} /></div>
         </div>
       </Modal>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }

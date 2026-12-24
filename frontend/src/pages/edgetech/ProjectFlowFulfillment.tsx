@@ -4,11 +4,13 @@ import { AlertTriangle, CheckCircle2, Plus, Truck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, Modal, Spinner, useToast } from '@/components/ui/Primitives';
 import { fmtDate, inr, titleCase } from '@/lib/format';
+import { TransactionWorkspaceDrawer, type WorkspaceTarget } from '@/components/edgetech/TransactionWorkspaceDrawer';
 
 export function ProjectFlowPurchaseOrdersPage() {
   const qc = useQueryClient();
   const { push } = useToast();
   const [open, setOpen] = useState(false);
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const [form, setForm] = useState({
     po_number: '', customer_name: '', quotation_id: '', po_value: 950000,
     payment_terms: '60 days credit', delivery_schedule: '8 weeks', warranty_terms: '12 months from commissioning',
@@ -50,7 +52,12 @@ export function ProjectFlowPurchaseOrdersPage() {
           <div key={po.id} className="card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-semibold text-[14px] mono">{po.po_number} <span className="font-normal muted">· {po.customer_name}</span></div>
+                <div className="font-semibold text-[14px] mono">
+                  <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'customer_po', id: po.id })}>
+                    {po.po_number}
+                  </button>{' '}
+                  <span className="font-normal muted">· {po.customer_name}</span>
+                </div>
                 <div className="text-[12px] muted">Linked quote: <span className="mono">{po.quotation_ref || '—'}</span> · Value: <strong>{inr(po.po_value)}</strong> (+GST {inr(po.gst_amount)}) · Retention: {inr(po.retention_amount)}</div>
               </div>
               <div className="flex items-center gap-2">
@@ -111,6 +118,7 @@ export function ProjectFlowPurchaseOrdersPage() {
           <div><label className="label">LD clause</label><input className="input" value={form.ld_clause} onChange={(e) => setForm({ ...form, ld_clause: e.target.value })} /></div>
         </div>
       </Modal>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }
@@ -118,6 +126,7 @@ export function ProjectFlowPurchaseOrdersPage() {
 export function ProjectFlowExecutionPage() {
   const qc = useQueryClient();
   const { push } = useToast();
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const q = useQuery({ queryKey: ['pf-exec'], queryFn: () => api<{ data: any[] }>('/project-flow/execution') });
   const upd = useMutation({
     mutationFn: ({ id, body }: { id: string; body: any }) => api(`/project-flow/execution/${id}`, { method: 'PATCH', body }),
@@ -139,7 +148,12 @@ export function ProjectFlowExecutionPage() {
           <div key={r.id} className="card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="font-semibold text-[14px] mono">{r.so_number} · <span className="muted font-normal">{r.production_order_no || 'PROD-PENDING'}</span></div>
+                <div className="font-semibold text-[14px] mono">
+                  <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'production', id: r.id })}>
+                    {r.so_number}
+                  </button>{' '}
+                  · <span className="muted font-normal">{r.production_order_no || 'PROD-PENDING'}</span>
+                </div>
                 <div className="text-[12px] muted">BOM: {r.bom_ref || '—'} · Dept: {r.responsible_dept} · Target completion: {r.planned_completion ? fmtDate(r.planned_completion) : '—'}</div>
               </div>
               <div className="flex items-center gap-2">
@@ -162,6 +176,7 @@ export function ProjectFlowExecutionPage() {
           </div>
         ))}
       </div>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }
@@ -171,6 +186,7 @@ export function ProjectFlowQualityDispatchPage() {
   const { push } = useToast();
   const [qcOpen, setQcOpen] = useState(false);
   const [dspOpen, setDspOpen] = useState(false);
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const [qcForm, setQcForm] = useState({ so_number: 'SO-EDGE-000128', equipment_tag: '', inspection_type: 'FAT', result: 'passed', quality_remarks: '' });
   const [dspForm, setDspForm] = useState({ so_number: 'SO-EDGE-000128', delivery_challan: '', transporter: '', vehicle_no: '', lr_number: '', eway_bill_ref: '', dispatch_qty: 1, delivery_address: '' });
 
@@ -232,13 +248,23 @@ export function ProjectFlowQualityDispatchPage() {
             <tbody>
               {dspRows.map((d) => (
                 <tr key={d.id}>
-                  <td className="mono font-semibold text-[12px]">{d.dispatch_no}</td>
+                  <td className="mono font-semibold text-[12px]">
+                    <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'dispatch', id: d.id })}>
+                      {d.dispatch_no}
+                    </button>
+                  </td>
                   <td className="text-[12px] mono">{d.so_number}<div className="muted text-[11px]">{d.delivery_challan || '—'}</div></td>
                   <td className="text-[12px]">{d.transporter || '—'}<div className="muted text-[11px] mono">{d.vehicle_no || ''}</div></td>
                   <td className="text-[12px] mono">{d.lr_number || '—'}<div className="muted text-[11px]">{d.eway_bill_ref || ''}</div></td>
                   <td className="num mono">{d.dispatch_qty}</td>
                   <td className="text-[12px] muted">{d.expected_delivery ? fmtDate(d.expected_delivery) : '—'}</td>
-                  <td><Badge value={d.status === 'delivered' ? 'success' : 'brand'} label={titleCase(d.status)} /></td>
+                  <td>
+                    {d.dispatch_hold ? (
+                      <Badge value="danger" label="Payment Hold" />
+                    ) : (
+                      <Badge value={d.status === 'delivered' ? 'success' : 'brand'} label={titleCase(d.status)} />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -266,6 +292,7 @@ export function ProjectFlowQualityDispatchPage() {
           <div className="col-span-2"><label className="label">Delivery address</label><input className="input" value={dspForm.delivery_address} onChange={(e) => setDspForm({ ...dspForm, delivery_address: e.target.value })} /></div>
         </div>
       </Modal>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }
@@ -276,6 +303,7 @@ export function ProjectFlowInvoicesPage() {
   const [open, setOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<any | null>(null);
   const [payAmt, setPayAmt] = useState(0);
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const [form, setForm] = useState({ invoice_type: 'tax_invoice', so_number: 'SO-EDGE-000128', customer_name: '', invoice_value: 1000000, gst_pct: 18, retention_amount: 0, tds_amount: 0, due_date: '' });
 
   const q = useQuery({ queryKey: ['pf-invs'], queryFn: () => api<{ data: any[] }>('/project-flow/invoices') });
@@ -314,7 +342,11 @@ export function ProjectFlowInvoicesPage() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td className="mono font-semibold text-[12px]">{r.invoice_no}</td>
+                  <td className="mono font-semibold text-[12px]">
+                    <button type="button" className="hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'invoice', id: r.id })}>
+                      {r.invoice_no}
+                    </button>
+                  </td>
                   <td><div className="font-medium text-[12.5px]">{r.customer_name}</div><div className="text-[11px] muted mono">{r.so_number || '—'}</div></td>
                   <td className="text-[12px]">{titleCase(r.invoice_type)}</td>
                   <td className="num mono">{inr(r.total_amount)}</td>
@@ -349,6 +381,7 @@ export function ProjectFlowInvoicesPage() {
         <label className="label">Amount received (₹)</label>
         <input type="number" className="input" value={payAmt} onChange={(e) => setPayAmt(Number(e.target.value))} />
       </Modal>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }
@@ -356,6 +389,7 @@ export function ProjectFlowInvoicesPage() {
 export function ProjectFlowClosuresPage() {
   const qc = useQueryClient();
   const { push } = useToast();
+  const [wsTarget, setWsTarget] = useState<WorkspaceTarget | null>(null);
   const q = useQuery({ queryKey: ['pf-closures'], queryFn: () => api<{ data: any[] }>('/project-flow/closures') });
   const upd = useMutation({
     mutationFn: ({ id, body }: { id: string; body: any }) => api(`/project-flow/closures/${id}`, { method: 'PATCH', body }),
@@ -379,7 +413,12 @@ export function ProjectFlowClosuresPage() {
             <tbody>
               {rows.length === 0 ? <tr><td colSpan={7} className="text-center py-8 muted">No project closures recorded yet.</td></tr> : rows.map((r) => (
                 <tr key={r.id}>
-                  <td><div className="mono font-semibold text-[12px]">{r.project_code}</div><div className="text-[12px] muted">{r.project_name}</div></td>
+                  <td>
+                    <button type="button" className="mono font-semibold text-[12px] hover:underline" style={{ color: 'var(--brand)' }} onClick={() => setWsTarget({ entityType: 'closure', id: r.id })}>
+                      {r.project_code}
+                    </button>
+                    <div className="text-[12px] muted">{r.project_name}</div>
+                  </td>
                   <td className="num mono">{inr(r.final_order_value)}</td>
                   <td className="num mono">{inr(r.outstanding_amount)}</td>
                   <td><Badge value={r.operational_status === 'completed' ? 'success' : 'brand'} label={titleCase(r.operational_status)} /></td>
@@ -402,6 +441,7 @@ export function ProjectFlowClosuresPage() {
         <AlertTriangle size={15} className="shrink-0" style={{ color: 'var(--warning)' }} />
         A project may be operationally completed while payment collection or warranty/AMC obligations remain active. Track each independently above.
       </div>
+      <TransactionWorkspaceDrawer target={wsTarget} onClose={() => setWsTarget(null)} onNavigate={setWsTarget} />
     </div>
   );
 }

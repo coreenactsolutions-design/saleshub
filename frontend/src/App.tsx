@@ -97,6 +97,16 @@ const ProjectFlowReportsPage = lazy(() =>
 const ProjectFlowMastersPage = lazy(() =>
   import('@/pages/edgetech/ProjectFlowAdminBi').then((m) => ({ default: m.ProjectFlowMastersPage })),
 );
+const D365BcIntegrationHub = lazy(() => import('@/pages/edgetech/D365BcIntegrationHub'));
+const ProjectFlowProcurementPage = lazy(() =>
+  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowProcurementPage })),
+);
+const ProjectFlowInventoryPage = lazy(() =>
+  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowInventoryPage })),
+);
+const ProjectFlowEscalationsPage = lazy(() =>
+  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowEscalationsPage })),
+);
 
 function RouteFallback() {
   return (
@@ -343,15 +353,19 @@ export default function App() {
           <Route path="/project-flow/activities" element={<ProjectFlowOnly><Guarded permission="activities:read"><ActivityHub key="pf-act-all" initialGroup="all" /></Guarded></ProjectFlowOnly>} />
           <Route path="/project-flow/purchase-orders" element={<ProjectFlowOnly><ProjectFlowPurchaseOrdersPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/sales-orders" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-so" initialSection="operations" initialTab="erp" /></ProjectFlowOnly>} />
+          <Route path="/project-flow/procurement" element={<ProjectFlowOnly><ProjectFlowProcurementPage /></ProjectFlowOnly>} />
+          <Route path="/project-flow/inventory" element={<ProjectFlowOnly><ProjectFlowInventoryPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/execution" element={<ProjectFlowOnly><ProjectFlowExecutionPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/dispatch" element={<ProjectFlowOnly><ProjectFlowQualityDispatchPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/installation" element={<ProjectFlowOnly><ProjectFlowExecutionPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/invoices" element={<ProjectFlowOnly><ProjectFlowInvoicesPage /></ProjectFlowOnly>} />
+          <Route path="/project-flow/escalations" element={<ProjectFlowOnly><ProjectFlowEscalationsPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/service" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-service" initialSection="operations" initialTab="service" /></ProjectFlowOnly>} />
           <Route path="/project-flow/amc" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-amc" initialSection="operations" initialTab="service" /></ProjectFlowOnly>} />
           <Route path="/project-flow/closures" element={<ProjectFlowOnly><ProjectFlowClosuresPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/targets" element={<ProjectFlowOnly><ProjectFlowTargetsPage /></ProjectFlowOnly>} />
           <Route path="/project-flow/reports" element={<ProjectFlowOnly><ProjectFlowReportsPage /></ProjectFlowOnly>} />
+          <Route path="/project-flow/d365-bc" element={<ProjectFlowOnly><D365BcIntegrationHub /></ProjectFlowOnly>} />
           <Route path="/project-flow/masters" element={<ProjectFlowOnly><ProjectFlowMastersPage /></ProjectFlowOnly>} />
 
           <Route path="/edgetech" element={<ProjectFlowOnly><EdgetechCommandHub /></ProjectFlowOnly>} />

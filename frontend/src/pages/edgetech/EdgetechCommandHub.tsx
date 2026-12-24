@@ -20,6 +20,7 @@ import {
 import { api } from '@/lib/api';
 import { inrShort } from '@/lib/format';
 import { Spinner } from '@/components/ui/Primitives';
+import { DrillDownDashboardCards } from '@/components/edgetech/DrillDownDashboardCards';
 
 export default function EdgetechCommandHub() {
   const [tab, setTab] = useState<'executive' | 'national' | 'ai'>('executive');
@@ -82,6 +83,9 @@ export default function EdgetechCommandHub() {
           </Link>
         </div>
       </div>
+
+      {/* 16 Live Clickable Drill-Down Cards */}
+      <DrillDownDashboardCards />
 
       {/* Dashboard Tabs */}
       <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: 'var(--line)' }}>
