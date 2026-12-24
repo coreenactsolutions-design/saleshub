@@ -1,4 +1,4 @@
-import { Request, Router } from 'express';
+import { Request, Response, Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -198,6 +198,49 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
   };
 }
 
+/**
+ * Finishes a sign-in: creates the server-side session, sets the auth cookies and returns the
+ * token payload. Shared by the Email-OTP path and the password-only fallback used when no mail
+ * transport is configured.
+ */
+async function issueSessionResponse(
+  req: Request,
+  res: Response,
+  user: { id: string; full_name: string; email: string; token_version: number },
+  chosen: any,
+  tenants: any[],
+  opts: { action: string; summary: string },
+) {
+  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+  const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
+  await recordAudit({
+    tenantId: chosen.id,
+    userId: user.id,
+    userName: user.full_name,
+    entity: 'auth',
+    entityId: sid,
+    action: opts.action,
+    summary: opts.summary,
+    ip: clientIp(req),
+  });
+
+  const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
+  setAuthCookies(req, res, token, refreshToken);
+  const ctx = await loadContext(user.id, chosen.id);
+  const me = ctx ? await buildMePayload(ctx) : null;
+  return res.json({
+    data: {
+      token,
+      access_token: token,
+      expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
+      user: { id: user.id, name: user.full_name, email: user.email },
+      tenant: chosen,
+      tenants,
+      me,
+    },
+  });
+}
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
@@ -292,6 +335,16 @@ router.post(
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
+
+    // Email OTP needs a mail transport. Without SMTP (and without DEMO_MODE) the code can never
+    // reach the user, so fall back to password-only sign-in instead of locking everybody out.
+    if (!isSmtpConfigured() && !config.demoMode) {
+      console.warn('[auth] SMTP is not configured — skipping email OTP, signing in with password only.');
+      return issueSessionResponse(req, res, user, chosen, tenants, {
+        action: 'login',
+        summary: `Signed in to ${chosen.name} with password (email OTP unavailable: SMTP not configured)`,
+      });
+    }
 
     const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
     return res.json({ data: challengePayload });
@@ -469,33 +522,9 @@ router.post(
     const preferredTenantId = tenantId ?? decoded.tenantId;
     const chosen = preferredTenantId ? tenants.find((t) => t.id === preferredTenantId) ?? tenants[0] : tenants[0];
 
-    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
-    await recordAudit({
-      tenantId: chosen.id,
-      userId: user.id,
-      userName: user.full_name,
-      entity: 'auth',
-      entityId: sid,
+    return issueSessionResponse(req, res, user, chosen, tenants, {
       action: 'mfa_verified',
       summary: `Signed in to ${chosen.name} with Email OTP (${parseUserAgent(req.headers['user-agent']).deviceName})`,
-      ip: clientIp(req),
-    });
-
-    const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
-    setAuthCookies(req, res, token, refreshToken);
-    const ctx = await loadContext(user.id, chosen.id);
-    const me = ctx ? await buildMePayload(ctx) : null;
-    res.json({
-      data: {
-        token,
-        access_token: token,
-        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
-        user: { id: user.id, name: user.full_name, email: user.email },
-        tenant: chosen,
-        tenants,
-        me,
-      },
     });
   }),
 );

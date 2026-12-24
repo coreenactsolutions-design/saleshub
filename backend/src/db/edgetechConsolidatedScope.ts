@@ -585,12 +585,11 @@ export async function ensureEdgetechConsolidatedUpgrade(db: DbRunner, tenantId: 
   await applyEdgetechConsolidatedSchema(db);
 
   // Guard: skip heavy seed loop if already seeded with full 26+ profiles and 25+ projects
-  const [profCount, prjCount, boqCount, receiptCount] = await Promise.all([
-    db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_user_profiles WHERE tenant_id = $1', [tenantId]),
-    db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_projects WHERE tenant_id = $1', [tenantId]),
-    db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_boq_documents WHERE tenant_id = $1', [tenantId]),
-    db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_payment_receipts WHERE tenant_id = $1', [tenantId]),
-  ]);
+  // Sequential on purpose: this runs on a single client inside the bootstrap transaction.
+  const profCount = await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_user_profiles WHERE tenant_id = $1', [tenantId]);
+  const prjCount = await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_projects WHERE tenant_id = $1', [tenantId]);
+  const boqCount = await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_boq_documents WHERE tenant_id = $1', [tenantId]);
+  const receiptCount = await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_payment_receipts WHERE tenant_id = $1', [tenantId]);
 
   if (
     (profCount.rows[0]?.c ?? 0) >= 28 &&

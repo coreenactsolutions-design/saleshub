@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { ensureDbReady, pool } from '../src/db';
 import { resetRateLimitStore } from '../src/core/rateLimit';
+import { config } from '../src/config';
 
 let server: http.Server;
 let baseUrl = '';
@@ -195,6 +196,26 @@ describe('Security hardening and customer portal authentication', () => {
       headers: { 'x-bc-signature': 'deadbeef' },
     });
     expect(rejected.status).toBe(401);
+  });
+
+  it('falls back to password-only sign-in when SMTP is not configured and DEMO_MODE is off', async () => {
+    const previous = config.demoMode;
+    config.demoMode = false;
+    try {
+      const res = await req('POST', '/auth/login', undefined, {
+        email: 'shalv@coreenact.com',
+        password: 'Flo360@123',
+      });
+      expect(res.status).toBe(200);
+      // No mail transport -> no OTP challenge: the session is issued straight away.
+      expect(res.body.data.mfa_required).toBeUndefined();
+      expect(res.body.data.token).toBeTruthy();
+      const me = await req('GET', '/auth/me', res.body.data.token);
+      expect(me.status).toBe(200);
+      expect(me.body.data.user.is_platform_admin).toBe(true);
+    } finally {
+      config.demoMode = previous;
+    }
   });
 
   it('rate-limits repeated failed sign-in attempts', async () => {
