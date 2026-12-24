@@ -237,6 +237,9 @@ async function initPglite(): Promise<void> {
     await ensurePricingCatalogSeeded(pgliteExecRunner);
   }
 
+  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+  await ensureEdgetechTenantSeeded(pgliteExecRunner);
+
   pglite = instance;
   dbMode = 'pglite';
   lastInitError = null;
@@ -282,6 +285,8 @@ async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
     await seedAll(candidate, { truncate: false });
   }
   await ensurePricingCatalogSeeded(candidate);
+  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+  await ensureEdgetechTenantSeeded(candidate);
 }
 
 async function ensurePricingCatalogSeeded(

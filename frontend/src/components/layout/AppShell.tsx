@@ -8,7 +8,7 @@ import {
   Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
   Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
   PhoneCall, Plug, Plus, Presentation, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
-  Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
+  Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Wind, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
@@ -44,6 +44,7 @@ interface NavGroup {
   key: string;
   label: string;
   icon: React.ReactNode;
+  edgetechOnly?: boolean;
   items?: NavItem[];
   subgroups?: NavSubgroup[];
 }
@@ -66,6 +67,19 @@ const NAV: NavGroup[] = [
         permission: 'dashboard:read',
         anyPermissions: ['tasks:view_team', 'tasks:view_all', 'audit:read'],
       },
+    ],
+  },
+  {
+    key: 'edgetech_suite',
+    label: 'Edgetech Air Systems',
+    icon: <Wind size={16} />,
+    edgetechOnly: true,
+    items: [
+      { to: '/edgetech', label: 'Command Hub', icon: <LayoutGrid size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/boq-intelligence', label: 'AI BOQ Intelligence', icon: <FileSpreadsheet size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/projects', label: 'Projects, Zones & Enquiries', icon: <Building2 size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/commercial', label: 'Costing, Quotes & Approvals', icon: <FileText size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/operations', label: 'ERP, Service & AMC', icon: <ShieldCheck size={15} />, permission: 'dashboard:read' },
     ],
   },
   {
@@ -710,15 +724,20 @@ export function AppShell() {
     );
   };
 
-  const groups = NAV.map((g) => {
-    if (g.subgroups) {
-      const subgroups = g.subgroups
-        .map((sg) => ({ ...sg, items: sg.items.filter(canSeeItem) }))
-        .filter((sg) => sg.items.length > 0);
-      return { ...g, subgroups };
-    }
-    return { ...g, items: (g.items ?? []).filter(canSeeItem) };
-  }).filter((g) => flattenGroupItems(g).length > 0);
+  const isEdgetechTenant =
+    me?.tenant?.code === 'EDG' || Boolean(me?.tenant?.settings?.features?.edgetech_suite);
+
+  const groups = NAV.filter((g) => !g.edgetechOnly || isEdgetechTenant)
+    .map((g) => {
+      if (g.subgroups) {
+        const subgroups = g.subgroups
+          .map((sg) => ({ ...sg, items: sg.items.filter(canSeeItem) }))
+          .filter((sg) => sg.items.length > 0);
+        return { ...g, subgroups };
+      }
+      return { ...g, items: (g.items ?? []).filter(canSeeItem) };
+    })
+    .filter((g) => flattenGroupItems(g).length > 0);
 
   // All sidebar module groups collapsed by default; user expands groups or navigates to activate
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});

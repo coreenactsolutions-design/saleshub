@@ -1,0 +1,2081 @@
+# **Complete CRM Development Scope – Edgetech Air Systems**
+
+**Project:** Coreenact CRM – AI-Powered Sales & Project Intelligence\
+**Client:** Edgetech Air Systems\
+**Scope:** Lead Management, Zone-wise Sales, AI BOQ Identification, Project Allocation, Quotation, Order Booking and ERP Integration.
+
+# **1. Business objective**
+
+Edgetech Air Systems operates through multiple sales zones, where different sales executives may receive enquiries for the same project through different dealers, consultants, contractors and intermediaries.
+
+The actual project name or end customer may not always be disclosed.
+
+The CRM must identify potential duplicate projects by analysing uploaded BOQs using AI, technical specifications and historical project data.
+
+### **Key business objectives**
+
+- Prevent duplicate project registration.
+- Avoid internal competition between sales zones.
+- Identify the same project through different intermediaries.
+- Automatically analyse uploaded BOQs.
+- Maintain centralized project ownership.
+- Prevent unauthorized quotation generation.
+- Improve sales team collaboration.
+- Protect pricing and commercial information.
+- Track the complete sales lifecycle.
+- Integrate CRM with ERP and after-sales operations.
+
+# **2. Complete business process flow**
+
+**Lead / Customer Enquiry**
+
+**BOQ / RFQ Upload**
+
+**AI Document Extraction**
+
+**Centralized Duplicate Project Check**
+
+**Project Matching & Ownership Verification**
+
+New project
+
+Project registration
+
+Sales owner allocation
+
+Potential duplicate
+
+Manager verification
+
+Existing owner notification
+
+**Technical Evaluation**
+
+**Costing & Estimation**
+
+**Quotation Approval**
+
+**Quotation Submission**
+
+**Follow-up & Negotiation**
+
+**Customer Purchase Order**
+
+**ERP Sales Order**
+
+**Procurement & Production**
+
+**Quality & Dispatch**
+
+**Installation & Commissioning**
+
+**Warranty & AMC**
+
+# **3. CRM module architecture**
+
+| No. | Module                          |
+| --- | ------------------------------- |
+| 1   | Administration & Configuration  |
+| 2   | Zone & Territory Management     |
+| 3   | Customer & Contact Master       |
+| 4   | Dealer & Consultant Management  |
+| 5   | Lead & Enquiry Management       |
+| 6   | AI BOQ Intelligence             |
+| 7   | Duplicate Project Detection     |
+| 8   | Centralized Project Master      |
+| 9   | Project Allocation & Ownership  |
+| 10  | Opportunity Management          |
+| 11  | Technical Evaluation            |
+| 12  | Costing & Estimation            |
+| 13  | Quotation Management            |
+| 14  | Approval Management             |
+| 15  | Sales Activity & Follow-up      |
+| 16  | Sales Order Management          |
+| 17  | ERP Integration                 |
+| 18  | Installation & Commissioning    |
+| 19  | Warranty & AMC                  |
+| 20  | Sales Target & Incentive        |
+| 21  | Management Dashboard            |
+| 22  | Notification & Audit Management |
+
+# **4. Zone and territory management**
+
+The system should support configurable sales zones.
+
+**National Sales Head**
+
+**North Zone**
+
+Regional Sales ManagerSales Executives
+
+**South Zone**
+
+Regional Sales ManagerSales Executives
+
+**East Zone**
+
+Regional Sales ManagerSales Executives
+
+**West Zone**
+
+Regional Sales ManagerSales Executives
+
+**Central Zone**
+
+Regional Sales ManagerSales Executives
+
+### **Zone master**
+
+- Zone code
+- Zone name
+- Regional manager
+- States covered
+- Territory
+- Branch office
+- Sales executives
+- Product responsibility
+- Annual sales target
+- Active/inactive status
+
+### **Territory master**
+
+- Country
+- State
+- City
+- District
+- Industrial area
+- Assigned zone
+- Assigned salesperson
+
+The administrator should be able to add or modify zones without code changes.
+
+# **5. Customer and intermediary management**
+
+Edgetech may receive business directly or through multiple intermediaries.
+
+### **Customer categories**
+
+- Direct customer
+- End customer
+- Dealer
+- Distributor
+- Consultant
+- Contractor
+- EPC company
+- Channel partner
+- OEM
+- Government organization
+
+### **Customer master fields**
+
+- Company name
+- Customer code
+- GSTIN
+- PAN
+- Industry
+- Billing address
+- Shipping address
+- Website
+- Contact persons
+- Email and mobile
+- Assigned sales executive
+- Assigned zone
+- Credit terms
+- Customer classification
+- Existing project history
+- Previous quotations
+- Previous orders
+
+### **Multiple intermediary mapping**
+
+**Actual End Customer**
+
+ABC Manufacturing Plant
+
+**Central Project Master**
+
+PRJ-000125
+
+**Dealer A**
+
+**Consultant B**
+
+**Contractor C**
+
+**EPC Company D**
+
+All intermediaries should be linked to the same project when confirmed.
+
+# **6. Lead and enquiry management**
+
+### **Lead sources**
+
+- Website
+- Email
+- IndiaMART
+- Direct calling
+- Sales visit
+- Consultant
+- Dealer
+- Exhibition
+- Tender
+- Referral
+- Existing customer
+- Channel partner
+
+### **Enquiry registration fields**
+
+| Field                | Requirement            |
+| -------------------- | ---------------------- |
+| Enquiry number       | Auto-generated         |
+| Enquiry date         | Automatic              |
+| Sales executive      | Automatic              |
+| Sales zone           | Automatic              |
+| Enquiring company    | Mandatory              |
+| Contact person       | Mandatory              |
+| Project name         | If available           |
+| End customer         | Optional               |
+| Project location     | If available           |
+| Product category     | Mandatory              |
+| BOQ attachment       | Upload where available |
+| Estimated value      | Optional               |
+| Expected closure     | Mandatory              |
+| Next follow-up       | Mandatory              |
+| Customer requirement | Mandatory              |
+
+### **End customer disclosure status**
+
+- Disclosed
+- Not disclosed
+- Confidential
+- Awaiting confirmation
+- Not known
+
+The salesperson should be able to register an enquiry even if the actual project name is not disclosed.
+
+However, quotation release should remain subject to duplicate verification rules.
+
+# **7. AI-powered BOQ intelligence**
+
+This should be the most important differentiating feature of the CRM.
+
+## **7.1 Supported document formats**
+
+- Excel – XLS, XLSX
+- PDF
+- Word – DOC, DOCX
+- CSV
+- JPG
+- PNG
+- Scanned PDF
+- Multiple attachments
+
+## **7.2 AI document processing**
+
+**Upload BOQ**
+
+**Document parsing / OCR**
+
+**AI technical data extraction**
+
+**Normalize equipment specifications**
+
+**Generate technical fingerprint**
+
+**Compare with historical BOQs**
+
+**Generate matching report**
+
+**Project ownership verification**
+
+## **7.3 Technical information extraction**
+
+AI should extract the following wherever available.
+
+### **Equipment information**
+
+- Equipment type
+- Equipment model
+- Equipment tag number
+- Equipment description
+- Quantity
+- Capacity
+- Airflow
+- Static pressure
+- Motor rating
+- Motor speed
+- Electrical rating
+- Material of construction
+- Efficiency
+- Dimensions
+- Noise level
+- Temperature
+- Humidity
+- Accessories
+- Technical standards
+
+### **Project information**
+
+- Project name
+- End customer
+- Consultant name
+- Contractor name
+- Project location
+- Drawing number
+- Tender number
+- RFQ number
+- BOQ reference
+- Document revision
+- Document date
+- Project phase
+- Equipment schedule
+
+### **Product categories**
+
+Product categories should be configurable based on Edgetech's actual product portfolio.
+
+- Air Handling Units
+- Fans
+- Blowers
+- Ventilation systems
+- Exhaust systems
+- Industrial air systems
+- Air filtration systems
+- Dampers
+- Air distribution equipment
+- Spare parts
+- Installation services
+
+# **8. Intelligent BOQ fingerprinting**
+
+The system should generate three different types of fingerprints.
+
+| Fingerprint           | Purpose                                              |
+| --------------------- | ---------------------------------------------------- |
+| File fingerprint      | Identifies an identical uploaded file                |
+| Content fingerprint   | Identifies the same document with formatting changes |
+| Technical fingerprint | Identifies similar equipment requirements            |
+
+### **Example**
+
+**Original BOQ**
+
+ABC_Plant_BOQ.xlsx
+
+- 4 AHUs
+- 5,000 CFM
+- 15 HP motor
+- 75 mm WC
+
+**Newly uploaded BOQ**
+
+Industrial_Project_Requirement.pdf
+
+- 4 Air Handling Units
+- 5,000 CFM
+- 15 HP motor
+- 75 mm WC
+
+**AI Technical Comparison**
+
+Potentially the same project
+
+Even if the file names and customer names are different, the system should identify the technical similarities.
+
+# **9. AI duplicate project detection**
+
+## **9.1 Matching parameters**
+
+| Parameter                    | Suggested weight |
+| ---------------------------- | ---------------- |
+| Drawing reference            | 15%              |
+| Equipment specifications     | 15%              |
+| Airflow capacity             | 10%              |
+| Static pressure              | 8%               |
+| Motor rating                 | 7%               |
+| Equipment quantity           | 8%               |
+| Equipment tag numbers        | 10%              |
+| BOQ line-item similarity     | 10%              |
+| Project location             | 7%               |
+| Tender/RFQ reference         | 5%               |
+| Customer and project aliases | 5%               |
+| **Total**                    | **100%**         |
+
+These weights should be configurable and validated using historical BOQs.
+
+## **9.2 Duplicate detection scenarios**
+
+The system should identify potential matches when:
+
+- Same BOQ uploaded by different sales executives.
+- Same BOQ received from different dealers.
+- Customer name is changed.
+- Project name is changed.
+- File name is changed.
+- Excel converted into PDF.
+- Pricing information is removed.
+- BOQ rows are rearranged.
+- Equipment descriptions are rewritten.
+- Additional items are added.
+- Some items are removed.
+- Equipment quantities are modified.
+- Technical specifications are slightly modified.
+- A revised BOQ is received.
+- Only part of an existing BOQ is uploaded.
+- Different units are used for the same capacity.
+- Project information is hidden.
+
+The system should compare normalized technical data and identify both similarities and differences.
+
+# **10. AI similarity scoring**
+
+**Very high similarity**
+
+90–100%
+
+Hold independent quotation for verification.
+
+**High similarity**
+
+75–89%
+
+Mandatory manager verification.
+
+**Possible duplicate**
+
+50–74%
+
+Display matching projects for review.
+
+**Low similarity**
+
+Below 50%
+
+Continue normal registration with audit history.
+
+### **Important business rule**
+
+AI similarity is not confirmation that two projects are identical.
+
+The system must consider:
+
+- Matching evidence
+- Conflicting evidence
+- Missing information
+- Common equipment specifications
+- Project-specific identifiers
+- BOQ revision differences
+
+A generic BOQ containing standard equipment may match multiple unrelated projects.
+
+The system should display both the similarity score and the strength of the available evidence. Missing information must not automatically be treated as a mismatch.
+
+# **11. AI duplicate alert screen**
+
+### **Example of the CRM frontend**
+
+## **Potential duplicate BOQ**
+
+Cross-zone project match detected
+
+Technical similarity score
+
+# **94%**
+
+**Existing project details**
+
+| Field         | Details             |
+| ------------- | ------------------- |
+| Project ID    | PRJ-000125          |
+| Project       | ABC Manufacturing   |
+| Assigned to   | Sales Executive A   |
+| Zone          | North               |
+| Status        | Quotation submitted |
+| BOQ reference | BOQ-000125          |
+
+**Matching evidence**
+
+Equipment type matches
+
+Airflow capacity matches
+
+Equipment quantity matches
+
+Motor rating matches
+
+Equipment tag numbers match
+
+Technical specifications match
+
+End customer not disclosed
+
+Action required
+
+Submit for manager verification
+
+Request project collaboration
+
+Illustrative screen. Commercial details remain restricted.
+
+# **12. Side-by-side BOQ comparison**
+
+The manager should be able to compare the existing BOQ with the newly uploaded BOQ.
+
+## **BOQ comparison**
+
+**Existing BOQ**
+
+BOQ-000125
+
+**New BOQ**
+
+BOQ-000189
+
+| Parameter | Existing  | New       |
+| --------- | --------- | --------- |
+| Equipment | AHU       | AHU       |
+| Capacity  | 5,000 CFM | 5,000 CFM |
+| Pressure  | 75 mm WC  | 75 mm WC  |
+| Motor     | 15 HP     | 15 HP     |
+| Quantity  | 4         | 5         |
+| Tag       | AHU-01    | AHU-01    |
+| Location  | Pune      | Pune      |
+
+6 matching parameters
+
+1 changed parameter
+
+Illustrative comparison.
+
+### **Comparison functionality**
+
+- Matching line items
+- Changed line items
+- Added equipment
+- Removed equipment
+- Changed quantities
+- Changed specifications
+- Changed capacity
+- Changed commercial terms
+- Document revision comparison
+- AI-generated explanation
+- Manual verification comments
+
+# **13. Centralized project master**
+
+Every confirmed project should have a unique project ID.
+
+### **Project master fields**
+
+- Project ID
+- Project name
+- Alternative project names
+- End customer
+- Project location
+- Industry
+- Project type
+- Project phase
+- Estimated project value
+- Primary sales owner
+- Assigned zone
+- Supporting sales team
+- Consultant
+- Contractors
+- Dealers
+- Linked enquiries
+- Linked BOQs
+- Linked quotations
+- Linked sales orders
+- Project status
+- Ownership history
+- Creation date
+
+### **Project alias management**
+
+| Project ID | Alternative name          |
+| ---------- | ------------------------- |
+| PRJ-000125 | ABC Automotive Plant      |
+| PRJ-000125 | Project Alpha             |
+| PRJ-000125 | Pune Expansion            |
+| PRJ-000125 | Industrial Plant Phase II |
+| PRJ-000125 | Confidential Project      |
+
+Once verified, all aliases should be maintained against the same project.
+
+# **14. Project allocation and ownership**
+
+## **14.1 Single primary project owner**
+
+Each project should have only one active primary sales owner.
+
+**Project PRJ-000125**
+
+**Primary project owner**
+
+Sales Executive A – North Zone
+
+**West Zone**
+
+Supporting team
+
+**East Zone**
+
+Supporting team
+
+**South Zone**
+
+Supporting team
+
+## **14.2 Project ownership rules**
+
+| Scenario                           | System behaviour                            |
+| ---------------------------------- | ------------------------------------------- |
+| New project                        | Allow registration                          |
+| Existing unassigned project        | Allow authorized allocation                 |
+| Existing assigned project          | Display current owner                       |
+| Same BOQ from another zone         | Generate duplicate alert                    |
+| High-confidence match              | Hold independent quotation                  |
+| Different contractor               | Link to existing project after verification |
+| Project reassignment               | Manager approval                            |
+| Two simultaneous assignments       | Allow only one primary owner                |
+| Incorrect AI match                 | Manager can reject match                    |
+| Different project with similar BOQ | Approve separate registration               |
+
+## **14.3 Project allocation methods**
+
+- Manual allocation
+- Zone-based allocation
+- Territory-based allocation
+- Customer ownership
+- Product-based allocation
+- Round-robin allocation
+- Existing account owner priority
+- National sales head allocation
+
+First registration should not automatically establish ownership. Management should approve ownership according to business rules.
+
+# **15. Project ownership verification workflow**
+
+**New BOQ uploaded**
+
+**AI detects potential duplicate**
+
+**Sales manager receives alert**
+
+**Manager compares BOQs**
+
+**Manager verifies project identity**
+
+Same project
+
+Link enquiry to existing project and retain owner.
+
+Different project
+
+Approve new project registration.
+
+Uncertain
+
+Request additional information.
+
+**Ownership dispute**\
+Escalate to National Sales Head.
+
+### **Management actions**
+
+- Confirm duplicate
+- Reject duplicate
+- Merge projects
+- Link enquiry
+- Transfer ownership
+- Assign supporting salesperson
+- Approve separate quotation
+- Request additional information
+- Escalate ownership dispute
+
+Mandatory remarks should be captured for every decision.
+
+# **16. BOQ revision management**
+
+The same customer may submit revised BOQs multiple times.
+
+### **Example**
+
+**R00**
+
+**Initial BOQ**
+
+45 line items
+
+**R01**
+
+**Revised technical requirement**
+
+48 line items
+
+**R02**
+
+**Quantity modification**
+
+52 line items
+
+**R03**
+
+**Final approved BOQ**
+
+50 line items
+
+Current
+
+### **Required functionality**
+
+- Maintain original BOQ.
+- Maintain all revised versions.
+- Compare previous and current versions.
+- Identify added items.
+- Identify deleted items.
+- Identify changed quantities.
+- Identify changed technical specifications.
+- Recalculate costing.
+- Identify quotation impact.
+- Trigger reapproval where required.
+- Maintain complete revision history.
+
+# **17. Opportunity management**
+
+Once project ownership is confirmed, the sales executive can create an opportunity.
+
+### **Sales pipeline**
+
+New Enquiry
+
+**10%**
+
+Qualified
+
+**20%**
+
+Technical Evaluation
+
+**35%**
+
+Costing
+
+**45%**
+
+Quotation Submitted
+
+**60%**
+
+Negotiation
+
+**75%**
+
+Final Approval
+
+**90%**
+
+Order Won
+
+**100%**
+
+Suggested configurable closure probabilities.
+
+### **Opportunity fields**
+
+- Opportunity ID
+- Project ID
+- Customer
+- Intermediary
+- Sales owner
+- Zone
+- Product category
+- Estimated value
+- Expected closure date
+- Probability
+- Competitor
+- Technical status
+- Commercial status
+- Next action
+- Sales remarks
+- Win/loss reason
+
+### **Additional statuses**
+
+- On hold
+- Lost
+- Cancelled
+- Budget pending
+- Customer decision pending
+- Future requirement
+- Dormant
+
+# **18. Technical evaluation management**
+
+Sales should be able to assign technical evaluation to the engineering team.
+
+### **Workflow**
+
+Sales Executive → Engineering Team → Technical Evaluation → Technical Approval → Costing Team.
+
+### **Technical evaluation scope**
+
+- Review uploaded BOQ.
+- Review customer specifications.
+- Equipment selection.
+- Product configuration.
+- Technical feasibility.
+- Material selection.
+- Drawing requirements.
+- Engineering calculations.
+- Technical deviations.
+- Compliance matrix.
+- Alternative product recommendations.
+- Manufacturing feasibility.
+- Estimated delivery schedule.
+- Engineering approval.
+
+### **Technical compliance sheet**
+
+| Customer requirement | Proposed specification | Status          |
+| -------------------- | ---------------------- | --------------- |
+| Airflow              | 5,000 CFM              | Compliant       |
+| Motor rating         | 15 HP                  | Compliant       |
+| Material             | GI                     | Compliant       |
+| Pressure             | 75 mm WC               | Compliant       |
+| Special coating      | Epoxy                  | Review required |
+
+# **19. Costing and estimation**
+
+### **Costing components**
+
+- Raw material
+- Bought-out components
+- Motor cost
+- Electrical components
+- Labour
+- Manufacturing overhead
+- Engineering cost
+- Quality inspection
+- Packing
+- Freight
+- Installation
+- Commissioning
+- Warranty provision
+- Other expenses
+- Profit margin
+- Discount
+- GST
+
+### **Costing calculation**
+
+## **Illustrative cost estimation**
+
+Raw material
+
+**₹4,50,000**
+
+Bought-out components
+
+**₹1,80,000**
+
+Labour
+
+**₹75,000**
+
+Manufacturing overhead
+
+**₹50,000**
+
+Freight & installation
+
+**₹45,000**
+
+Total cost
+
+**₹8,00,000**
+
+Target gross margin
+
+**20%**
+
+Recommended selling price before GST
+
+# **₹10,00,000**
+
+Selling price = Cost ÷ (1 − gross margin).
+
+### **Costing controls**
+
+- Multiple costing versions.
+- Standard cost master.
+- Supplier rate master.
+- Labour rate master.
+- Overhead percentage.
+- Margin percentage.
+- Discount limits.
+- Minimum margin validation.
+- Costing approval.
+- Costing history.
+- Restricted commercial access.
+
+# **20. Quotation management**
+
+### **Quotation functionality**
+
+- Automatic quotation number.
+- Customer selection.
+- Project selection.
+- BOQ selection.
+- Product selection.
+- Technical specifications.
+- Quantity and unit rate.
+- Discount.
+- GST.
+- Freight.
+- Installation charges.
+- Payment terms.
+- Delivery terms.
+- Warranty terms.
+- Quotation validity.
+- Commercial terms.
+- PDF generation.
+- Email sharing.
+- Revision management.
+- Customer acceptance tracking.
+
+### **Quotation numbering**
+
+`EDGE/NORTH/2026-27/QTN/000125/R01`
+
+### **Quotation types**
+
+- Budgetary quotation
+- Technical quotation
+- Commercial quotation
+- Final quotation
+- Revised quotation
+- Spare parts quotation
+- Service quotation
+- AMC quotation
+
+### **Mandatory validation before quotation**
+
+- Project registered.
+- Duplicate verification completed.
+- Project ownership confirmed.
+- Technical evaluation approved.
+- Costing approved.
+- Margin within approved limits.
+- Required commercial approvals completed.
+
+The backend must enforce these conditions, not only the frontend.
+
+# **21. Multiple quotations against the same project**
+
+The same project may be tendered by different contractors.
+
+The CRM should support separate quotations while maintaining centralized project control.
+
+**Central Project PRJ-000125**
+
+Primary owner – North Zone
+
+**Contractor A**
+
+Quotation 1
+
+Owner controlled
+
+**Dealer B**
+
+Quotation 2
+
+Owner controlled
+
+**EPC Company C**
+
+Quotation 3
+
+Owner controlled
+
+**Direct Customer**
+
+Quotation 4
+
+Owner controlled
+
+### **Business rules**
+
+- One central project.
+- Multiple customer enquiries.
+- Multiple approved quotations.
+- Separate commercial terms.
+- Separate quotation revisions.
+- Restricted pricing visibility.
+- Single primary project owner.
+- Management-approved collaboration.
+- No unauthorized competing quotations.
+
+# **22. Approval management**
+
+All approval rules should be configurable.
+
+| Approval condition             | Approver                 |
+| ------------------------------ | ------------------------ |
+| New project allocation         | Sales Manager            |
+| Cross-zone ownership           | National Sales Head      |
+| Duplicate project confirmation | Sales Manager            |
+| Technical deviation            | Engineering Head         |
+| Standard costing               | Costing Manager          |
+| Additional discount            | Sales Head               |
+| Below minimum margin           | Management               |
+| Extended credit period         | Finance Head             |
+| Special warranty               | Management               |
+| Project reassignment           | National Sales Head      |
+| Separate contractor quotation  | Authorized Sales Manager |
+
+### **Approval features**
+
+- Single-level approval
+- Multi-level approval
+- Conditional approval
+- Sequential approval
+- Parallel approval
+- Delegation
+- Escalation
+- Approval reminders
+- Mandatory rejection reason
+- Approval history
+- Email notification
+- In-app notification
+
+# **23. Sales activity management**
+
+Every sales executive should maintain complete customer interaction history.
+
+### **Activity types**
+
+- Telephone call
+- Email
+- Customer meeting
+- Site visit
+- Consultant meeting
+- Technical discussion
+- Commercial negotiation
+- Product presentation
+- Quotation follow-up
+- Order follow-up
+- Payment follow-up
+- Installation coordination
+
+### **Activity fields**
+
+- Project
+- Customer
+- Sales executive
+- Activity date
+- Activity type
+- Discussion details
+- Meeting outcome
+- Next action
+- Next follow-up date
+- Supporting documents
+- Customer feedback
+
+### **Follow-up automation**
+
+- Daily reminders.
+- Overdue follow-up alerts.
+- Manager escalation.
+- Upcoming quotation expiry.
+- Pending technical evaluation.
+- Pending costing.
+- Pending approval.
+- Expected order closure.
+- Inactive opportunity alerts.
+
+# **24. Sales order management**
+
+Once the customer issues a purchase order, the sales executive should convert the approved quotation into a sales order.
+
+### **Sales order fields**
+
+- Sales order number
+- Project ID
+- Customer PO number
+- Customer PO date
+- Approved quotation reference
+- Customer details
+- Product details
+- Quantity
+- Order value
+- GST
+- Delivery schedule
+- Payment terms
+- Advance payment
+- Installation requirement
+- Warranty terms
+- Special instructions
+- PO attachment
+
+### **Order verification**
+
+- PO versus quotation comparison.
+- Quantity validation.
+- Price validation.
+- Payment term validation.
+- Delivery term validation.
+- Technical specification validation.
+- Commercial deviation approval.
+
+# **25. ERP integration**
+
+CRM should manage pre-sales and sales activities, while ERP should manage operational execution.
+
+**CRM**
+
+Enquiry → Quotation → Order booking
+
+**ERP Integration**
+
+Approved sales order
+
+**Material planning**
+
+**Procurement**
+
+**Production**
+
+**Quality control**
+
+**Inventory**
+
+**Dispatch**
+
+**Invoicing**
+
+**Payment tracking**
+
+### **ERP information synchronized to CRM**
+
+- Sales order number
+- Order booking status
+- Material availability
+- Procurement status
+- Production status
+- Quality status
+- Expected completion date
+- Dispatch status
+- Invoice number
+- Invoice value
+- Payment received
+- Outstanding amount
+- Installation status
+
+### **Integration requirements**
+
+- API-based integration.
+- Unique transaction references.
+- Duplicate order prevention.
+- Automatic synchronization.
+- Retry mechanism.
+- Integration error logs.
+- Manual retry by administrator.
+- Transaction status tracking.
+- No duplicate customer master creation.
+
+# **26. Installation and commissioning**
+
+### **Installation management**
+
+- Project ID
+- Sales order reference
+- Customer site
+- Installation location
+- Equipment details
+- Serial number
+- Installation team
+- Planned installation date
+- Actual installation date
+- Commissioning date
+- Site readiness
+- Installation checklist
+- Customer acceptance
+- Installation photographs
+- Commissioning report
+- Pending issues
+- Completion certificate
+
+### **Workflow**
+
+Dispatch → Site Readiness → Installation → Testing → Commissioning → Customer Sign-off.
+
+# **27. Warranty and after-sales management**
+
+### **Installed equipment master**
+
+- Customer
+- Project
+- Equipment category
+- Model
+- Serial number
+- Installation date
+- Commissioning date
+- Warranty start date
+- Warranty end date
+- Service history
+- AMC status
+
+### **Service management**
+
+- Service ticket
+- Complaint registration
+- Priority
+- Equipment reference
+- Service engineer allocation
+- Visit scheduling
+- Spare parts requirement
+- Service report
+- Customer feedback
+- Resolution status
+- Warranty validation
+- Billable/non-billable service
+
+### **AMC management**
+
+- AMC contract number
+- Contract value
+- Start and end date
+- Equipment coverage
+- Preventive maintenance schedule
+- Renewal reminder
+- Renewal quotation
+- Contract status
+
+# **28. Sales contribution and incentive management**
+
+Because multiple zones may contribute to one project, the system should support configurable sales credit allocation.
+
+## **Example sales contribution**
+
+Order value
+
+**₹50,00,000**
+
+Primary project owner
+
+**60%**
+
+Sales credit: ₹30,00,000
+
+Lead generation
+
+**20%**
+
+Sales credit: ₹10,00,000
+
+Supporting zone
+
+**20%**
+
+Sales credit: ₹10,00,000
+
+Illustrative sales credit allocation, not incentive payout.
+
+### **Incentive functionality**
+
+- Primary sales owner contribution.
+- Lead generation contribution.
+- Supporting sales executive contribution.
+- Zone contribution.
+- Product-specific incentive.
+- Target-based incentive.
+- Margin-based incentive.
+- Order-based incentive.
+- Payment collection-based incentive.
+- Management approval.
+- Incentive calculation history.
+
+Total sales credit allocation must not exceed 100%.
+
+# **29. Sales dashboard**
+
+## **Sales executive dashboard**
+
+## **Sales Executive Dashboard**
+
+Active opportunities
+
+# **32**
+
+Pipeline value
+
+# **₹4.8 Cr**
+
+Today's follow-ups
+
+# **7**
+
+Pending quotations
+
+# **12**
+
+Duplicate alerts
+
+# **4**
+
+Orders won
+
+# **8**
+
+**Sales target achievement**
+
+# **₹1.8 Cr**
+
+Target ₹3 Cr
+
+60% achieved · Illustrative data
+
+# **30. National sales head dashboard**
+
+Management should have a consolidated view across all zones.
+
+### **Management KPIs**
+
+- Total sales target
+- Actual order booking
+- Revenue
+- Gross margin
+- Sales pipeline
+- Weighted pipeline
+- Forecasted order booking
+- Zone-wise performance
+- Salesperson-wise performance
+- Product-wise sales
+- Customer-wise sales
+- Industry-wise sales
+- New customer acquisition
+- Existing customer business
+- Quotation conversion ratio
+- Win/loss ratio
+- Average sales cycle
+- Outstanding payments
+- Duplicate project alerts
+- Ownership disputes
+- Pending approvals
+
+### **Zone-wise sales performance**
+
+## **Zone performance**
+
+Illustrative annual target achievement
+
+**North Zone**
+
+82%
+
+**West Zone**
+
+74%
+
+**South Zone**
+
+65%
+
+**East Zone**
+
+58%
+
+**Central Zone**
+
+46%
+
+# **31. AI project intelligence dashboard**
+
+This should be a separate dashboard for management.
+
+### **Dashboard metrics**
+
+- Total BOQs uploaded
+- BOQs processed by AI
+- BOQs awaiting processing
+- Potential duplicate BOQs
+- Confirmed duplicate projects
+- Rejected duplicate matches
+- Cross-zone enquiries
+- Unassigned projects
+- Ownership disputes
+- Pending verification
+- BOQ revisions
+- AI extraction accuracy
+- False-positive rate
+- Average verification time
+- Duplicate quotation prevention
+
+### **Duplicate project monitoring**
+
+## **Project intelligence**
+
+BOQs uploaded
+
+# **245**
+
+Potential duplicates
+
+# **28**
+
+Confirmed duplicates
+
+# **19**
+
+Pending verification
+
+# **9**
+
+**Cross-zone alerts**
+
+North ↔ West
+
+**12**
+
+North ↔ South
+
+**8**
+
+East ↔ West
+
+**5**
+
+South ↔ Central
+
+**3**
+
+Illustrative dashboard data.
+
+# **32. User roles and access management**
+
+| Role                   | Access                            |
+| ---------------------- | --------------------------------- |
+| Super Admin            | Complete system configuration     |
+| National Sales Head    | All zones and project allocation  |
+| Regional Sales Manager | Respective zone and approvals     |
+| Sales Executive        | Assigned projects and enquiries   |
+| Engineering Head       | Technical evaluation and approval |
+| Design Engineer        | Assigned technical requirements   |
+| Costing Executive      | Cost estimation                   |
+| Costing Manager        | Costing approval                  |
+| Finance                | Credit and commercial approval    |
+| Production             | Confirmed order information       |
+| Service Manager        | Installation and service          |
+| Service Engineer       | Assigned service activities       |
+| Management             | Consolidated dashboards           |
+| Auditor                | Authorized read-only history      |
+
+### **Cross-zone visibility**
+
+Other sales executives should be able to see:
+
+- Project ID
+- Assigned salesperson
+- Assigned zone
+- Project status
+- Duplicate alert
+- Ownership verification status
+
+They should not automatically see:
+
+- Customer pricing
+- Internal costing
+- Profit margin
+- Commercial quotations
+- Confidential documents
+- Restricted customer information
+
+# **33. Notification and escalation management**
+
+### **Automatic notifications**
+
+- New enquiry received.
+- Project assigned.
+- BOQ processing completed.
+- Potential duplicate detected.
+- Existing owner identified.
+- Project verification required.
+- Ownership transfer requested.
+- Ownership transfer approved.
+- Technical evaluation assigned.
+- Costing completed.
+- Quotation approval pending.
+- Quotation approved.
+- Follow-up overdue.
+- Customer PO received.
+- Order booked.
+- Dispatch delayed.
+- Payment overdue.
+- Warranty expiring.
+- AMC renewal due.
+
+### **Notification channels**
+
+- CRM notification
+- Email
+- Optional Microsoft Teams integration
+- Optional approved messaging integration
+
+# **34. AI learning and continuous improvement**
+
+The system should improve matching using management-reviewed historical decisions.
+
+### **AI learning requirements**
+
+- Store confirmed duplicate matches.
+- Store rejected duplicate matches.
+- Maintain project aliases.
+- Maintain intermediary relationships.
+- Maintain equipment terminology.
+- Maintain technical abbreviations.
+- Maintain unit conversion rules.
+- Improve matching based on reviewed examples.
+- Track false-positive matches.
+- Track missed duplicate projects.
+- Allow management to adjust matching weights.
+- Maintain matching algorithm version history.
+
+### **Example terminology normalization**
+
+| Uploaded description | Standardized description            |
+| -------------------- | ----------------------------------- |
+| AHU                  | Air Handling Unit                   |
+| Air Handling System  | Air Handling Unit, where equivalent |
+| CFM                  | Cubic feet per minute               |
+| HP                   | Horsepower                          |
+| ESP                  | External Static Pressure            |
+| Qty                  | Quantity                            |
+
+AI must not automatically merge projects or change ownership without authorized verification.
+
+# **35. Recommended database structure**
+
+| Database table           | Purpose                      |
+| ------------------------ | ---------------------------- |
+| `users`                  | CRM users                    |
+| `roles`                  | Role master                  |
+| `permissions`            | Access permissions           |
+| `sales_zones`            | Zone master                  |
+| `sales_territories`      | Territory mapping            |
+| `customers`              | Customer master              |
+| `customer_contacts`      | Contact persons              |
+| `intermediaries`         | Dealer and consultant master |
+| `leads`                  | Lead management              |
+| `enquiries`              | Customer enquiries           |
+| `projects`               | Central project master       |
+| `project_aliases`        | Alternative project names    |
+| `project_intermediaries` | Intermediary mapping         |
+| `project_assignments`    | Ownership history            |
+| `project_team`           | Supporting sales team        |
+| `boq_documents`          | Uploaded BOQ files           |
+| `boq_versions`           | BOQ revisions                |
+| `boq_line_items`         | Extracted technical items    |
+| `boq_fingerprints`       | Document fingerprints        |
+| `ai_extraction_results`  | AI extraction results        |
+| `duplicate_matches`      | Potential duplicate matches  |
+| `duplicate_reviews`      | Manager decisions            |
+| `ownership_requests`     | Reassignment requests        |
+| `opportunities`          | Sales opportunities          |
+| `technical_evaluations`  | Engineering review           |
+| `costing_headers`        | Costing versions             |
+| `costing_lines`          | Costing details              |
+| `quotations`             | Commercial quotations        |
+| `quotation_versions`     | Quotation revisions          |
+| `quotation_lines`        | Quotation items              |
+| `approval_workflows`     | Approval configuration       |
+| `approval_history`       | Approval decisions           |
+| `sales_activities`       | Follow-ups and meetings      |
+| `sales_orders`           | Confirmed orders             |
+| `erp_sync_logs`          | ERP synchronization          |
+| `installations`          | Installation tracking        |
+| `installed_assets`       | Installed equipment          |
+| `service_tickets`        | Service management           |
+| `amc_contracts`          | AMC management               |
+| `sales_targets`          | Sales targets                |
+| `sales_contributions`    | Sales credit allocation      |
+| `notifications`          | User notifications           |
+| `audit_logs`             | Complete audit history       |
+
+# **36. Recommended frontend menu structure**
+
+**Dashboard**
+
+Masters
+
+Lead Management
+
+Enquiry Management
+
+AI BOQ Intelligence
+
+Project Management
+
+Project Allocation
+
+Opportunity Management
+
+Technical Evaluation
+
+Costing & Estimation
+
+Quotation Management
+
+Approvals
+
+Sales Activities
+
+Sales Orders
+
+ERP Integration
+
+Installation
+
+Service & AMC
+
+Sales Targets
+
+Reports & Analytics
+
+Administration
+
+### **AI BOQ Intelligence submenu**
+
+- Upload BOQ
+- BOQ Library
+- AI Processing Queue
+- Extracted Technical Data
+- Duplicate Detection
+- BOQ Comparison
+- Pending Verification
+- Confirmed Matches
+- BOQ Revision History
+- AI Configuration
+- AI Accuracy Reports
+
+# **37. Backend and frontend responsibility**
+
+| Functionality           | Backend | Frontend |
+| ----------------------- | ------- | -------- |
+| BOQ upload              | ✓       | ✓        |
+| OCR processing          | ✓       |          |
+| AI extraction           | ✓       |          |
+| Fingerprint generation  | ✓       |          |
+| Similarity calculation  | ✓       |          |
+| Duplicate detection     | ✓       |          |
+| Match comparison        | ✓       | ✓        |
+| Ownership validation    | ✓       |          |
+| Duplicate alert         | ✓       | ✓        |
+| Project allocation      | ✓       | ✓        |
+| Quotation validation    | ✓       |          |
+| Approval workflow       | ✓       | ✓        |
+| ERP integration         | ✓       |          |
+| Dashboard calculations  | ✓       |          |
+| Dashboard visualization |         | ✓        |
+| Audit logging           | ✓       |          |
+| Role-based access       | ✓       | ✓        |
+
+**All critical business rules must be implemented in the backend.** The frontend should provide the corresponding screens, validation messages, alerts and approval actions.
+
+# **38. AI processing architecture**
+
+**CRM Frontend**
+
+BOQ upload and verification
+
+**CRM Backend API**
+
+Project and enquiry management
+
+**Document Processing Queue**
+
+**OCR Engine**
+
+**AI Extraction**
+
+**Technical Matching Engine**
+
+Rules + semantic similarity
+
+**Centralized BOQ & Project Database**
+
+**Ownership & Approval Engine**
+
+### **Technical requirements**
+
+- Centralized database.
+- Secure document storage.
+- AI document extraction service.
+- OCR engine.
+- Structured technical data storage.
+- Semantic similarity search.
+- Rule-based matching.
+- Background processing queue.
+- Configurable AI provider.
+- Document processing status.
+- Failed processing retry.
+- Manual extraction correction.
+- API-based ERP integration.
+- Role-based access.
+- Audit trail.
+- Backup and recovery.
+- Confidential document protection.
+
+Uploaded BOQs should not be used for external AI training without explicit organizational authorization.
+
+# **39. BOQ processing status**
+
+Every uploaded BOQ should have a processing status.
+
+| Status               | Description                     |
+| -------------------- | ------------------------------- |
+| Uploaded             | File received                   |
+| Queued               | Waiting for processing          |
+| Processing           | AI/OCR extraction running       |
+| Extraction completed | Technical data extracted        |
+| Review required      | Extraction needs verification   |
+| Matching in progress | Comparing historical BOQs       |
+| Potential duplicate  | Similar project detected        |
+| Pending approval     | Manager verification required   |
+| Verified duplicate   | Linked to existing project      |
+| Verified new         | New project approved            |
+| Processing failed    | Retry or manual review required |
+
+If AI processing fails, the system should not silently mark the BOQ as a new project.
+
+# **40. Business rules and exception handling**
+
+The following rules are mandatory.
+
+1. All sales zones must use the same centralized project database.
+2. Every project must have a unique project ID.
+3. Every uploaded BOQ must be checked against historical BOQs.
+4. One project can have multiple enquiries.
+5. One project can have multiple intermediaries.
+6. One project can have multiple BOQ revisions.
+7. One project can have multiple approved quotations.
+8. One project must have only one active primary owner.
+9. Other zones must see the assigned owner, subject to permissions.
+10. High-similarity matches must trigger verification.
+11. AI must not automatically merge projects.
+12. Management must be able to reject incorrect matches.
+13. Unauthorized users must not release competing quotations.
+14. Project ownership changes require approval.
+15. All ownership changes must be audited.
+16. Simultaneous assignment requests must not create multiple owners.
+17. Missing project information must be recorded as unknown.
+18. AI extraction results must be correctable by authorized users.
+19. Project matching must include partial BOQ matches.
+20. Closed and historical projects must also be searchable.
+21. Generic BOQ similarity alone must not establish project identity.
+22. Document revisions must not overwrite original documents.
+23. Confidential costing and pricing must remain restricted.
+24. Duplicate verification must be completed before restricted quotation release.
+25. Management overrides must require justification.
+
+# **41. Project development phases**
+
+## **Phase 1 – CRM foundation**
+
+- User management
+- Zone and territory master
+- Customer master
+- Intermediary master
+- Lead management
+- Enquiry management
+- Project master
+- Project ownership
+- Basic sales dashboard
+
+## **Phase 2 – AI BOQ intelligence**
+
+- BOQ upload
+- OCR
+- AI technical extraction
+- Technical fingerprinting
+- Duplicate detection
+- Similarity scoring
+- Cross-zone alerts
+- BOQ comparison
+- Manager verification
+- BOQ revision management
+
+## **Phase 3 – Sales and commercial management**
+
+- Opportunity management
+- Technical evaluation
+- Costing
+- Estimation
+- Quotation management
+- Approval workflow
+- Follow-up management
+- Sales forecasting
+
+## **Phase 4 – ERP integration**
+
+- Sales order conversion
+- Customer synchronization
+- Product synchronization
+- Inventory visibility
+- Procurement tracking
+- Production tracking
+- Quality tracking
+- Dispatch tracking
+- Invoice and payment visibility
+
+## **Phase 5 – After-sales management**
+
+- Installation
+- Commissioning
+- Installed equipment
+- Warranty
+- Service tickets
+- AMC management
+- Renewal management
+
+## **Phase 6 – Advanced management intelligence**
+
+- Sales target management
+- Incentive calculation
+- Sales contribution allocation
+- AI accuracy monitoring
+- Win/loss analysis
+- Predictive sales forecasting
+- Management dashboards
+
+# **42. User acceptance testing (UAT)**
+
+The following scenarios must be tested before production deployment.
+
+| Test scenario                        | Expected result                 |
+| ------------------------------------ | ------------------------------- |
+| Same BOQ uploaded by two users       | Duplicate alert                 |
+| Same BOQ with different file name    | Duplicate identified            |
+| Excel converted to PDF               | Potential match identified      |
+| Customer name removed                | Technical matching continues    |
+| Project name changed                 | Potential match identified      |
+| BOQ quantity modified                | Revision or partial match       |
+| BOQ rows rearranged                  | Technical match                 |
+| Only partial BOQ uploaded            | Partial match alert             |
+| Scanned BOQ uploaded                 | OCR extraction                  |
+| Same equipment in unrelated projects | Manager can reject match        |
+| Two users claim same project         | Only one primary owner          |
+| Existing project from another zone   | Owner displayed                 |
+| Unauthorized quotation attempt       | Backend blocks release          |
+| Manager approves separate contractor | Linked quotation allowed        |
+| Project reassignment                 | Approval and history maintained |
+| AI processing failure                | Pending review, not new project |
+| Incorrect AI match                   | Manager can reject              |
+| Revised BOQ uploaded                 | Version history maintained      |
+| ERP synchronization failure          | Logged and retry available      |
+| Unauthorized costing access          | Access denied                   |
+
+# **43. Complete implementation prompt for Coreenact CRM**
+
+You can directly share the following prompt with your backend and frontend development team.
+
+# Implement Complete Edgetech Air Systems CRM
+
+## Project objective
+
+Develop an enterprise-grade, centralized, AI-enabled CRM for Edgetech Air Systems, covering the complete sales lifecycle from enquiry registration to project identification, technical evaluation, quotation, order booking, ERP integration and after-sales service.
+
+The CRM must support multiple sales zones, centralized project ownership and AI-powered BOQ identification to prevent duplicate project registration and internal sales competition.
+
+## 1. Centralized sales management
+
+Implement configurable zone, territory, state, branch, sales manager and sales executive masters.
+
+All sales zones must operate on a centralized project and enquiry database.
+
+Support role-based access and zone-wise visibility.
+
+## 2. Customer and intermediary management
+
+Maintain direct customers, end customers, dealers, consultants, contractors, EPC companies and channel partners.
+
+Allow multiple intermediaries and enquiries to be linked to a single central project.
+
+Support undisclosed and confidential end customers.
+
+## 3. Enquiry registration
+
+Implement enquiry registration with customer information, project details, technical requirements, BOQ attachments, expected order value, sales owner, zone and follow-up information.
+
+Automatically initiate duplicate project detection before final project registration and quotation release.
+
+## 4. AI-powered BOQ intelligence
+
+Implement BOQ upload and processing for Excel, PDF, Word, CSV, scanned documents and images.
+
+Use OCR and AI document extraction to convert unstructured BOQs into structured technical line items.
+
+Extract equipment type, capacity, airflow, pressure, motor rating, quantity, equipment tags, material specifications, drawing references, tender references, project location and document revision.
+
+Allow authorized users to review and correct extracted information.
+
+## 5. BOQ fingerprinting
+
+Generate exact file fingerprints, normalized content fingerprints and technical fingerprints.
+
+Identify identical and similar BOQs even when file names, document formats, customer names, project names, row order, pricing information or selected technical details are changed.
+
+Support partial BOQ matching and revision identification.
+
+## 6. Intelligent duplicate detection
+
+Compare newly uploaded BOQs against all historical BOQs across every sales zone.
+
+Implement configurable weighted technical matching, semantic similarity, unit normalization, reference matching and line-item comparison.
+
+Generate a similarity score, evidence strength, matching parameters, conflicting parameters, missing information and candidate project references.
+
+Do not treat similarity scores as proof of project identity.
+
+## 7. Central project ownership
+
+Maintain one unique central project master and one active primary sales owner per project.
+
+Allow multiple linked enquiries, BOQs, intermediaries, supporting sales executives and approved quotations.
+
+Display assigned salesperson, zone and project status to authorized users when an existing project is identified.
+
+Enforce ownership rules in the backend and prevent simultaneous conflicting assignments.
+
+## 8. Duplicate verification workflow
+
+When a potential duplicate is detected, notify the existing project owner and authorized sales managers.
+
+Allow the enquiry to be saved as pending verification.
+
+Hold independent quotation release according to configurable matching rules.
+
+Provide management with options to confirm duplicate, reject match, link enquiry, approve new project, merge projects, request information, transfer ownership or approve separate contractor quotations.
+
+Capture mandatory decision remarks and audit history.
+
+## 9. BOQ comparison and revision management
+
+Provide side-by-side BOQ comparison with matching items, changed quantities, changed specifications, added items, deleted items and matching references.
+
+Maintain original documents and all revisions.
+
+Generate revision impact reports for costing and quotation changes.
+
+## 10. Opportunity management
+
+Implement configurable sales stages from enquiry qualification through technical evaluation, costing, quotation, negotiation, order won and order lost.
+
+Maintain expected value, closure date, probability, competitor information, follow-ups and sales forecast.
+
+## 11. Technical evaluation
+
+Implement engineering assignment, technical feasibility, product selection, specification compliance, technical deviations, drawing references and engineering approval.
+
+## 12. Costing and estimation
+
+Implement configurable material cost, bought-out items, labour, manufacturing overhead, engineering, freight, installation, warranty, profit margin, discount and tax calculations.
+
+Maintain costing versions, approval workflows and restricted commercial access.
+
+## 13. Quotation management
+
+Generate approved technical and commercial quotations from project and BOQ data.
+
+Support quotation numbering, revisions, PDF generation, commercial terms, validity, customer acceptance and quotation history.
+
+Prevent unauthorized quotation generation for duplicate or unverified projects.
+
+Support separately approved quotations for multiple intermediaries under the same project.
+
+## 14. Approval management
+
+Implement configurable approval workflows for project ownership, duplicate verification, technical evaluation, costing, discount, margin, payment terms, warranty and sales order booking.
+
+Support escalation, delegation, approval history and mandatory rejection remarks.
+
+## 15. Sales activity management
+
+Implement calls, meetings, site visits, customer follow-ups, technical discussions, negotiations, reminders and activity history.
+
+Provide daily sales executive and manager dashboards.
+
+## 16. Sales order and ERP integration
+
+Convert approved quotations into sales orders after customer PO verification.
+
+Integrate with ERP for customer master, product master, sales order, procurement, material planning, production, quality, inventory, dispatch, invoicing and payment status.
+
+Prevent duplicate transactions and maintain integration logs with retry functionality.
+
+## 17. Installation and after-sales
+
+Implement installation planning, commissioning, customer acceptance, installed equipment registration, warranty management, service tickets, preventive maintenance and AMC renewal.
+
+## 18. Sales targets and incentives
+
+Implement zone-wise and salesperson-wise targets, product-wise targets, sales credit allocation, contribution tracking and configurable incentive calculations.
+
+Allow management-approved contribution sharing between primary owner, lead generator and supporting sales teams.
+
+## 19. Management dashboards
+
+Provide consolidated dashboards for sales targets, pipeline, order booking, revenue, margin, quotation conversion, zone performance, salesperson performance, duplicate BOQs, cross-zone enquiries, ownership disputes and pending approvals.
+
+## 20. AI improvement
+
+Store confirmed duplicate and non-duplicate decisions.
+
+Maintain project aliases, technical terminology, intermediary relationships and historical matching evidence.
+
+Use reviewed examples to improve future matching rules.
+
+Provide configurable matching thresholds, weights, accuracy reporting and false-positive monitoring.
+
+## 21. Backend requirements
+
+Implement centralized APIs, database validation, document processing queues, OCR integration, AI extraction, technical matching, ownership enforcement, transactional assignment control, role-based permissions, approval workflows and complete audit logging.
+
+Do not rely on frontend validation for critical business rules.
+
+## 22. Frontend requirements
+
+Develop responsive screens for zone management, customer master, enquiry registration, BOQ upload, AI processing status, extracted data review, duplicate alerts, BOQ comparison, project allocation, opportunity management, costing, quotations, approvals, sales activities, order booking, ERP tracking and management dashboards.
+
+All screens must display appropriate permissions, validation messages, loading states, processing status and error handling.
+
+## 23. Data confidentiality
+
+Restrict customer pricing, costing, profit margin, commercial quotations and confidential documents according to role and project permissions.
+
+Other sales zones should only see authorized project ownership and matching information.
+
+Protect uploaded documents and prevent unauthorized external use of confidential data.
+
+## 24. Testing and acceptance
+
+Test identical BOQs, modified BOQs, partial BOQs, different document formats, missing customer names, cross-zone enquiries, false-positive matches, simultaneous ownership requests, quotation restrictions, reassignment approvals and ERP synchronization.
+
+AI matching must assist management decisions and must not automatically merge projects or transfer ownership without authorization.
+
+## Expected outcome
+
+A single enterprise CRM platform where Edgetech Air Systems can identify potentially identical projects through AI-powered BOQ analysis, regardless of customer name, project name, intermediary or sales zone.
+
+The system must maintain centralized project ownership, prevent unauthorized competing quotations, support cross-zone collaboration and provide complete management visibility from initial enquiry to final order execution and after-sales service.
+
+# **44. Final recommendation**
+
+For Edgetech Air Systems, the most important feature should be **AI-powered BOQ intelligence combined with centralized project ownership.**
+
+The mandatory sales process should be:
+
+**Enquiry → BOQ Upload → AI Analysis → Duplicate Verification → Project Ownership → Technical Evaluation → Costing → Quotation → Sales Order → ERP → After-sales.**
+
+This will help Edgetech reduce internal competition, protect margins, improve sales accountability and establish a single source of truth for every project across all sales zones.

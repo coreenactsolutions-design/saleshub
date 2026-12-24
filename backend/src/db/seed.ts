@@ -1382,11 +1382,15 @@ export async function seedAll(
     );
   }
 
+  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
+  await ensureEdgetechTenantSeeded(activeDb);
+
   console.log('[seed] complete');
   console.log('[seed] workspace administrator sign-ins (password Flo360@123):');
   console.log('  shalv@coreenact.com       platform admin / internal workspace');
   console.log('  owner@nimbusretail.in     SaaS tenant admin (Nimbus Retail)');
   console.log('  owner@arclight.in         SaaS tenant admin (Arclight Logistics)');
+  console.log('  admin@edgetech.in         Edgetech Air Systems admin (password Edgetech@123)');
 }
 
 if (require.main === module) {

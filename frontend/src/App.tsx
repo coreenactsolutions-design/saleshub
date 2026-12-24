@@ -63,6 +63,10 @@ const AdminAudit = lazy(() => import('@/pages/admin/AdminAudit'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const UserProfile = lazy(() => import('@/pages/profile/UserProfile'));
 const GoogleSheetsHub = lazy(() => import('@/pages/integrations/GoogleSheetsHub'));
+const EdgetechCommandHub = lazy(() => import('@/pages/edgetech/EdgetechCommandHub'));
+const EdgetechBoqIntelligence = lazy(() => import('@/pages/edgetech/EdgetechBoqIntelligence'));
+const EdgetechProjectsAndZones = lazy(() => import('@/pages/edgetech/EdgetechProjectsAndZones'));
+const EdgetechCommercialOps = lazy(() => import('@/pages/edgetech/EdgetechCommercialOps'));
 
 function RouteFallback() {
   return (
@@ -138,6 +142,21 @@ function Guarded({
       <div className="card empty">
         <div className="serif text-[22px]">You do not have access to this area</div>
         <div className="text-[13px] mt-1">Ask your workspace administrator for the required permission.</div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+function EdgetechOnly({ children }: { children: React.ReactNode }) {
+  const { me } = useAuth();
+  const isEdgetech =
+    me?.tenant?.code === 'EDG' || Boolean(me?.tenant?.settings?.features?.edgetech_suite);
+  if (!isEdgetech) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Module not enabled for this workspace</div>
+        <div className="text-[13px] mt-1">This suite is provisioned exclusively for the Edgetech Air Systems tenant.</div>
       </div>
     );
   }
@@ -261,6 +280,12 @@ export default function App() {
           <Route path="/integrations/google-sheets/history" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-history" section="history" /></Guarded>} />
           <Route path="/integrations/google-sheets/errors" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-errors" section="errors" /></Guarded>} />
           <Route path="/integrations/google-sheets/settings" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-settings" section="settings" /></Guarded>} />
+
+          <Route path="/edgetech" element={<EdgetechOnly><EdgetechCommandHub /></EdgetechOnly>} />
+          <Route path="/edgetech/boq-intelligence" element={<EdgetechOnly><EdgetechBoqIntelligence /></EdgetechOnly>} />
+          <Route path="/edgetech/projects" element={<EdgetechOnly><EdgetechProjectsAndZones /></EdgetechOnly>} />
+          <Route path="/edgetech/commercial" element={<EdgetechOnly><EdgetechCommercialOps key="edg-comm" initialSection="commercial" /></EdgetechOnly>} />
+          <Route path="/edgetech/operations" element={<EdgetechOnly><EdgetechCommercialOps key="edg-ops" initialSection="operations" /></EdgetechOnly>} />
 
           <Route path="/profile" element={<UserProfile />} />
           <Route path="/profile/:section" element={<UserProfile />} />
