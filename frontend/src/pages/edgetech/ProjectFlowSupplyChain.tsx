@@ -22,7 +22,7 @@ export function ProjectFlowProcurementPage() {
   });
 
   const createMut = useMutation({
-    mutationFn: () => api('/project-flow/workspace/procurement', { method: 'POST', body: JSON.stringify(form) }),
+    mutationFn: () => api('/project-flow/workspace/procurement', { method: 'POST', body: form }),
     onSuccess: () => { push('Purchase Order recorded.'); setOpen(false); qc.invalidateQueries({ queryKey: ['pf-procurement'] }); qc.invalidateQueries({ queryKey: ['pf-dashboard-cards'] }); },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -113,7 +113,7 @@ export function ProjectFlowInventoryPage() {
   });
 
   const reserveMut = useMutation({
-    mutationFn: () => api('/project-flow/workspace/inventory/reserve', { method: 'POST', body: JSON.stringify(form) }),
+    mutationFn: () => api('/project-flow/workspace/inventory/reserve', { method: 'POST', body: form }),
     onSuccess: () => { push('Material reservation checked & updated.'); setOpen(false); qc.invalidateQueries({ queryKey: ['pf-inventory'] }); qc.invalidateQueries({ queryKey: ['pf-dashboard-cards'] }); },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -204,7 +204,7 @@ export function ProjectFlowEscalationsPage() {
 
   const toggleMut = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      api(`/project-flow/workspace/escalation-rules/${id}`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+      api(`/project-flow/workspace/escalation-rules/${id}`, { method: 'PATCH', body: { enabled } }),
     onSuccess: () => { push('Notification rule updated.'); qc.invalidateQueries({ queryKey: ['pf-escalations'] }); },
     onError: (e: any) => push(e.message, 'error'),
   });

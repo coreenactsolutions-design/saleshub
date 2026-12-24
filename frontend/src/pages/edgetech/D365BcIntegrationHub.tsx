@@ -80,13 +80,13 @@ export default function D365BcIntegrationHub() {
   };
 
   const testConnMut = useMutation({
-    mutationFn: () => api<{ data: any }>('/project-flow/d365-bc/connection/test', { method: 'POST', body: '{}' }),
+    mutationFn: () => api<{ data: any }>('/project-flow/d365-bc/connection/test', { method: 'POST', body: {} }),
     onSuccess: (res) => { push(res.data?.message || 'Connection checked.'); invalidateAll(); },
     onError: (e: any) => push(e.message, 'error'),
   });
 
   const pullUpdatesMut = useMutation({
-    mutationFn: () => api<{ data: any }>('/project-flow/d365-bc/queue/pull-updates', { method: 'POST', body: '{}' }),
+    mutationFn: () => api<{ data: any }>('/project-flow/d365-bc/queue/pull-updates', { method: 'POST', body: {} }),
     onSuccess: (res) => {
       push(`Pulled D365 BC updates — ${res.data?.milestones_refreshed ?? 0} milestones refreshed.`);
       invalidateAll();
@@ -95,7 +95,7 @@ export default function D365BcIntegrationHub() {
   });
 
   const syncMasterMut = useMutation({
-    mutationFn: (entityType: string) => api<{ data: any }>(`/project-flow/d365-bc/masters/${entityType}/sync`, { method: 'POST', body: '{}' }),
+    mutationFn: (entityType: string) => api<{ data: any }>(`/project-flow/d365-bc/masters/${entityType}/sync`, { method: 'POST', body: {} }),
     onSuccess: (res) => {
       push(`Synced ${res.data?.mapping?.display_name}: ${res.data?.mapping?.record_count ?? 0} records (${res.data?.transaction?.txn_id}).`);
       invalidateAll();
@@ -104,7 +104,7 @@ export default function D365BcIntegrationHub() {
   });
 
   const pushPoMut = useMutation({
-    mutationFn: (poId: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/push-po/${poId}`, { method: 'POST', body: '{}' }),
+    mutationFn: (poId: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/push-po/${poId}`, { method: 'POST', body: {} }),
     onSuccess: (res) => {
       push(`Queued PO for D365 BC (${res.data?.txn_id}).`);
       setPushPoOpen(false);
@@ -115,7 +115,7 @@ export default function D365BcIntegrationHub() {
   });
 
   const validateMut = useMutation({
-    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/${id}/validate`, { method: 'POST', body: '{}' }),
+    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/${id}/validate`, { method: 'POST', body: {} }),
     onSuccess: () => { push('Validation check updated.'); invalidateAll(); },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -124,7 +124,7 @@ export default function D365BcIntegrationHub() {
     mutationFn: ({ id, decision, remarks }: { id: string; decision: 'approve' | 'reject'; remarks?: string }) =>
       api<{ data: any }>(`/project-flow/d365-bc/queue/${id}/approve`, {
         method: 'POST',
-        body: JSON.stringify({ decision, remarks }),
+        body: { decision, remarks },
       }),
     onSuccess: (res) => {
       push(`Transaction ${res.data?.txn_id}: ${res.data?.sync_status}${res.data?.bc_document_no ? ` (${res.data.bc_document_no})` : ''}.`);
@@ -136,13 +136,13 @@ export default function D365BcIntegrationHub() {
   });
 
   const retryMut = useMutation({
-    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/${id}/retry`, { method: 'POST', body: '{}' }),
+    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/queue/${id}/retry`, { method: 'POST', body: {} }),
     onSuccess: (res) => { push(`Retry succeeded (${res.data?.bc_document_no}).`); invalidateAll(); },
     onError: (e: any) => push(e.message, 'error'),
   });
 
   const ackAlertMut = useMutation({
-    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/milestones/${id}/acknowledge`, { method: 'POST', body: '{}' }),
+    mutationFn: (id: string) => api<{ data: any }>(`/project-flow/d365-bc/milestones/${id}/acknowledge`, { method: 'POST', body: {} }),
     onSuccess: () => { push('Collection alert acknowledged.'); invalidateAll(); },
     onError: (e: any) => push(e.message, 'error'),
   });

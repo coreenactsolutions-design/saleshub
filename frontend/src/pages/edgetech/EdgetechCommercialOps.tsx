@@ -70,8 +70,17 @@ export default function EdgetechCommercialOps({
   const netPrice = Math.round(recPrice * (1 - Number(costForm.discount_pct) / 100));
   const effMargin = netPrice > 0 ? (((netPrice - totalCost) / netPrice) * 100).toFixed(1) : '0.0';
 
+  const comm = commRes?.data ?? {};
+  const ops = opsRes?.data ?? {};
+  const projects = comm.projects ?? [];
+  const defaultProjectId = projects[0]?.id ?? '';
+
   const saveCostMut = useMutation({
-    mutationFn: () => api('/edgetech/costings', { method: 'POST', body: costForm }),
+    mutationFn: () =>
+      api('/edgetech/costings', {
+        method: 'POST',
+        body: { ...costForm, project_id: costForm.project_id || defaultProjectId },
+      }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['edgetech-commercial'] }); push('Costing sheet saved and margin checked.'); },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -79,7 +88,10 @@ export default function EdgetechCommercialOps({
   const createQuoteMut = useMutation({
     mutationFn: () => {
       setQuoteError(null);
-      return api('/edgetech/quotations', { method: 'POST', body: quoteForm });
+      return api('/edgetech/quotations', {
+        method: 'POST',
+        body: { ...quoteForm, project_id: quoteForm.project_id || defaultProjectId },
+      });
     },
     onSuccess: (res: any) => {
       qc.invalidateQueries({ queryKey: ['edgetech-commercial'] });
@@ -117,7 +129,11 @@ export default function EdgetechCommercialOps({
   });
 
   const addContribMut = useMutation({
-    mutationFn: () => api('/edgetech/contributions', { method: 'POST', body: contribForm }),
+    mutationFn: () =>
+      api('/edgetech/contributions', {
+        method: 'POST',
+        body: { ...contribForm, project_id: contribForm.project_id || defaultProjectId },
+      }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['edgetech-operations'] }); push('Sales credit allocation saved.'); },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -125,11 +141,6 @@ export default function EdgetechCommercialOps({
   if (loadingComm || loadingOps) {
     return <div className="p-10 flex justify-center"><Spinner label="Loading Edgetech commercial & operations…" /></div>;
   }
-
-  const comm = commRes?.data ?? {};
-  const ops = opsRes?.data ?? {};
-  const projects = comm.projects ?? [];
-  const defaultProjectId = projects[0]?.id ?? '';
 
   return (
     <div className="space-y-5">
@@ -197,7 +208,7 @@ export default function EdgetechCommercialOps({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={createQuoteMut.isPending}
+                disabled={createQuoteMut.isPending || !(quoteForm.project_id || defaultProjectId) || quoteForm.customer_name.trim().length < 2}
                 onClick={() => createQuoteMut.mutate()}
               >
                 Validate &amp; Issue Quotation
@@ -309,7 +320,14 @@ export default function EdgetechCommercialOps({
                   <div><div className="text-[11px] muted">Recommended Price (pre-GST)</div><div className="text-[18px] font-bold" style={{ color: 'var(--brand)' }}>{inr(recPrice)}</div></div>
                   <div><div className="text-[11px] muted">Effective Margin</div><div className="text-[18px] font-bold" style={{ color: Number(effMargin) < costForm.min_margin_pct ? 'var(--danger)' : 'var(--success)' }}>{effMargin}%</div></div>
                   <div className="flex items-center justify-end">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => saveCostMut.mutate()}>Save Costing Sheet</button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={saveCostMut.isPending || !(costForm.project_id || defaultProjectId)}
+                      onClick={() => saveCostMut.mutate()}
+                    >
+                      {saveCostMut.isPending ? 'Saving…' : 'Save Costing Sheet'}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -480,7 +498,16 @@ export default function EdgetechCommercialOps({
               <div><label className="label">Role</label><select className="select" value={contribForm.contribution_role} onChange={(e) => setContribForm({ ...contribForm, contribution_role: e.target.value })}><option value="primary_owner">Primary Owner</option><option value="lead_generation">Lead Generation</option><option value="supporting_zone">Supporting Zone</option></select></div>
               <div><label className="label">Credit %</label><input className="input" type="number" value={contribForm.credit_pct} onChange={(e) => setContribForm({ ...contribForm, credit_pct: Number(e.target.value) })} /></div>
             </div>
-            <div className="flex justify-end"><button type="button" className="btn btn-primary btn-sm" onClick={() => addContribMut.mutate()}>Add Credit Split</button></div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={addContribMut.isPending || !(contribForm.project_id || defaultProjectId) || contribForm.user_name.trim().length < 2}
+                onClick={() => addContribMut.mutate()}
+              >
+                Add Credit Split
+              </button>
+            </div>
           </div>
 
           <div className="card overflow-x-auto">

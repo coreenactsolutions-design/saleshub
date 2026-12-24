@@ -126,6 +126,29 @@ export function createApp() {
         error: { code: err.code, message: err.message, details: err.details },
       });
     }
+    if (err?.name === 'ZodError' && Array.isArray(err?.issues)) {
+      const details = err.issues.map((i: any) => {
+        const path = Array.isArray(i.path) && i.path.length ? i.path.join('.') : 'input';
+        return `${path}: ${i.message}`;
+      });
+      return res.status(400).json({
+        error: {
+          code: 'validation_error',
+          message: `Please check the form values — ${details.slice(0, 3).join('; ')}.`,
+          details: err.issues,
+        },
+      });
+    }
+    if (err?.code === '22P02') {
+      return res.status(400).json({
+        error: { code: 'invalid_input', message: 'Invalid record identifier or input format.' },
+      });
+    }
+    if (err?.code === '23514') {
+      return res.status(400).json({
+        error: { code: 'constraint_violation', message: 'Invalid value or status transition.' },
+      });
+    }
     if (err?.code === '23505') {
       return res.status(409).json({
         error: { code: 'conflict', message: 'A record with these unique values already exists.' },

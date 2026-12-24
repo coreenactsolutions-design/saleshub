@@ -84,7 +84,7 @@ export function TransactionWorkspaceDrawer({
     mutationFn: ({ targetStage, reason }: { targetStage: string; reason?: string }) =>
       api(`/project-flow/workspace/transactions/${target!.entityType}/${target!.id}/advance`, {
         method: 'POST',
-        body: JSON.stringify({ target_stage: targetStage, override_reason: reason || undefined }),
+        body: { target_stage: targetStage, override_reason: reason || undefined },
       }),
     onSuccess: () => {
       push('Process stage updated.');
@@ -92,11 +92,15 @@ export function TransactionWorkspaceDrawer({
       qc.invalidateQueries({ queryKey: ['pf-workspace', target?.entityType, target?.id] });
       qc.invalidateQueries({ queryKey: ['pf-dashboard-cards'] });
       qc.invalidateQueries({ queryKey: ['pf-leads'] });
-      qc.invalidateQueries({ queryKey: ['pf-opportunities'] });
+      qc.invalidateQueries({ queryKey: ['pf-opps'] });
+      qc.invalidateQueries({ queryKey: ['pf-pos'] });
       qc.invalidateQueries({ queryKey: ['pf-procurement'] });
       qc.invalidateQueries({ queryKey: ['pf-inventory'] });
-      qc.invalidateQueries({ queryKey: ['pf-execution'] });
-      qc.invalidateQueries({ queryKey: ['pf-dispatch'] });
+      qc.invalidateQueries({ queryKey: ['pf-exec'] });
+      qc.invalidateQueries({ queryKey: ['pf-qd'] });
+      qc.invalidateQueries({ queryKey: ['pf-invs'] });
+      qc.invalidateQueries({ queryKey: ['pf-closures'] });
+      qc.invalidateQueries({ queryKey: ['edgetech-projects'] });
     },
     onError: (e: any) => push(e.message, 'error'),
   });
@@ -105,7 +109,7 @@ export function TransactionWorkspaceDrawer({
     mutationFn: () =>
       api(`/project-flow/workspace/transactions/${target!.entityType}/${target!.id}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ entry_type: commentType, message: commentMsg, project_id: res?.data?.header?.project_id || undefined }),
+        body: { entry_type: commentType, message: commentMsg, project_id: res?.data?.header?.project_id || undefined },
       }),
     onSuccess: () => {
       setCommentMsg('');
@@ -119,7 +123,7 @@ export function TransactionWorkspaceDrawer({
     mutationFn: () =>
       api(`/project-flow/workspace/transactions/${target!.entityType}/${target!.id}/documents`, {
         method: 'POST',
-        body: JSON.stringify({ doc_name: docName, version: docVersion, project_id: res?.data?.header?.project_id || undefined }),
+        body: { doc_name: docName, version: docVersion, project_id: res?.data?.header?.project_id || undefined },
       }),
     onSuccess: () => {
       setDocName('');

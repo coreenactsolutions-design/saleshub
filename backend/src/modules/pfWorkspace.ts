@@ -216,16 +216,16 @@ async function loadTransactionCore(tenantId: string, entityType: string, id: str
         header: {
           txn_id: r.project_code, doc_no: r.project_code, title: r.project_name,
           customer_name: r.end_customer_name, zone_code: r.zone_code, owner_name: r.primary_owner_name || 'Unassigned',
-          current_stage: r.lifecycle_stage || r.status || 'active', approval_status: r.is_locked ? 'Locked / Approved' : 'Active',
-          erp_ref: r.bc_project_id || null, sync_status: 'synced', created_at: r.created_at, updated_at: r.updated_at,
+          current_stage: r.status || 'active', approval_status: r.ownership_locked ? 'Locked / Approved' : 'Active',
+          erp_ref: null, sync_status: 'synced', created_at: r.created_at, updated_at: r.updated_at,
           value: Number(r.estimated_value || 0),
         },
         fields: [
           ['Project ID', r.project_code], ['Project Name', r.project_name], ['End Customer', r.end_customer_name],
           ['Disclosure Status', r.disclosure_status], ['Location', r.location], ['Industry', r.industry],
           ['Zone', r.zone_code], ['Project Owner', r.primary_owner_name], ['Estimated Value', r.estimated_value],
-          ['Project Type', r.project_type], ['Phase', r.phase], ['Duplicate Check', r.duplicate_verified ? 'Verified' : 'Pending'],
-          ['Ownership Lock', r.is_locked ? 'Locked' : 'Open'], ['Remarks', r.remarks],
+          ['Project Type', r.project_type], ['Phase', r.project_phase], ['Duplicate Check', r.duplicate_verified ? 'Verified' : 'Pending'],
+          ['Ownership Lock', r.ownership_locked ? 'Locked' : 'Open'], ['Remarks', r.notes],
         ],
         lineItems: [],
       };
@@ -270,9 +270,9 @@ async function loadTransactionCore(tenantId: string, entityType: string, id: str
         },
         fields: [
           ['Customer PO Number', r.po_number], ['PO Date', r.po_date], ['Customer', r.customer_name],
-          ['Quotation Value', r.quoted_value], ['PO Value', r.po_value],
-          ['Variance', Number(r.po_value || 0) - Number(r.quoted_value || 0)],
-          ['Financial Year', r.financial_year || '2026-27'],
+          ['Quotation Ref', r.quotation_ref], ['PO Value', r.po_value],
+          ['GST Amount', r.gst_amount], ['Total Value', r.total_value],
+          ['Advance Payment', r.advance_payment],
           ['Payment Terms', r.payment_terms], ['Delivery Schedule', r.delivery_schedule],
           ['Warranty Terms', r.warranty_terms], ['LD Clause', r.ld_clause],
           ['Retention Amount', r.retention_amount], ['Has Deviation', r.has_deviation ? 'Yes' : 'No'],

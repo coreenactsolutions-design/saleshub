@@ -98,8 +98,17 @@ async function getTenantAiConfig(tenantId: string) {
 
 async function nextEdgCode(tenantId: string, table: string, col: string, prefix: string, pad = 6): Promise<string> {
   const res = await one<{ c: number }>(`SELECT COUNT(*)::int AS c FROM ${table} WHERE tenant_id = $1`, [tenantId]);
-  const n = (res?.c ?? 0) + 1;
-  return `${prefix}${String(n).padStart(pad, '0')}`;
+  let n = (res?.c ?? 0) + 1;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const candidate = `${prefix}${String(n).padStart(pad, '0')}`;
+    const exists = await one<{ ok: number }>(
+      `SELECT 1 AS ok FROM ${table} WHERE tenant_id = $1 AND ${col} = $2 LIMIT 1`,
+      [tenantId, candidate],
+    );
+    if (!exists) return candidate;
+    n += 1;
+  }
+  return `${prefix}${Date.now().toString().slice(-pad)}`;
 }
 
 /* =====================================================================
@@ -1195,8 +1204,17 @@ router.post('/quotations', asyncHandler(async (req, res) => {
   }
 
   const seqRow = await one<{ c: number }>('SELECT COUNT(*)::int AS c FROM edg_quotations WHERE tenant_id = $1', [tid]);
-  const seq = String((seqRow?.c ?? 0) + 125).padStart(6, '0');
-  const quoteNo = `EDGE/${body.zone_code.toUpperCase()}/2026-27/QTN/${seq}/R00`;
+  let n = (seqRow?.c ?? 0) + 125;
+  let quoteNo = `EDGE/${body.zone_code.toUpperCase()}/2026-27/QTN/${String(n).padStart(6, '0')}/R00`;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const exists = await one<{ ok: number }>(
+      'SELECT 1 AS ok FROM edg_quotations WHERE tenant_id = $1 AND quote_number = $2 LIMIT 1',
+      [tid, quoteNo],
+    );
+    if (!exists) break;
+    n += 1;
+    quoteNo = `EDGE/${body.zone_code.toUpperCase()}/2026-27/QTN/${String(n).padStart(6, '0')}/R00`;
+  }
   const discounted = body.subtotal * (1 - body.discount_pct / 100);
   const taxable = discounted + body.freight_charges + body.installation_charges;
   const grandTotal = Math.round(taxable * (1 + body.gst_pct / 100));
