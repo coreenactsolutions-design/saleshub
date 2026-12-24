@@ -34,6 +34,7 @@ apiRouter.use('/reports', reportRoutes);
 apiRouter.use('/portal', portalRoutes);
 apiRouter.use('/integrations/google', googleSheetsRoutes);
 apiRouter.use('/edgetech', edgetechRoutes);
+apiRouter.use('/project-flow', edgetechRoutes);
 apiRouter.use('/', tasksRoutes);
 apiRouter.use('/', activitiesRoutes);
 apiRouter.use('/', leadAllocationRoutes);

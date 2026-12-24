@@ -12,7 +12,13 @@ export default function AdminTenants() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [showPass, setShowPass] = useState(false);
-  const [form, setForm] = useState({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
+  const [form, setForm] = useState({
+    name: '', code: '', mode: 'saas', plan: 'growth',
+    adminEmail: '', adminPassword: '', gstin: '', stateCode: '29',
+    modules: ['sales', 'commercial', 'finance', 'delivery', 'support', 'automation', 'analytics'] as string[],
+  });
+  const [modulesTarget, setModulesTarget] = useState<any | null>(null);
+  const [editModules, setEditModules] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [confirmCode, setConfirmCode] = useState('');
   const [clearTarget, setClearTarget] = useState<any | null>(null);
@@ -21,7 +27,42 @@ export default function AdminTenants() {
   const [declineTarget, setDeclineTarget] = useState<any | null>(null);
   const [declineReason, setDeclineReason] = useState('');
 
-  const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[] }>('/admin/tenants') });
+  const tenants = useQuery({ queryKey: ['admin-tenants'], queryFn: () => api<{ data: any[]; meta?: { modules?: string[]; module_catalogue?: Array<{ key: string; label: string; description: string }> } }>('/admin/tenants') });
+  const moduleCatalogue = tenants.data?.meta?.module_catalogue ?? [
+    { key: 'project_flow', label: 'Project Flow', description: 'Dedicated 20-stage project-based sales lifecycle with AI BOQ Intelligence.' },
+    { key: 'sales', label: 'Sales & CRM', description: 'Standard leads, accounts, contacts, and opportunities.' },
+    { key: 'commercial', label: 'Commercial', description: 'Products, quotations, orders, and contracts.' },
+    { key: 'finance', label: 'Finance & GST', description: 'Invoices, GST compliance, and payments.' },
+    { key: 'delivery', label: 'Delivery', description: 'Project delivery and milestones.' },
+    { key: 'support', label: 'Support', description: 'Helpdesk and SLA tickets.' },
+    { key: 'marketing', label: 'Marketing', description: 'Campaigns and demand generation.' },
+    { key: 'partners', label: 'Partners', description: 'Channel partners and deal registrations.' },
+    { key: 'automation', label: 'Automation', description: 'Approvals and workflows.' },
+    { key: 'analytics', label: 'Analytics', description: 'Reports and BI.' },
+    { key: 'portal', label: 'Customer Portal', description: 'External customer portal.' },
+  ];
+  const toggleFormModule = (key: string) => {
+    setForm((prev) => {
+      if (key === 'project_flow') {
+        const has = prev.modules.includes('project_flow');
+        return { ...prev, modules: has ? ['sales', 'commercial', 'finance', 'delivery', 'support', 'analytics'] : ['project_flow'] };
+      }
+      const next = prev.modules.includes(key)
+        ? prev.modules.filter((m) => m !== key)
+        : [...prev.modules.filter((m) => m !== 'project_flow'), key];
+      return { ...prev, modules: next };
+    });
+  };
+  const toggleEditModule = (key: string) => {
+    setEditModules((prev) => {
+      if (key === 'project_flow') {
+        return prev.includes('project_flow') ? ['sales', 'commercial', 'finance', 'analytics'] : ['project_flow'];
+      }
+      return prev.includes(key)
+        ? prev.filter((m) => m !== key)
+        : [...prev.filter((m) => m !== 'project_flow'), key];
+    });
+  };
   const planRequests = useQuery({
     queryKey: ['admin-plan-requests'],
     queryFn: () => api<{ data: any[] }>('/admin/plan-requests'),
@@ -65,14 +106,18 @@ export default function AdminTenants() {
       } else {
         push('Tenant provisioned with roles and subscription');
       }
-      setForm({ name: '', code: '', mode: 'saas', plan: 'growth', adminEmail: '', adminPassword: '', gstin: '', stateCode: '29' });
+      setForm({
+        name: '', code: '', mode: 'saas', plan: 'growth',
+        adminEmail: '', adminPassword: '', gstin: '', stateCode: '29',
+        modules: ['sales', 'commercial', 'finance', 'delivery', 'support', 'automation', 'analytics'],
+      });
     },
     onError: (e: any) => push(e.message, 'error'),
   });
 
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: string; body: any }) => api(`/admin/tenants/${id}`, { method: 'PATCH', body }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-tenants'] }); void refresh(); push('Tenant updated'); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-tenants'] }); setModulesTarget(null); void refresh(); push('Tenant updated'); },
     onError: (e: any) => push(e.message, 'error'),
   });
 
@@ -223,7 +268,14 @@ export default function AdminTenants() {
                         </div>
                       </div>
                     </td>
-                    <td><Badge value={t.mode === 'internal' ? 'brand' : 'info'} label={t.mode === 'internal' ? 'Internal' : 'SaaS'} /></td>
+                    <td>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge value={t.mode === 'internal' ? 'brand' : 'info'} label={t.mode === 'internal' ? 'Internal' : 'SaaS'} />
+                        {(t.modules ?? []).includes('project_flow') ? (
+                          <Badge value="success" label="Project Flow" />
+                        ) : null}
+                      </div>
+                    </td>
                     <td className="muted">{titleCase(t.subscription_plan ?? t.plan)}</td>
                     <td className="num">{t.user_count}</td>
                     <td className="num">{t.account_count}</td>
@@ -258,6 +310,13 @@ export default function AdminTenants() {
                           </button>
                           {t.mode !== 'internal' ? (
                             <>
+                              <button
+                                className="btn btn-sm"
+                                disabled={patch.isPending || directLogin.isPending}
+                                onClick={() => { setModulesTarget(t); setEditModules(Array.isArray(t.modules) ? [...t.modules] : []); }}
+                              >
+                                Modules
+                              </button>
                               <button
                                 className="btn btn-sm"
                                 disabled={patch.isPending || directLogin.isPending}
@@ -356,6 +415,81 @@ export default function AdminTenants() {
             </div>
             <div className="hint">Creates the workspace, all default roles, a subscription and the first admin membership.</div>
           </div>
+          <div className="sm:col-span-2 pt-2" style={{ borderTop: '1px solid var(--line)' }}>
+            <label className="label">Module selection</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+              {moduleCatalogue.map((mod) => {
+                const selected = form.modules.includes(mod.key);
+                const isPf = mod.key === 'project_flow';
+                return (
+                  <button
+                    key={mod.key}
+                    type="button"
+                    onClick={() => toggleFormModule(mod.key)}
+                    className={`text-left rounded-xl p-2.5 border transition ${isPf ? 'sm:col-span-2' : ''}`}
+                    style={{
+                      borderColor: selected ? (isPf ? '#0284c7' : 'var(--brand)') : 'var(--line)',
+                      background: selected ? (isPf ? 'color-mix(in srgb, #0284c7 10%, var(--surface))' : 'var(--brand-soft)') : 'var(--surface)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold">{mod.label}</span>
+                      <span className="badge text-[10px]" style={{ background: selected ? (isPf ? '#0284c7' : 'var(--brand)') : 'var(--surface-3)', color: selected ? '#fff' : 'var(--ink-muted)' }}>
+                        {selected ? 'Selected' : 'Off'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] muted mt-0.5 leading-snug">{mod.description}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="hint mt-1">Selecting <strong>Project Flow</strong> provisions a dedicated 20-stage project sales CRM without the legacy modules.</div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(modulesTarget)}
+        title={`Modules · ${modulesTarget?.name ?? ''}`}
+        onClose={() => setModulesTarget(null)}
+        footer={
+          <>
+            <button className="btn btn-sm" onClick={() => setModulesTarget(null)}>Cancel</button>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={editModules.length === 0 || patch.isPending}
+              onClick={() => modulesTarget && patch.mutate({ id: modulesTarget.id, body: { modules: editModules } })}
+            >
+              {patch.isPending ? 'Saving…' : 'Save modules'}
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {moduleCatalogue.map((mod) => {
+            const selected = editModules.includes(mod.key);
+            const isPf = mod.key === 'project_flow';
+            return (
+              <button
+                key={mod.key}
+                type="button"
+                onClick={() => toggleEditModule(mod.key)}
+                className={`text-left rounded-xl p-2.5 border transition ${isPf ? 'sm:col-span-2' : ''}`}
+                style={{
+                  borderColor: selected ? (isPf ? '#0284c7' : 'var(--brand)') : 'var(--line)',
+                  background: selected ? (isPf ? 'color-mix(in srgb, #0284c7 10%, var(--surface))' : 'var(--brand-soft)') : 'var(--surface)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12.5px] font-semibold">{mod.label}</span>
+                  <span className="badge text-[10px]" style={{ background: selected ? (isPf ? '#0284c7' : 'var(--brand)') : 'var(--surface-3)', color: selected ? '#fff' : 'var(--ink-muted)' }}>
+                    {selected ? 'Enabled' : 'Off'}
+                  </span>
+                </div>
+                <div className="text-[11px] muted mt-0.5 leading-snug">{mod.description}</div>
+              </button>
+            );
+          })}
         </div>
       </Modal>
 

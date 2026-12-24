@@ -21,25 +21,29 @@ import {
   type ParsedBoqItem,
 } from '../core/edgetechBoqEngine';
 
+import projectFlowLifecycle from './projectFlowLifecycle';
+
 const router = Router();
 router.use(authenticate);
 
 /**
- * Strict tenant isolation gate: Edgetech Air Systems suite is enabled ONLY
- * for tenant code 'EDG' (or tenants explicitly flagged with edgetech_suite=true).
+ * Strict tenant isolation gate: Project Flow / Edgetech suite is enabled ONLY
+ * for tenants with the "project_flow" module selected, tenant code 'EDG',
+ * or settings.features.project_flow / edgetech_suite = true.
  */
 const requireEdgetechTenant = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
-  if (req.ctx.tenantCode === 'EDG') {
+  if (req.ctx.tenantCode === 'EDG' || (req.ctx.entitlements ?? []).includes('project_flow')) {
     return next();
   }
   const t = await one<{ settings: Record<string, any> }>('SELECT settings FROM tenants WHERE id = $1', [req.ctx.tenantId]);
-  if (t?.settings?.features?.edgetech_suite === true) {
+  if (t?.settings?.features?.project_flow === true || t?.settings?.features?.edgetech_suite === true) {
     return next();
   }
-  throw forbidden('Edgetech Air Systems suite is not enabled for this workspace.');
+  throw forbidden('Project Flow module is not enabled for this workspace.');
 });
 
 router.use(requireEdgetechTenant);
+router.use('/', projectFlowLifecycle);
 
 const MANAGER_ROLES = new Set([
   'tenant_admin',

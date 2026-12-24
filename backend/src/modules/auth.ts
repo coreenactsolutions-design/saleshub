@@ -202,7 +202,9 @@ router.post(
   '/login',
   asyncHandler(async (req, res) => {
     const { email, password, tenantId } = req.body ?? {};
-    if (!email || !password) throw badRequest('Email and password are required');
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    const rawPassword = String(password ?? '');
+    if (!cleanEmail || !rawPassword) throw badRequest('Email and password are required');
     const user = await one<{
       id: string; password_hash: string; status: string; full_name: string; email: string;
       is_platform_admin: boolean; token_version: number;
@@ -212,12 +214,16 @@ router.post(
               COALESCE(token_version, 1) AS token_version,
               COALESCE(mfa_enabled, false) AS mfa_enabled,
               mfa_method, mfa_secret
-         FROM users WHERE lower(email) = lower($1)`,
-      [email],
+         FROM users WHERE lower(trim(email)) = $1`,
+      [cleanEmail],
     );
-    let passwordOk = user ? await bcrypt.compare(String(password), user.password_hash) : false;
+    const trimmedPassword = rawPassword.trim();
+    let passwordOk = user ? await bcrypt.compare(rawPassword, user.password_hash) : false;
+    if (user && !passwordOk && trimmedPassword && trimmedPassword !== rawPassword) {
+      passwordOk = await bcrypt.compare(trimmedPassword, user.password_hash);
+    }
     if (user && !passwordOk && config.demoMode) {
-      const submitted = String(password);
+      const submitted = trimmedPassword || rawPassword;
       if (submitted === 'Flo360@123' && (await bcrypt.compare('Peoplehub@123', user.password_hash))) {
         const upgraded = await bcrypt.hash('Flo360@123', 10);
         await query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgraded, user.id]);
@@ -228,8 +234,8 @@ router.post(
     }
     if (!user) {
       const reg = await one<{ status: string }>(
-        'SELECT status FROM demo_registrations WHERE lower(email) = lower($1) ORDER BY created_at DESC LIMIT 1',
-        [email],
+        'SELECT status FROM demo_registrations WHERE lower(trim(email)) = $1 ORDER BY created_at DESC LIMIT 1',
+        [cleanEmail],
       );
       if (reg?.status === 'pending') {
         throw unauthorized('Your live demo registration is currently awaiting Super Admin approval.');

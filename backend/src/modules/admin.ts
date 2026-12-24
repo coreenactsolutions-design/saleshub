@@ -17,7 +17,8 @@ import {
   signToken,
 } from '../middleware/auth';
 import { buildMePayload } from './auth';
-import { bootstrapRolesForWorkspace, can, isValidPermission, MODULES, MODULE_ENTITLEMENTS } from '../core/permissions';
+import { bootstrapRolesForWorkspace, can, isValidPermission, MODULE_CATALOGUE, MODULES, MODULE_ENTITLEMENTS, PROJECT_FLOW_MODULE } from '../core/permissions';
+import { ensureProjectFlowTenantInitialized } from '../db/projectFlowSchema';
 import {
   getDbPlanSpec,
   getTenantEffectiveEntitlements,
@@ -525,7 +526,7 @@ router.get(
          FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id
         ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.name`,
     );
-    res.json({ data: rows, meta: { modules: MODULE_ENTITLEMENTS } });
+    res.json({ data: rows, meta: { modules: MODULE_ENTITLEMENTS, module_catalogue: MODULE_CATALOGUE } });
   }),
 );
 
@@ -547,6 +548,10 @@ router.post(
         ? req.body.logoUrl.trim()
         : '/assets/aistudio/coreenact-logo_bfc38e0e.png';
       const resolvedMode: 'internal' | 'saas' = mode === 'internal' ? 'internal' : 'saas';
+      const selectedModules: string[] = Array.isArray(modules) && modules.length > 0
+        ? modules.filter((m: unknown): m is string => typeof m === 'string' && MODULE_ENTITLEMENTS.includes(m))
+        : planSpec.modules;
+      const hasProjectFlow = selectedModules.includes(PROJECT_FLOW_MODULE);
       const tenant = await client.query(
         `INSERT INTO tenants (code, name, legal_name, mode, plan, gstin, state_code, logo_initials, status, settings)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9::jsonb) RETURNING *`,
@@ -554,8 +559,9 @@ router.post(
          stateCode ?? '29', name.slice(0, 2).toUpperCase(),
          JSON.stringify({
            fiscal_year_start: '04-01',
-           invoice_prefix: 'INV',
+           invoice_prefix: hasProjectFlow ? String(code).slice(0, 4).toUpperCase() : 'INV',
            logo_url: defaultLogoUrl,
+           features: hasProjectFlow ? { project_flow: true, edgetech_suite: true } : {},
            migrations: { remove_predefined_users_roles_2026_12_15: true },
          })],
       );
@@ -573,8 +579,11 @@ router.post(
       await client.query(
         `INSERT INTO subscriptions (tenant_id, plan, modules, seats, seats_used, mrr, status, renews_on)
          VALUES ($1,$2,$3,$4,0,$5,'active', CURRENT_DATE + INTERVAL '1 year')`,
-        [tenantId, planSpec.code, modules ?? planSpec.modules, planSpec.seats, planSpec.mrr],
+        [tenantId, planSpec.code, selectedModules, planSpec.seats, planSpec.mrr],
       );
+      if (hasProjectFlow) {
+        await ensureProjectFlowTenantInitialized(client, tenantId, adminEmail ? String(adminEmail).split('@')[0] : req.ctx.userName);
+      }
       let createdNewUser = false;
       if (adminEmail && adminRoleId) {
         let user = await client.query('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]);
@@ -627,9 +636,23 @@ router.patch(
     );
     if (!row) throw notFound();
     if (Array.isArray(modules)) {
+      const cleanModules = modules.filter((m: unknown): m is string => typeof m === 'string' && MODULE_ENTITLEMENTS.includes(m));
       await query('UPDATE subscriptions SET modules = $2, plan = COALESCE($3, plan) WHERE tenant_id = $1', [
-        req.params.id, modules, plan ?? null,
+        req.params.id, cleanModules, plan ?? null,
       ]);
+      const hasProjectFlow = cleanModules.includes(PROJECT_FLOW_MODULE);
+      await query(
+        `UPDATE tenants
+            SET settings = jsonb_set(
+              jsonb_set(COALESCE(settings, '{}'::jsonb), '{features,project_flow}', $2::jsonb, true),
+              '{features,edgetech_suite}', $2::jsonb, true
+            )
+          WHERE id = $1`,
+        [req.params.id, JSON.stringify(hasProjectFlow)],
+      );
+      if (hasProjectFlow) {
+        await ensureProjectFlowTenantInitialized({ query } as any, req.params.id, req.ctx.userName);
+      }
     }
     res.json({ data: row });
   }),

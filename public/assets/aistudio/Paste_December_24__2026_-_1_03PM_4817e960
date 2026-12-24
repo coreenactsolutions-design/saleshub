@@ -1,0 +1,1685 @@
+# **Edgetech Air Systems – Complete CRM Sales Lifecycle**
+
+**Lead to Order to After-Sales | Functional Scope, Required Fields & Business Terminology**
+
+The CRM should be designed around Edgetech Air Systems’ project-based sales process, where enquiries can come from different zones, consultants, contractors, dealers and intermediaries for the same end-customer project.
+
+The entire process should be managed through a centralized project master with AI-powered BOQ identification and controlled sales ownership.
+
+## **1. Complete end-to-end process**
+
+**01**
+
+**Lead Generation**
+
+Identify potential business
+
+**02**
+
+**Lead Qualification**
+
+Validate business potential
+
+**03**
+
+**RFQ / Enquiry Registration**
+
+Capture customer requirements
+
+**04**
+
+**BOQ Upload & AI Analysis**
+
+Extract technical specifications
+
+**05**
+
+**Duplicate Project Detection**
+
+Check across all sales zones
+
+**06**
+
+**Project Registration & Allocation**
+
+Confirm primary sales owner
+
+**07**
+
+**Opportunity Qualification**
+
+Assess commercial potential
+
+**08**
+
+**Technical Evaluation**
+
+Engineering and product selection
+
+**09**
+
+**Costing & Estimation**
+
+Calculate internal project cost
+
+**10**
+
+**Commercial Approval**
+
+Approve pricing and margin
+
+**11**
+
+**Quotation Submission**
+
+Submit technical and commercial offer
+
+**12**
+
+**Follow-up & Negotiation**
+
+Track customer discussions
+
+**13**
+
+**Purchase Order Receipt**
+
+Verify customer PO
+
+**14**
+
+**Sales Order Booking**
+
+Confirm order and transfer to ERP
+
+**15**
+
+**Order Execution**
+
+Planning, procurement and production
+
+**16**
+
+**Quality & Dispatch**
+
+Inspection and delivery
+
+**17**
+
+**Installation & Commissioning**
+
+Site execution and acceptance
+
+**18**
+
+**Invoicing & Collection**
+
+Track payment and outstanding
+
+**19**
+
+**Warranty & AMC**
+
+After-sales service
+
+**20**
+
+**Project Closure**
+
+Complete lifecycle closure
+
+## **2. Stage 1 – Lead generation**
+
+**Module:** Lead Management
+
+**Purpose:** Capture potential business before receiving a formal enquiry.
+
+### **Required fields**
+
+| Field name                | Type            | Mandatory |
+| ------------------------- | --------------- | --------- |
+| Lead ID                   | Auto-generated  | Yes       |
+| Lead date                 | Date            | Yes       |
+| Lead name                 | Text            | Yes       |
+| Company name              | Customer master | Yes       |
+| Contact person            | Contact master  | Yes       |
+| Designation               | Text            | No        |
+| Mobile number             | Phone           | Yes       |
+| Email ID                  | Email           | No        |
+| Industry                  | Dropdown        | Yes       |
+| Lead source               | Dropdown        | Yes       |
+| Sales zone                | Auto-assigned   | Yes       |
+| Territory                 | Dropdown        | Yes       |
+| Sales executive           | User master     | Yes       |
+| Product interest          | Multi-select    | Yes       |
+| Estimated business value  | Currency        | No        |
+| Expected requirement date | Date            | No        |
+| Next follow-up date       | Date            | Yes       |
+| Lead priority             | Dropdown        | Yes       |
+| Remarks                   | Text area       | No        |
+| Supporting documents      | Attachment      | No        |
+
+### **Lead source terminology**
+
+- Direct enquiry
+- Website enquiry
+- IndiaMART
+- Consultant reference
+- Dealer reference
+- Contractor reference
+- EPC reference
+- Existing customer
+- Cold calling
+- Site visit
+- Exhibition
+- Tender portal
+- Email enquiry
+- Management reference
+- Channel partner
+- LinkedIn
+
+### **Lead status**
+
+New → Contacted → Under Qualification → Qualified → Converted / Nurturing / Disqualified.
+
+### **System automation**
+
+- Automatically identify salesperson and zone.
+- Check existing customer and contact records.
+- Identify potential existing projects.
+- Generate follow-up reminders.
+- Convert qualified leads into enquiries without re-entering data.
+
+## **3. Stage 2 – Lead qualification**
+
+**Module:** Lead Qualification
+
+| Field                      | Requirement |
+| -------------------------- | ----------- |
+| Business requirement       | Mandatory   |
+| Product requirement        | Mandatory   |
+| Project availability       | Mandatory   |
+| Customer type              | Mandatory   |
+| Budget availability        | Optional    |
+| Estimated order value      | Mandatory   |
+| Purchase authority         | Optional    |
+| Expected purchase timeline | Mandatory   |
+| Decision-making process    | Optional    |
+| Competitor involvement     | Optional    |
+| Technical requirement      | Mandatory   |
+| Qualification remarks      | Mandatory   |
+| Qualification status       | Mandatory   |
+
+### **Qualification terminology**
+
+- Qualified
+- Unqualified
+- Hot lead
+- Warm lead
+- Cold lead
+- Nurturing
+- Budget pending
+- Requirement pending
+- Future opportunity
+
+### **Conversion options**
+
+- Convert to enquiry.
+- Link to existing project.
+- Retain for future follow-up.
+- Disqualify with reason.
+
+## **4. Stage 3 – RFQ / Enquiry registration**
+
+**Module:** Enquiry Management
+
+**RFQ:** Request for Quotation.
+
+This is where the actual project-based sales process begins.
+
+### **Enquiry information**
+
+| Field name                | Mandatory     |
+| ------------------------- | ------------- |
+| Enquiry number            | Auto          |
+| Enquiry date              | Yes           |
+| Lead reference            | If applicable |
+| Enquiry received from     | Yes           |
+| Enquiring company         | Yes           |
+| Contact person            | Yes           |
+| End customer              | If known      |
+| Project name              | If known      |
+| Project location          | If known      |
+| Consultant name           | If known      |
+| Contractor name           | If known      |
+| Dealer name               | If applicable |
+| Sales zone                | Auto          |
+| Sales executive           | Auto          |
+| Product category          | Yes           |
+| RFQ reference number      | If available  |
+| Tender reference number   | If available  |
+| Submission deadline       | Yes           |
+| Estimated project value   | Yes           |
+| BOQ attachment            | If available  |
+| Technical specifications  | If available  |
+| Project disclosure status | Yes           |
+| Enquiry remarks           | Yes           |
+
+### **Enquiring party terminology**
+
+- End user
+- Consultant
+- EPC contractor
+- HVAC contractor
+- Dealer
+- Distributor
+- OEM
+- Procurement agency
+- PMC – Project Management Consultant
+- General contractor
+- Other intermediary
+
+### **Project disclosure status**
+
+- Fully disclosed
+- Partially disclosed
+- Confidential
+- Unknown
+- Awaiting confirmation
+
+**Important:** Project name and end-customer name should not be mandatory because intermediaries may deliberately withhold this information.
+
+## **5. Stage 4 – BOQ upload and AI analysis**
+
+**Module:** AI BOQ Intelligence
+
+**BOQ:** Bill of Quantities.
+
+The salesperson uploads the BOQ received from the customer.
+
+### **Document upload fields**
+
+| Field                          | Requirement |
+| ------------------------------ | ----------- |
+| BOQ ID                         | Auto        |
+| Enquiry reference              | Mandatory   |
+| Document name                  | Auto        |
+| Document type                  | Mandatory   |
+| Uploaded by                    | Auto        |
+| Upload date                    | Auto        |
+| Document revision              | Optional    |
+| Customer reference             | Optional    |
+| Confidentiality classification | Mandatory   |
+| AI processing status           | Auto        |
+
+### **Supported documents**
+
+- Excel
+- PDF
+- Word
+- CSV
+- Scanned documents
+- Images
+- Multiple BOQ attachments
+
+### **AI technical extraction fields**
+
+| Technical field        | Example              |
+| ---------------------- | -------------------- |
+| Equipment category     | AHU                  |
+| Equipment description  | Air Handling Unit    |
+| Equipment tag          | AHU-01               |
+| Quantity               | 4                    |
+| Airflow                | 5,000 CFM            |
+| Static pressure        | 75 mm WC             |
+| Motor rating           | 15 HP                |
+| Motor speed            | RPM                  |
+| Material               | GI / MS / SS         |
+| Voltage                | 415 V                |
+| Phase                  | 3 Phase              |
+| Frequency              | 50 Hz                |
+| Efficiency             | Percentage           |
+| Dimensions             | L × W × H            |
+| Filtration requirement | Filter specification |
+| Noise level            | dB                   |
+| Accessories            | As specified         |
+| Drawing reference      | DWG-001              |
+| Tender reference       | TND-001              |
+| Project location       | Pune                 |
+| BOQ revision           | R01                  |
+
+All extracted values should retain their source document, page or worksheet reference.
+
+### **AI processing status**
+
+Uploaded → Queued → Processing → Extracted → Matching → Review Required → Verified.
+
+## **6. Stage 5 – Duplicate project identification**
+
+**Module:** Project Intelligence
+
+This is the most important control for Edgetech.
+
+### **Example business scenario**
+
+North Zone – Sales Executive A
+
+**Project Alpha**
+
+- Customer: ABC Contractor
+- BOQ: 4 AHUs, 5,000 CFM
+
+West Zone – Sales Executive B
+
+**Industrial Expansion**
+
+- Customer: XYZ Consultant
+- BOQ: 4 AHUs, 5,000 CFM
+
+**AI BOQ Matching Engine**
+
+# **94% match**
+
+Illustrative technical similarity
+
+**Existing project identified**
+
+- Project ID: PRJ-000125
+- Primary owner: Sales Executive A
+- Zone: North
+- Status: Quotation submitted
+
+### **Matching parameters**
+
+- Equipment specifications
+- Equipment quantities
+- Airflow capacity
+- Static pressure
+- Motor rating
+- Equipment tag numbers
+- Drawing numbers
+- Tender references
+- Project location
+- Technical descriptions
+- BOQ line-item combinations
+- Historical project aliases
+- Intermediary relationships
+
+### **Duplicate matching result**
+
+| Similarity | Suggested action                                 |
+| ---------- | ------------------------------------------------ |
+| 90–100%    | High-priority verification                       |
+| 75–89%     | Manager review                                   |
+| 50–74%     | Possible duplicate                               |
+| Below 50%  | Normal registration unless other evidence exists |
+
+Thresholds must be configurable and validated against historical BOQs. Similar equipment alone does not prove that projects are identical.
+
+### **Duplicate alert fields**
+
+- Match ID
+- New enquiry ID
+- Existing project ID
+- Similarity percentage
+- Matching evidence
+- Conflicting evidence
+- Missing information
+- Existing project owner
+- Existing zone
+- Existing project status
+- Verification status
+- Reviewing manager
+- Decision remarks
+- Decision date
+
+### **System action**
+
+When a potential duplicate is identified:
+
+1. Notify the existing project owner.
+2. Notify the regional sales manager.
+3. Notify the national sales head for cross-zone conflicts.
+4. Display the existing assigned salesperson.
+5. Hold independent quotation release until verification.
+6. Allow the new enquiry to remain registered.
+7. Provide a side-by-side BOQ comparison.
+
+## **7. Stage 6 – Project registration and ownership**
+
+**Module:** Central Project Master
+
+Every verified project should have one unique project ID.
+
+### **Project master fields**
+
+| Field                       | Mandatory                   |
+| --------------------------- | --------------------------- |
+| Project ID                  | Auto                        |
+| Project name                | Yes, temporary name allowed |
+| Alternative project names   | No                          |
+| End customer                | If known                    |
+| Project location            | If known                    |
+| Industry                    | Yes                         |
+| Project type                | Yes                         |
+| Project phase               | Yes                         |
+| Primary sales owner         | Yes after allocation        |
+| Assigned zone               | Yes                         |
+| Supporting sales executives | No                          |
+| Consultant                  | No                          |
+| Contractor                  | No                          |
+| Dealer                      | No                          |
+| Estimated project value     | Yes                         |
+| Expected closure date       | Yes                         |
+| Linked BOQs                 | System                      |
+| Linked enquiries            | System                      |
+| Ownership status            | System                      |
+| Project status              | Yes                         |
+
+### **Project ownership rules**
+
+New project
+
+Manager allocates to appropriate salesperson.
+
+Existing assigned project
+
+Display existing owner and link new enquiry after verification.
+
+Existing unassigned project
+
+Allow authorized manager allocation.
+
+Cross-zone ownership conflict
+
+Escalate to National Sales Head.
+
+Different contractor, same project
+
+Link contractor to existing project.
+
+Incorrect AI match
+
+Manager can approve separate project.
+
+### **Ownership terminology**
+
+- Primary Project Owner
+- Supporting Sales Executive
+- Lead Originator
+- Regional Sales Manager
+- National Sales Head
+- Project Allocation
+- Ownership Transfer
+- Ownership Dispute
+- Project Collaboration
+- Sales Contribution
+
+### **Project allocation fields**
+
+- Project ID
+- Current owner
+- Proposed owner
+- Current zone
+- Proposed zone
+- Allocation reason
+- Approval authority
+- Approval status
+- Effective date
+- Approval remarks
+
+**Business rule:** One project must have only one active primary owner, but multiple supporting sales executives and customer enquiries can be linked.
+
+## **8. Stage 7 – Opportunity management**
+
+**Module:** Sales Opportunity
+
+An approved project can have one or more commercial opportunities, depending on the customer, contractor or package.
+
+### **Required fields**
+
+- Opportunity ID
+- Project ID
+- Enquiry ID
+- Opportunity name
+- Customer
+- Primary sales owner
+- Sales zone
+- Product category
+- Estimated opportunity value
+- Expected order date
+- Probability of closure
+- Competitor details
+- Customer budget
+- Decision-maker
+- Purchase process
+- Technical status
+- Commercial status
+- Next action
+- Next follow-up date
+- Opportunity stage
+- Risk level
+
+### **Opportunity sales pipeline**
+
+Qualification
+
+**10%**
+
+Requirement Analysis
+
+**20%**
+
+Technical Evaluation
+
+**35%**
+
+Costing & Estimation
+
+**45%**
+
+Quotation Submitted
+
+**60%**
+
+Commercial Negotiation
+
+**75%**
+
+Finalization / LOI
+
+**90%**
+
+Order Won
+
+**100%**
+
+Suggested configurable probability by stage.
+
+### **Opportunity closure status**
+
+- Won
+- Lost
+- On hold
+- Cancelled
+- Deferred
+- Dropped
+- No decision
+
+## **9. Stage 8 – Technical evaluation**
+
+**Module:** Technical Evaluation / Engineering
+
+**Responsible department:** Engineering / Design Team.
+
+### **Required fields**
+
+- Technical evaluation ID
+- Project ID
+- Opportunity ID
+- BOQ revision
+- Assigned engineer
+- Assignment date
+- Expected completion date
+- Customer specification
+- Proposed equipment
+- Proposed model
+- Equipment selection
+- Technical compliance
+- Technical deviations
+- Drawing requirement
+- Design calculation reference
+- Engineering remarks
+- Approval status
+- Approved by
+- Approval date
+
+### **Technical compliance matrix**
+
+| Parameter | Customer requirement | Proposed  | Status    |
+| --------- | -------------------- | --------- | --------- |
+| Airflow   | 5,000 CFM            | 5,000 CFM | Compliant |
+| Pressure  | 75 mm WC             | 75 mm WC  | Compliant |
+| Motor     | 15 HP                | 15 HP     | Compliant |
+| Material  | SS 304               | GI        | Deviation |
+| Quantity  | 4                    | 4         | Compliant |
+
+### **Technical terminology**
+
+- Technical specification
+- Technical compliance
+- Technical deviation
+- Equipment selection
+- Design basis
+- Datasheet
+- GA drawing – General Arrangement
+- Technical submittal
+- Engineering clearance
+- Design approval
+- Technical clarification
+- TQ – Technical Query
+
+### **Technical status**
+
+Pending → Assigned → Under Evaluation → Clarification Required → Approved / Rejected.
+
+## **10. Stage 9 – Costing and estimation**
+
+**Module:** Costing & Estimation
+
+### **Costing header fields**
+
+- Costing ID
+- Project ID
+- Opportunity ID
+- BOQ version
+- Costing revision
+- Costing date
+- Costing executive
+- Currency
+- Estimated cost
+- Target margin
+- Proposed selling price
+- Approval status
+
+### **Costing line-item fields**
+
+| Field              | Description               |
+| ------------------ | ------------------------- |
+| Item code          | ERP product reference     |
+| Item description   | Equipment description     |
+| Quantity           | Required quantity         |
+| Material cost      | Raw material              |
+| Bought-out cost    | Purchased components      |
+| Labour cost        | Manufacturing labour      |
+| Overhead           | Manufacturing overhead    |
+| Engineering cost   | Design cost               |
+| Packing cost       | Packing and handling      |
+| Freight            | Transportation            |
+| Installation       | Site installation         |
+| Commissioning      | Testing and commissioning |
+| Warranty provision | Warranty cost             |
+| Total cost         | Calculated                |
+| Margin             | Percentage                |
+| Selling price      | Calculated                |
+
+### **Costing calculation example**
+
+## **Project cost estimation**
+
+Material cost
+
+**₹4,50,000**
+
+Bought-out components
+
+**₹1,80,000**
+
+Labour
+
+**₹75,000**
+
+Overhead
+
+**₹50,000**
+
+Freight & installation
+
+**₹45,000**
+
+Total cost
+
+**₹8,00,000**
+
+Gross margin
+
+**20%**
+
+Proposed selling price before GST
+
+# **₹10,00,000**
+
+Illustrative costing
+
+### **Costing terminology**
+
+- Standard cost
+- Actual cost
+- Estimated cost
+- Material cost
+- Conversion cost
+- Direct cost
+- Indirect cost
+- Gross margin
+- Markup
+- Contribution margin
+- Floor price
+- Target selling price
+- Transfer price
+- Commercial discount
+
+Costing and margins should be restricted to authorized users.
+
+## **11. Stage 10 – Commercial approval**
+
+**Module:** Commercial Approval
+
+### **Required fields**
+
+- Approval request ID
+- Project ID
+- Quotation reference
+- Total estimated cost
+- Proposed selling price
+- Discount percentage
+- Gross margin percentage
+- Payment terms
+- Credit period
+- Delivery commitment
+- Warranty commitment
+- Special commercial terms
+- Approver
+- Approval level
+- Approval remarks
+- Approval date
+
+### **Suggested approval matrix**
+
+| Condition            | Approver            |
+| -------------------- | ------------------- |
+| Standard pricing     | Sales Manager       |
+| Additional discount  | Regional Sales Head |
+| Below minimum margin | Management          |
+| Extended credit      | Finance Head        |
+| Special warranty     | Management          |
+| Technical deviation  | Engineering Head    |
+| Cross-zone quotation | National Sales Head |
+
+All approval limits should be configurable.
+
+## **12. Stage 11 – Quotation management**
+
+**Module:** Quotation
+
+### **Quotation header fields**
+
+| Field              | Mandatory     |
+| ------------------ | ------------- |
+| Quotation number   | Auto          |
+| Quotation date     | Yes           |
+| Revision number    | Auto          |
+| Project ID         | Yes           |
+| Opportunity ID     | Yes           |
+| Customer           | Yes           |
+| Billing address    | Yes           |
+| Shipping address   | Yes           |
+| GSTIN              | If applicable |
+| Contact person     | Yes           |
+| Sales executive    | Auto          |
+| BOQ revision       | Yes           |
+| Currency           | Yes           |
+| Validity date      | Yes           |
+| Delivery period    | Yes           |
+| Payment terms      | Yes           |
+| Warranty terms     | Yes           |
+| Freight terms      | Yes           |
+| Installation terms | If applicable |
+| Commercial terms   | Yes           |
+| Technical terms    | Yes           |
+
+### **Quotation line-item fields**
+
+- Line number
+- Product code
+- Equipment description
+- Equipment tag
+- Technical specification
+- Quantity
+- UOM
+- Unit price
+- Discount
+- Taxable value
+- GST rate
+- GST amount
+- Total amount
+- Delivery schedule
+
+### **Quotation types**
+
+- Budgetary offer
+- Technical offer
+- Commercial offer
+- Techno-commercial offer
+- Revised offer
+- Final offer
+- Spare parts offer
+- Service offer
+- AMC offer
+
+### **Quotation status**
+
+Draft → Pending Approval → Approved → Submitted → Under Discussion → Revised → Accepted / Rejected / Expired.
+
+### **Quotation numbering**
+
+`EDGE/NORTH/2026-27/QTN/000125/R00`
+
+Maintain all revisions without overwriting earlier quotations.
+
+## **13. Stage 12 – Follow-up and negotiation**
+
+**Module:** Sales Activities
+
+### **Activity fields**
+
+- Activity ID
+- Project ID
+- Opportunity ID
+- Customer
+- Contact person
+- Activity type
+- Activity date
+- Sales executive
+- Discussion details
+- Customer feedback
+- Competitor information
+- Commercial feedback
+- Technical feedback
+- Next action
+- Next follow-up date
+- Expected closure date
+- Activity outcome
+- Supporting documents
+
+### **Activity types**
+
+- Call
+- Email
+- Customer meeting
+- Site visit
+- Consultant meeting
+- Technical discussion
+- Commercial negotiation
+- Price negotiation
+- Product presentation
+- Quotation follow-up
+- PO follow-up
+
+### **Negotiation terminology**
+
+- TNC – Technical and Commercial
+- TBE – Technical Bid Evaluation
+- CBE – Commercial Bid Evaluation
+- BAFO – Best and Final Offer
+- L1 – Lowest bidder, where applicable
+- LOI – Letter of Intent
+- LOA – Letter of Award
+- PO – Purchase Order
+- WO – Work Order
+
+### **Negotiation status**
+
+- Technical discussion
+- Commercial discussion
+- Price negotiation
+- Final negotiation
+- Management approval pending
+- Customer approval pending
+- Awaiting PO
+- Order confirmed
+- Lost to competitor
+
+## **14. Stage 13 – Purchase order receipt**
+
+**Module:** Customer PO Management
+
+### **Required fields**
+
+- Customer PO number
+- Customer PO date
+- PO received date
+- Project ID
+- Opportunity ID
+- Approved quotation reference
+- Customer name
+- Billing address
+- Shipping address
+- PO value
+- GST amount
+- Total order value
+- Payment terms
+- Advance payment
+- Delivery schedule
+- Warranty terms
+- LD clause, if applicable
+- Retention amount, if applicable
+- Installation requirement
+- Special conditions
+- PO attachment
+- Verification status
+
+### **PO verification**
+
+The system should compare the customer PO against the approved quotation.
+
+| Parameter     | Quotation | PO        | Result    |
+| ------------- | --------- | --------- | --------- |
+| Quantity      | 4         | 4         | Match     |
+| Order value   | ₹10 lakh  | ₹9.5 lakh | Deviation |
+| Payment terms | 30 days   | 60 days   | Deviation |
+| Delivery      | 8 weeks   | 8 weeks   | Match     |
+| Warranty      | 12 months | 12 months | Match     |
+
+Any commercial or technical deviation should require approval before order booking.
+
+### **PO status**
+
+Received → Under Verification → Deviation Identified → Approved → Order Booked.
+
+## **15. Stage 14 – Sales order booking**
+
+**Module:** Sales Order
+
+### **Required fields**
+
+- Sales order number
+- Order booking date
+- Project ID
+- Opportunity ID
+- Customer PO reference
+- Quotation reference
+- Customer code
+- Sales zone
+- Sales owner
+- Product details
+- Order quantity
+- Order value
+- Tax value
+- Total order value
+- Payment schedule
+- Delivery schedule
+- Manufacturing requirement
+- Installation requirement
+- Warranty terms
+- Order approval status
+- ERP sales order number
+
+### **Sales order status**
+
+Draft → Pending Approval → Approved → Sent to ERP → In Execution → Partially Delivered → Completed / Cancelled.
+
+### **ERP integration**
+
+CRM should transfer the approved sales order to ERP for:
+
+- BOM creation
+- Material planning
+- Procurement
+- Production planning
+- Manufacturing
+- Quality inspection
+- Inventory allocation
+- Dispatch
+- Invoicing
+- Payment tracking
+
+## **16. Stage 15 – Order execution**
+
+**Module:** Project Execution Tracking
+
+**Responsible system:** ERP, with status visibility in CRM.
+
+### **Required fields**
+
+- Sales order number
+- Project ID
+- Production order number
+- BOM reference
+- Material planning status
+- Procurement status
+- Manufacturing status
+- Planned start date
+- Planned completion date
+- Actual completion date
+- Production progress
+- Delay reason
+- Revised delivery date
+- Responsible department
+
+### **Execution terminology**
+
+- BOM – Bill of Materials
+- MRP – Material Requirements Planning
+- PR – Purchase Requisition
+- PO – Purchase Order
+- WO – Work Order
+- Production Order
+- WIP – Work in Progress
+- BOP – Bill of Process
+- Material shortage
+- Production clearance
+
+### **Execution status**
+
+Order Released → Engineering → Material Planning → Procurement → Production → Quality → Ready for Dispatch.
+
+## **17. Stage 16 – Quality and dispatch**
+
+**Module:** Quality & Dispatch Tracking
+
+### **Quality fields**
+
+- Inspection reference
+- Sales order
+- Equipment tag
+- Inspection date
+- Inspection type
+- Inspection result
+- Quality remarks
+- NCR reference
+- Corrective action
+- Inspection approval
+- Inspection certificate
+
+### **Dispatch fields**
+
+- Dispatch number
+- Sales order
+- Delivery challan
+- Dispatch date
+- Transporter
+- Vehicle number
+- LR number
+- E-way bill reference
+- Dispatch quantity
+- Delivery address
+- Expected delivery date
+- Actual delivery date
+- POD attachment
+- Dispatch status
+
+### **Terminology**
+
+- QC – Quality Control
+- QA – Quality Assurance
+- FAT – Factory Acceptance Test
+- ITP – Inspection and Test Plan
+- NCR – Non-Conformance Report
+- MTC – Material Test Certificate
+- LR – Lorry Receipt
+- POD – Proof of Delivery
+- DC – Delivery Challan
+
+## **18. Stage 17 – Installation and commissioning**
+
+**Module:** Site Execution
+
+### **Required fields**
+
+- Installation ID
+- Project ID
+- Sales order
+- Customer site
+- Equipment details
+- Equipment serial number
+- Site contact
+- Installation engineer
+- Site readiness status
+- Planned installation date
+- Actual installation date
+- Commissioning date
+- Testing status
+- Installation checklist
+- Pending issues
+- Customer acceptance
+- Completion certificate
+- Site photographs
+- Installation remarks
+
+### **Terminology**
+
+- Site readiness
+- Installation
+- Erection
+- Commissioning
+- SAT – Site Acceptance Test
+- Punch list
+- Snag list
+- Trial run
+- Performance testing
+- Handover
+- Customer acceptance
+
+### **Status**
+
+Pending → Site Readiness → Installation Scheduled → Installation in Progress → Testing → Commissioned → Customer Accepted.
+
+## **19. Stage 18 – Invoicing and payment collection**
+
+**Module:** Commercial Collection Tracking
+
+### **Required fields**
+
+- Invoice number
+- Invoice date
+- Sales order
+- Project ID
+- Invoice value
+- GST amount
+- Total invoice amount
+- Payment due date
+- Payment received
+- Receipt date
+- Outstanding amount
+- Retention amount
+- TDS amount
+- Credit note amount
+- Collection owner
+- Payment status
+- Follow-up remarks
+
+### **Payment terminology**
+
+- Advance payment
+- Proforma invoice
+- Tax invoice
+- Milestone billing
+- Progressive billing
+- Credit period
+- Outstanding receivable
+- Retention money
+- Debit note
+- Credit note
+- Payment reconciliation
+
+### **Payment status**
+
+Pending → Partially Paid → Fully Paid → Overdue → Disputed.
+
+## **20. Stage 19 – Warranty and AMC**
+
+**Module:** After-Sales Service
+
+### **Warranty fields**
+
+- Warranty ID
+- Project ID
+- Customer
+- Equipment serial number
+- Equipment model
+- Installation date
+- Commissioning date
+- Warranty start date
+- Warranty end date
+- Warranty coverage
+- Warranty conditions
+- Service history
+
+### **Service request fields**
+
+- Service ticket ID
+- Customer
+- Project ID
+- Equipment reference
+- Complaint date
+- Complaint description
+- Priority
+- Assigned engineer
+- Warranty status
+- Visit date
+- Resolution details
+- Spare parts used
+- Service charges
+- Customer feedback
+- Closure date
+
+### **AMC fields**
+
+- AMC contract number
+- Customer
+- Project ID
+- Equipment coverage
+- Contract start date
+- Contract end date
+- Contract value
+- Service frequency
+- Scheduled visits
+- Completed visits
+- Renewal date
+- Renewal opportunity
+
+### **Terminology**
+
+- AMC – Annual Maintenance Contract
+- CMC – Comprehensive Maintenance Contract
+- PM – Preventive Maintenance
+- Breakdown maintenance
+- Corrective maintenance
+- Service Level Agreement (SLA)
+- Warranty claim
+- Installed base
+- Spare parts
+- Contract renewal
+
+## **21. Stage 20 – Project closure**
+
+**Module:** Project Closure
+
+### **Closure fields**
+
+- Project ID
+- Final order value
+- Final invoiced value
+- Final payment received
+- Outstanding amount
+- Actual project completion date
+- Installation completion
+- Customer acceptance
+- Warranty activation
+- AMC opportunity
+- Final margin
+- Closure remarks
+- Closure approval
+- Closed by
+- Closure date
+
+### **Project closure status**
+
+- Successfully completed
+- Commercially closed
+- Operationally closed
+- Warranty active
+- Lost
+- Cancelled
+- Abandoned
+- On hold
+
+A project may be operationally completed while payment or warranty obligations remain active. These statuses should be tracked separately.
+
+# **22. CRM terminology – Standard naming convention**
+
+Use the following terminology consistently throughout the application.
+
+| Terminology          | Meaning                          |
+| -------------------- | -------------------------------- |
+| Lead                 | Potential business requirement   |
+| Enquiry              | Customer requirement received    |
+| RFQ                  | Request for Quotation            |
+| BOQ                  | Bill of Quantities               |
+| Project              | Central actual business project  |
+| Opportunity          | Potential commercial sale        |
+| Project Owner        | Primary responsible salesperson  |
+| Intermediary         | Dealer, consultant or contractor |
+| Technical Evaluation | Engineering assessment           |
+| Estimation           | Estimated project cost           |
+| Costing              | Internal cost calculation        |
+| Quotation            | Commercial offer to customer     |
+| Revision             | Updated document version         |
+| Negotiation          | Commercial discussion            |
+| LOI                  | Letter of Intent                 |
+| PO                   | Purchase Order from customer     |
+| SO                   | Sales Order                      |
+| BOM                  | Bill of Materials                |
+| WO                   | Work Order                       |
+| MRP                  | Material Requirements Planning   |
+| Dispatch             | Equipment shipment               |
+| Commissioning        | Equipment operational validation |
+| Warranty             | Product warranty coverage        |
+| AMC                  | Annual Maintenance Contract      |
+| Sales Forecast       | Expected future sales            |
+| Order Booking        | Confirmed customer order         |
+| Revenue              | Recognized sales revenue         |
+| Receivable           | Outstanding customer payment     |
+
+# **23. Unique document numbering**
+
+| Document             | Suggested numbering |
+| -------------------- | ------------------- |
+| Lead                 | `LD-000001`         |
+| Enquiry              | `ENQ-000001`        |
+| Project              | `PRJ-000001`        |
+| BOQ                  | `BOQ-000001`        |
+| Opportunity          | `OPP-000001`        |
+| Technical evaluation | `TEC-000001`        |
+| Costing              | `CST-000001`        |
+| Quotation            | `QTN-000001`        |
+| Quotation revision   | `QTN-000001-R01`    |
+| Approval             | `APR-000001`        |
+| Sales order          | `SO-000001`         |
+| Installation         | `INS-000001`        |
+| Service ticket       | `SRV-000001`        |
+| AMC                  | `AMC-000001`        |
+
+Numbering should be configurable by financial year, zone and document type.
+
+# **24. Master data required**
+
+### **Sales masters**
+
+- Sales zone
+- Territory
+- Branch
+- Sales team
+- Sales executive
+- Sales manager
+- Customer
+- Customer contact
+- Dealer
+- Consultant
+- Contractor
+- EPC company
+- Industry
+- Lead source
+- Lead status
+- Opportunity stage
+- Lost reason
+- Competitor
+
+### **Product and technical masters**
+
+- Product category
+- Product group
+- Product model
+- Equipment type
+- Technical parameter
+- Unit of measurement
+- Material specification
+- Equipment accessory
+- Technical standard
+- Product terminology
+- BOQ classification
+
+### **Commercial masters**
+
+- Currency
+- GST rate
+- Payment terms
+- Delivery terms
+- Warranty terms
+- Freight terms
+- Discount policy
+- Margin policy
+- Approval matrix
+- Quotation terms and conditions
+
+### **AI configuration masters**
+
+- Technical synonyms
+- Unit conversion
+- Matching parameters
+- Matching weights
+- Similarity thresholds
+- Project aliases
+- Document classification
+- AI extraction templates
+
+# **25. Project relationship structure**
+
+**Central Project Master**
+
+One unique project
+
+**Multiple enquiries**
+
+Different zones
+
+**Multiple intermediaries**
+
+Dealers / consultants
+
+**Multiple BOQs**
+
+Versions and revisions
+
+**Multiple opportunities**
+
+Customer / package
+
+**Multiple quotations**
+
+Approved offers
+
+**Multiple activities**
+
+Follow-ups and visits
+
+**Sales orders**
+
+Confirmed packages
+
+**Service contracts**
+
+Warranty / AMC
+
+This structure is essential because a single project may generate several enquiries, BOQs, quotations and orders.
+
+# **26. Sales management dashboard**
+
+### **Sales executive dashboard**
+
+Illustrative dashboard
+
+New leads
+
+# **24**
+
+Active projects
+
+# **18**
+
+Open opportunities
+
+# **32**
+
+Pipeline value
+
+# **₹4.8 Cr**
+
+Pending quotations
+
+# **8**
+
+Today's follow-ups
+
+# **6**
+
+Duplicate alerts
+
+# **4**
+
+Orders booked
+
+# **₹1.2 Cr**
+
+### **Regional sales manager dashboard**
+
+- Zone-wise target
+- Sales executive performance
+- Lead conversion
+- Active projects
+- Pending allocations
+- Duplicate project alerts
+- Quotation conversion
+- Order booking
+- Expected closure
+- Overdue follow-ups
+- Pending approvals
+- Sales forecast
+
+### **National sales head dashboard**
+
+- National sales target
+- Zone-wise order booking
+- Revenue
+- Gross margin
+- Sales pipeline
+- Weighted pipeline
+- Project ownership disputes
+- Cross-zone enquiries
+- Product-wise performance
+- Customer-wise performance
+- Industry-wise performance
+- Win/loss analysis
+- Outstanding receivables
+- Order execution status
+
+# **27. Win/loss management**
+
+Whenever an opportunity is closed, capture the reason.
+
+### **Win reason**
+
+- Competitive pricing
+- Technical compliance
+- Product quality
+- Existing relationship
+- Delivery commitment
+- Commercial terms
+- Consultant recommendation
+- Service capability
+- Product performance
+
+### **Loss reason**
+
+- High price
+- Technical rejection
+- Delivery timeline
+- Competitor relationship
+- Project cancelled
+- Budget unavailable
+- Payment terms
+- Customer selected alternate product
+- Project postponed
+- No response
+- Internal ownership issue
+
+### **Mandatory closure fields**
+
+- Closure status
+- Closure date
+- Final opportunity value
+- Winning competitor
+- Competitor price, if known
+- Win/loss reason
+- Management remarks
+- Future opportunity
+- Next follow-up date
+
+# **28. Recommended CRM menu structure**
+
+Dashboard
+
+Lead Management
+
+Enquiry / RFQ
+
+AI BOQ Intelligence
+
+Project Master
+
+Project Allocation
+
+Opportunity Management
+
+Technical Evaluation
+
+Costing & Estimation
+
+Quotation Management
+
+Commercial Approvals
+
+Sales Activities
+
+Customer PO
+
+Sales Orders
+
+Order Execution
+
+Quality & Dispatch
+
+Installation & Commissioning
+
+Invoice & Collection
+
+Warranty & Service
+
+AMC Management
+
+Sales Target & Incentives
+
+Reports & Analytics
+
+Master Data
+
+Administration
+
+# **29. Mandatory business controls**
+
+1. Centralized project database across all zones.
+2. AI BOQ comparison before project allocation.
+3. Single primary owner for every confirmed project.
+4. Multiple enquiries against the same project.
+5. Multiple intermediary mapping.
+6. Cross-zone duplicate alerts.
+7. Management-controlled ownership transfer.
+8. No unauthorized competing quotation.
+9. Restricted costing and margin visibility.
+10. BOQ and quotation revision history.
+11. Backend-enforced approval rules.
+12. Mandatory PO versus quotation validation.
+13. ERP integration without duplicate orders.
+14. Complete transaction audit trail.
+15. Management override with mandatory justification.
+16. AI must not automatically merge projects or transfer ownership.
+17. Historical project matching, including closed projects.
+18. Manual verification when AI processing fails.
+
+# **30. Recommended final process for Edgetech**
+
+**Sales**
+
+Lead → Qualification → RFQ
+
+**AI Project Intelligence**
+
+BOQ Upload → AI Analysis → Duplicate Check
+
+**Project Governance**
+
+Project Registration → Ownership → Allocation
+
+**Pre-Sales**
+
+Opportunity → Technical Evaluation → Costing
+
+**Commercial**
+
+Approval → Quotation → Negotiation
+
+**Order Booking**
+
+Customer PO → Verification → Sales Order
+
+**ERP Execution**
+
+Planning → Procurement → Production → Quality
+
+**Delivery**
+
+Dispatch → Installation → Commissioning
+
+**Finance**
+
+Invoicing → Collection → Reconciliation
+
+**After-Sales**
+
+Warranty → Service → AMC → Closure
+
+**Recommended product positioning:**
+
+**Coreenact – AI-Powered Project Sales & CRM Management for Edgetech Air Systems.**
+
+The core differentiator should be the combination of AI-powered BOQ identification, centralized project ownership, zone-wise sales governance, technical-commercial quotation management and complete ERP-connected order execution.

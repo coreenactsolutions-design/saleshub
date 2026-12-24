@@ -33,10 +33,14 @@ const PIPELINE_STAGES = [
   { key: 'budget_pending', label: 'Budget Pending' },
 ];
 
-export default function EdgetechProjectsAndZones() {
+export default function EdgetechProjectsAndZones({
+  initialTab = 'projects',
+}: {
+  initialTab?: 'projects' | 'enquiries' | 'zones' | 'intermediaries';
+}) {
   const qc = useQueryClient();
   const { push } = useToast();
-  const [tab, setTab] = useState<'projects' | 'enquiries' | 'zones' | 'intermediaries'>('projects');
+  const [tab, setTab] = useState<'projects' | 'enquiries' | 'zones' | 'intermediaries'>(initialTab);
 
   // Modals
   const [aliasProject, setAliasProject] = useState<any>(null);

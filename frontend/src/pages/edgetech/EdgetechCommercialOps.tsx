@@ -16,11 +16,17 @@ import { api } from '@/lib/api';
 import { inr, inrShort } from '@/lib/format';
 import { Modal, Spinner, useToast } from '@/components/ui/Primitives';
 
-export default function EdgetechCommercialOps({ initialSection = 'commercial' }: { initialSection?: 'commercial' | 'operations' }) {
+export default function EdgetechCommercialOps({
+  initialSection = 'commercial',
+  initialTab,
+}: {
+  initialSection?: 'commercial' | 'operations';
+  initialTab?: 'tech' | 'costing' | 'quotes' | 'approvals' | 'erp' | 'service' | 'credits';
+}) {
   const qc = useQueryClient();
   const { push } = useToast();
   const [tab, setTab] = useState<'tech' | 'costing' | 'quotes' | 'approvals' | 'erp' | 'service' | 'credits'>(
-    initialSection === 'operations' ? 'erp' : 'quotes',
+    initialTab ?? (initialSection === 'operations' ? 'erp' : 'quotes'),
   );
 
   // Costing calculator state

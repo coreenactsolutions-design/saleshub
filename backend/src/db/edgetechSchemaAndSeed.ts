@@ -9,6 +9,10 @@ import {
   generateBoqFingerprints,
   type ParsedBoqItem,
 } from '../core/edgetechBoqEngine';
+import {
+  applyProjectFlowLifecycleSchema,
+  seedEdgetechLifecycleExtras,
+} from './projectFlowSchema';
 
 function sid(namespace: string, key: string): string {
   const hex = crypto
@@ -627,8 +631,25 @@ async function ensureEdgetechPlatformAdmin(db: DbRunner, tenantId: string): Prom
   ).catch(() => undefined);
 }
 
+async function ensureEdgetechProjectFlowModule(db: DbRunner, tenantId: string): Promise<void> {
+  await db.query(
+    `UPDATE tenants
+        SET settings = jsonb_set(
+          jsonb_set(COALESCE(settings, '{}'::jsonb), '{features,edgetech_suite}', 'true'::jsonb, true),
+          '{features,project_flow}', 'true'::jsonb, true
+        )
+      WHERE id = $1`,
+    [tenantId],
+  ).catch(() => undefined);
+  await db.query(
+    `UPDATE subscriptions SET modules = ARRAY['project_flow']::text[] WHERE tenant_id = $1`,
+    [tenantId],
+  ).catch(() => undefined);
+}
+
 export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
   await applyEdgetechSchema(db);
+  await applyProjectFlowLifecycleSchema(db);
 
   const existing = await db.query<{ id: string }>(
     'SELECT id FROM tenants WHERE code = $1 LIMIT 1',
@@ -636,13 +657,7 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
   );
   if (existing.rows[0]?.id) {
     const tid = existing.rows[0].id;
-    // Make sure feature flag is always enabled for EDG
-    await db.query(
-      `UPDATE tenants
-          SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{features,edgetech_suite}', 'true'::jsonb, true)
-        WHERE id = $1 AND COALESCE((settings->'features'->>'edgetech_suite')::boolean, false) = false`,
-      [tid],
-    ).catch(() => undefined);
+    await ensureEdgetechProjectFlowModule(db, tid);
     // Always ensure shalv@coreenact.com is linked as EDG's Platform Administrator
     await ensureEdgetechPlatformAdmin(db, tid);
     const adminCheck = await db.query<{ c: number }>(
@@ -656,6 +671,35 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
       [tid],
     );
     if ((adminCheck.rows[0]?.c ?? 0) > 0 && (prjCheck.rows[0]?.c ?? 0) > 0) {
+      const userRows = await db.query<{ email: string; id: string }>(
+        `SELECT u.email, u.id FROM tenant_users tu JOIN users u ON u.id = tu.user_id WHERE tu.tenant_id = $1`,
+        [tid],
+      );
+      const uByEmail = new Map(userRows.rows.map((r) => [r.email.toLowerCase(), r.id]));
+      const prjRows = await db.query<{ project_code: string; id: string }>(
+        `SELECT project_code, id FROM edg_projects WHERE tenant_id = $1`,
+        [tid],
+      );
+      const pByCode = new Map(prjRows.rows.map((r) => [r.project_code, r.id]));
+      const qtRow = await db.query<{ id: string }>(
+        `SELECT id FROM edg_quotations WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
+        [tid],
+      );
+      if (pByCode.get('PRJ-000125') && qtRow.rows[0]?.id) {
+        await seedEdgetechLifecycleExtras(db, tid, {
+          userIds: {
+            sales_north: uByEmail.get('sales.north@edgetech.in') ?? '',
+            sales_west: uByEmail.get('sales.west@edgetech.in') ?? '',
+            rsm_north: uByEmail.get('rsm.north@edgetech.in') ?? '',
+            rsm_west: uByEmail.get('rsm.west@edgetech.in') ?? '',
+          },
+          prj125: pByCode.get('PRJ-000125')!,
+          prj126: pByCode.get('PRJ-000126') ?? pByCode.get('PRJ-000125')!,
+          prj127: pByCode.get('PRJ-000127') ?? pByCode.get('PRJ-000125')!,
+          prj128: pByCode.get('PRJ-000128') ?? pByCode.get('PRJ-000125')!,
+          qt125: qtRow.rows[0].id,
+        });
+      }
       return;
     }
   }
@@ -795,13 +839,14 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
     );
   }
 
-  // Enterprise subscription for Edgetech
+  // Enterprise subscription for Edgetech — strictly scoped to dedicated "project_flow" module
   await db.query(
     `INSERT INTO subscriptions (id, tenant_id, plan, modules, seats, seats_used, mrr, status, renews_on)
-     VALUES ($1,$2,'enterprise',$3,50,$4,145000,'active',$5)
+     VALUES ($1,$2,'enterprise',ARRAY['project_flow']::text[],50,$3,145000,'active',$4)
      ON CONFLICT DO NOTHING`,
-    [sid('sub', EDGETECH_TENANT_CODE), tenantId, MODULE_ENTITLEMENTS, users.length, daysAhead(320)],
+    [sid('sub', EDGETECH_TENANT_CODE), tenantId, users.length, daysAhead(320)],
   );
+  await ensureEdgetechProjectFlowModule(db, tenantId);
 
   // Ensure shalv@coreenact.com is linked as Platform Administrator (Super Admin) on EDG
   await ensureEdgetechPlatformAdmin(db, tenantId);
@@ -1212,5 +1257,15 @@ export async function ensureEdgetechTenantSeeded(db: DbRunner): Promise<void> {
     );
   }
 
-  console.log('[db] Edgetech Air Systems (EDG) tenant & full AI BOQ intelligence suite ready.');
+  // Seed full 20-stage lifecycle extras (Leads, Opportunities, Customer PO, Execution, QC/Dispatch, Invoices, Closure, Targets, Masters)
+  await seedEdgetechLifecycleExtras(db, tenantId, {
+    userIds,
+    prj125,
+    prj126,
+    prj127,
+    prj128,
+    qt125,
+  });
+
+  console.log('[db] Edgetech Air Systems (EDG) tenant & full Project Flow lifecycle ready.');
 }
