@@ -817,6 +817,35 @@ function splitFullName(fullName: string): { first: string; middle: string | null
 }
 
 /**
+ * Helper to execute a batched multi-row INSERT with explicit placeholders.
+ */
+async function batchInsert(
+  db: DbRunner,
+  prefix: string,
+  rowValues: unknown[][],
+  columnCasts: string[] = [],
+  suffix = '',
+  chunkSize = 150,
+): Promise<void> {
+  if (!rowValues.length) return;
+  const colCount = rowValues[0].length;
+  for (let i = 0; i < rowValues.length; i += chunkSize) {
+    const chunk = rowValues.slice(i, i + chunkSize);
+    const params: unknown[] = [];
+    const tuples: string[] = [];
+    for (const row of chunk) {
+      const placeholders: string[] = [];
+      for (let c = 0; c < colCount; c++) {
+        params.push(row[c]);
+        placeholders.push(`$${params.length}${columnCasts[c] ?? ''}`);
+      }
+      tuples.push(`(${placeholders.join(',')})`);
+    }
+    await db.query(`${prefix} VALUES ${tuples.join(',')} ${suffix}`, params);
+  }
+}
+
+/**
  * Default-deny initializer for new custom roles:
  * Every module action and every master action starts FALSE until Company Admin explicitly grants it.
  * Only system wildcard (`*`) admin bootstrap roles receive full permissions.
@@ -831,42 +860,53 @@ export async function initializeBlankRoleMatrix(
   const masters = await db.query<{ master_key: string; available_actions: string[] } & QueryResultRow>(
     `SELECT master_key, available_actions FROM rbac_master_registry WHERE is_active = true`,
   );
+  const scope = grantAll ? 'company' : defaultScope;
+
+  const masterRows: unknown[][] = [];
   for (const m of masters.rows) {
     const actions = Array.isArray(m.available_actions) && m.available_actions.length
       ? m.available_actions
       : MASTER_ACTIONS;
     for (const action of actions) {
-      await db.query(
-        `INSERT INTO rbac_master_permissions (tenant_id, role_id, master_key, action_key, allowed, data_scope, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
-         ON CONFLICT (tenant_id, role_id, master_key, action_key) DO NOTHING`,
-        [tenantId, roleId, m.master_key, action, grantAll, grantAll ? 'company' : defaultScope],
-      );
+      masterRows.push([tenantId, roleId, m.master_key, action, grantAll, scope]);
     }
   }
+  await batchInsert(
+    db,
+    `INSERT INTO rbac_master_permissions (tenant_id, role_id, master_key, action_key, allowed, data_scope)`,
+    masterRows,
+    ['', '', '', '', '', ''],
+    `ON CONFLICT (tenant_id, role_id, master_key, action_key) DO NOTHING`,
+  );
 
+  const moduleRows: unknown[][] = [];
+  const fieldRows: unknown[][] = [];
   for (const mod of RBAC_MODULES) {
     const cardFlags = JSON.stringify(
       Object.fromEntries(mod.cards.map((c) => [c.key, grantAll])),
     );
     for (const action of mod.available_actions) {
-      await db.query(
-        `INSERT INTO rbac_role_permissions (tenant_id, role_id, module_key, action_key, allowed, data_scope, card_flags, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now())
-         ON CONFLICT (tenant_id, role_id, module_key, action_key) DO NOTHING`,
-        [tenantId, roleId, mod.module_key, action, grantAll, grantAll ? 'company' : defaultScope, cardFlags],
-      );
+      moduleRows.push([tenantId, roleId, mod.module_key, action, grantAll, scope, cardFlags]);
     }
     for (const fld of mod.fields) {
       const level: FieldAccessLevel = grantAll ? 'editable' : fld.sensitive ? 'hidden' : 'read_only';
-      await db.query(
-        `INSERT INTO rbac_field_permissions (tenant_id, role_id, module_key, field_key, access_level, updated_at)
-         VALUES ($1, $2, $3, $4, $5, now())
-         ON CONFLICT (tenant_id, role_id, module_key, field_key) DO NOTHING`,
-        [tenantId, roleId, mod.module_key, fld.key, level],
-      );
+      fieldRows.push([tenantId, roleId, mod.module_key, fld.key, level]);
     }
   }
+  await batchInsert(
+    db,
+    `INSERT INTO rbac_role_permissions (tenant_id, role_id, module_key, action_key, allowed, data_scope, card_flags)`,
+    moduleRows,
+    ['', '', '', '', '', '', '::jsonb'],
+    `ON CONFLICT (tenant_id, role_id, module_key, action_key) DO NOTHING`,
+  );
+  await batchInsert(
+    db,
+    `INSERT INTO rbac_field_permissions (tenant_id, role_id, module_key, field_key, access_level)`,
+    fieldRows,
+    ['', '', '', '', ''],
+    `ON CONFLICT (tenant_id, role_id, module_key, field_key) DO NOTHING`,
+  );
 }
 
 export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
@@ -874,76 +914,84 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
     await db.query(stmt);
   }
 
-  // Register default masters dynamically into rbac_master_registry
-  for (const m of DEFAULT_MASTER_REGISTRY) {
-    await db.query(
-      `INSERT INTO rbac_master_registry (master_key, label, group_name, master_type, description, available_actions, is_system, is_active, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, true, true, $7)
-       ON CONFLICT (master_key) DO UPDATE SET
-         label = EXCLUDED.label,
-         group_name = EXCLUDED.group_name,
-         master_type = EXCLUDED.master_type,
-         description = EXCLUDED.description,
-         available_actions = EXCLUDED.available_actions,
-         sort_order = EXCLUDED.sort_order`,
-      [
-        m.master_key,
-        m.label,
-        m.group_name,
-        m.master_type ?? null,
-        m.description,
-        JSON.stringify(MASTER_ACTIONS),
-        m.sort_order,
-      ],
-    );
-  }
+  // Batch upsert default masters dynamically into rbac_master_registry
+  const actionsJson = JSON.stringify(MASTER_ACTIONS);
+  await batchInsert(
+    db,
+    `INSERT INTO rbac_master_registry (master_key, label, group_name, master_type, description, available_actions, is_system, is_active, sort_order)`,
+    DEFAULT_MASTER_REGISTRY.map((m) => [
+      m.master_key,
+      m.label,
+      m.group_name,
+      m.master_type ?? null,
+      m.description,
+      actionsJson,
+      true,
+      true,
+      m.sort_order,
+    ]),
+    ['', '', '', '', '', '::jsonb', '', '', ''],
+    `ON CONFLICT (master_key) DO UPDATE SET
+       label = EXCLUDED.label,
+       group_name = EXCLUDED.group_name,
+       master_type = EXCLUDED.master_type,
+       description = EXCLUDED.description,
+       available_actions = EXCLUDED.available_actions,
+       sort_order = EXCLUDED.sort_order`,
+  );
 
-  // Seed module catalogue (idempotent upsert)
-  for (const mod of RBAC_MODULES) {
-    await db.query(
-      `INSERT INTO rbac_modules (module_key, label, group_name, legacy_prefix, available_actions, cards, fields, sort_order)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8)
-       ON CONFLICT (module_key) DO UPDATE SET
-         label = EXCLUDED.label,
-         group_name = EXCLUDED.group_name,
-         legacy_prefix = EXCLUDED.legacy_prefix,
-         available_actions = EXCLUDED.available_actions,
-         cards = EXCLUDED.cards,
-         fields = EXCLUDED.fields,
-         sort_order = EXCLUDED.sort_order`,
-      [
-        mod.module_key,
-        mod.label,
-        mod.group_name,
-        mod.legacy_prefix,
-        JSON.stringify(mod.available_actions),
-        JSON.stringify(mod.cards),
-        JSON.stringify(mod.fields),
-        mod.sort_order,
-      ],
-    );
-  }
+  // Batch upsert module catalogue (idempotent)
+  await batchInsert(
+    db,
+    `INSERT INTO rbac_modules (module_key, label, group_name, legacy_prefix, available_actions, cards, fields, sort_order)`,
+    RBAC_MODULES.map((mod) => [
+      mod.module_key,
+      mod.label,
+      mod.group_name,
+      mod.legacy_prefix,
+      JSON.stringify(mod.available_actions),
+      JSON.stringify(mod.cards),
+      JSON.stringify(mod.fields),
+      mod.sort_order,
+    ]),
+    ['', '', '', '', '::jsonb', '::jsonb', '::jsonb', ''],
+    `ON CONFLICT (module_key) DO UPDATE SET
+       label = EXCLUDED.label,
+       group_name = EXCLUDED.group_name,
+       legacy_prefix = EXCLUDED.legacy_prefix,
+       available_actions = EXCLUDED.available_actions,
+       cards = EXCLUDED.cards,
+       fields = EXCLUDED.fields,
+       sort_order = EXCLUDED.sort_order`,
+  );
 
   const tenants = await db.query<{ id: string } & QueryResultRow>('SELECT id FROM tenants');
   for (const t of tenants.rows) {
     const tenantId = t.id;
 
-    // Seed base master reference records (only if missing)
-    for (const m of DEFAULT_ORG_MASTERS) {
-      await db.query(
-        `INSERT INTO rbac_masters (tenant_id, master_type, code, name, parent_code)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (tenant_id, master_type, code) DO NOTHING`,
-        [tenantId, m.master_type, m.code, m.name, m.parent_code ?? null],
-      );
-    }
+    // Batch seed base master reference records (only if missing)
+    await batchInsert(
+      db,
+      `INSERT INTO rbac_masters (tenant_id, master_type, code, name, parent_code)`,
+      DEFAULT_ORG_MASTERS.map((m) => [tenantId, m.master_type, m.code, m.name, m.parent_code ?? null]),
+      ['', '', '', '', ''],
+      `ON CONFLICT (tenant_id, master_type, code) DO NOTHING`,
+    );
 
-    // Backfill rbac_role_meta and blank/default-deny permission matrices (never predefine business role permissions!)
+    // Backfill rbac_role_meta and blank/default-deny permission matrices in bulk
     const rolesRes = await db.query<{ id: string; code: string; permissions: string[] } & QueryResultRow>(
       `SELECT id, code, permissions FROM roles WHERE tenant_id = $1 OR tenant_id IS NULL ORDER BY created_at ASC`,
       [tenantId],
     );
+    const existingCountsRes = await db.query<{ role_id: string; c: number } & QueryResultRow>(
+      `SELECT role_id, COUNT(*)::int AS c FROM rbac_master_permissions WHERE tenant_id = $1 GROUP BY role_id`,
+      [tenantId],
+    );
+    const matrixCountByRole = new Map(existingCountsRes.rows.map((r) => [r.role_id, Number(r.c)]));
+
     let roleSeq = 1;
+    const roleMetaRows: unknown[][] = [];
+    const rolesNeedingMatrix: Array<{ id: string; grantAll: boolean }> = [];
     for (const r of rolesRes.rows) {
       const isCompanyBootstrapAdmin =
         (r.permissions ?? []).includes('*') ||
@@ -952,21 +1000,20 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
         r.code === 'company_admin';
 
       const roleCode = `ROL-${String(roleSeq++).padStart(5, '0')}`;
-      await db.query(
-        `INSERT INTO rbac_role_meta (tenant_id, role_id, role_code, data_scope, approval_authority, status)
-         VALUES ($1, $2, $3, $4, $5, 'active')
-         ON CONFLICT (tenant_id, role_id) DO NOTHING`,
-        [tenantId, r.id, roleCode, isCompanyBootstrapAdmin ? 'company' : 'own', isCompanyBootstrapAdmin],
-      );
-
-      const existingMatrix = await db.query<{ c: number } & QueryResultRow>(
-        `SELECT COUNT(*)::int AS c FROM rbac_master_permissions WHERE tenant_id = $1 AND role_id = $2`,
-        [tenantId, r.id],
-      );
-      if ((existingMatrix.rows[0]?.c ?? 0) === 0) {
-        // Strictly default-deny for all non-admin roles; Company Admin controls all permissions!
-        await initializeBlankRoleMatrix(db, tenantId, r.id, 'own', isCompanyBootstrapAdmin);
+      roleMetaRows.push([tenantId, r.id, roleCode, isCompanyBootstrapAdmin ? 'company' : 'own', isCompanyBootstrapAdmin, 'active']);
+      if ((matrixCountByRole.get(r.id) ?? 0) === 0) {
+        rolesNeedingMatrix.push({ id: r.id, grantAll: isCompanyBootstrapAdmin });
       }
+    }
+    await batchInsert(
+      db,
+      `INSERT INTO rbac_role_meta (tenant_id, role_id, role_code, data_scope, approval_authority, status)`,
+      roleMetaRows,
+      ['', '', '', '', '', ''],
+      `ON CONFLICT (tenant_id, role_id) DO NOTHING`,
+    );
+    for (const item of rolesNeedingMatrix) {
+      await initializeBlankRoleMatrix(db, tenantId, item.id, 'own', item.grantAll);
     }
 
     await db.query(
@@ -976,7 +1023,7 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
       [tenantId, roleSeq],
     );
 
-    // Backfill user_profiles, user_organization, rbac_user_roles, rbac_reporting_hierarchy
+    // Backfill user_profiles, user_organization, rbac_user_roles, rbac_reporting_hierarchy in bulk
     const membersRes = await db.query<{
       user_id: string;
       email: string;
@@ -1006,6 +1053,12 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
       [tenantId],
     );
 
+    const existingProfilesRes = await db.query<{ user_id: string } & QueryResultRow>(
+      `SELECT user_id FROM user_profiles WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    const existingProfileIds = new Set(existingProfilesRes.rows.map((p) => p.user_id));
+
     const existingSeq = await db.query<{ seq_key: string; next_val: number } & QueryResultRow>(
       `SELECT seq_key, next_val FROM rbac_sequences WHERE tenant_id = $1`,
       [tenantId],
@@ -1013,12 +1066,13 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
     let userSeq = existingSeq.rows.find((s) => s.seq_key === 'user_code')?.next_val ?? 1;
     let empSeq = existingSeq.rows.find((s) => s.seq_key === 'emp_code')?.next_val ?? 1;
 
+    const newProfileRows: unknown[][] = [];
+    const orgRows: unknown[][] = [];
+    const userRoleRows: unknown[][] = [];
+    const hierarchyRows: unknown[][] = [];
+
     for (const m of membersRes.rows) {
-      const hasProfile = await db.query<{ id: string } & QueryResultRow>(
-        `SELECT id FROM user_profiles WHERE tenant_id = $1 AND user_id = $2`,
-        [tenantId, m.user_id],
-      );
-      if (hasProfile.rows.length === 0) {
+      if (!existingProfileIds.has(m.user_id)) {
         const parts = splitFullName(m.full_name);
         const userCode = `USR-${String(userSeq++).padStart(5, '0')}`;
         const empCode = m.employee_code && m.employee_code.trim()
@@ -1030,62 +1084,69 @@ export async function ensureRbacSchemaAndSeed(db: DbRunner): Promise<void> {
             ? 'pending_activation'
             : 'active';
 
-        await db.query(
-          `INSERT INTO user_profiles
-             (tenant_id, user_id, user_code, employee_code, first_name, middle_name, last_name, full_name,
-              official_email, mobile, dob, address, avatar_url, account_status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13, $14)
-           ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-          [
-            tenantId,
-            m.user_id,
-            userCode,
-            empCode,
-            parts.first,
-            parts.middle,
-            parts.last,
-            m.full_name,
-            m.email,
-            m.mobile ?? m.phone ?? null,
-            m.date_of_birth ?? null,
-            m.address ?? null,
-            m.avatar_url ?? null,
-            accStatus,
-          ],
-        );
-      }
-
-      await db.query(
-        `INSERT INTO user_organization
-           (tenant_id, user_id, department, designation, reporting_manager_id, joining_date, primary_role_id, employment_status)
-         VALUES ($1, $2, $3, $4, $5, $6::date, $7, $8)
-         ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-        [
+        newProfileRows.push([
           tenantId,
           m.user_id,
-          m.department ?? null,
-          m.title ?? null,
-          m.reporting_manager_id ?? null,
-          m.joining_date ?? null,
-          m.role_id,
-          m.tu_status === 'disabled' ? 'Inactive' : 'Active',
-        ],
-      );
+          userCode,
+          empCode,
+          parts.first,
+          parts.middle,
+          parts.last,
+          m.full_name,
+          m.email,
+          m.mobile ?? m.phone ?? null,
+          m.date_of_birth ?? null,
+          m.address ?? null,
+          m.avatar_url ?? null,
+          accStatus,
+        ]);
+      }
 
-      await db.query(
-        `INSERT INTO rbac_user_roles (tenant_id, user_id, role_id, is_primary)
-         VALUES ($1, $2, $3, true)
-         ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING`,
-        [tenantId, m.user_id, m.role_id],
-      );
-
-      await db.query(
-        `INSERT INTO rbac_reporting_hierarchy (tenant_id, user_id, manager_id, level_depth)
-         VALUES ($1, $2, $3, 0)
-         ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-        [tenantId, m.user_id, m.reporting_manager_id ?? null],
-      );
+      orgRows.push([
+        tenantId,
+        m.user_id,
+        m.department ?? null,
+        m.title ?? null,
+        m.reporting_manager_id ?? null,
+        m.joining_date ?? null,
+        m.role_id,
+        m.tu_status === 'disabled' ? 'Inactive' : 'Active',
+      ]);
+      userRoleRows.push([tenantId, m.user_id, m.role_id, true]);
+      hierarchyRows.push([tenantId, m.user_id, m.reporting_manager_id ?? null, 0]);
     }
+
+    await batchInsert(
+      db,
+      `INSERT INTO user_profiles
+         (tenant_id, user_id, user_code, employee_code, first_name, middle_name, last_name, full_name,
+          official_email, mobile, dob, address, avatar_url, account_status)`,
+      newProfileRows,
+      ['', '', '', '', '', '', '', '', '', '', '::date', '', '', ''],
+      `ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+    );
+    await batchInsert(
+      db,
+      `INSERT INTO user_organization
+         (tenant_id, user_id, department, designation, reporting_manager_id, joining_date, primary_role_id, employment_status)`,
+      orgRows,
+      ['', '', '', '', '', '::date', '', ''],
+      `ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+    );
+    await batchInsert(
+      db,
+      `INSERT INTO rbac_user_roles (tenant_id, user_id, role_id, is_primary)`,
+      userRoleRows,
+      ['', '', '', ''],
+      `ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING`,
+    );
+    await batchInsert(
+      db,
+      `INSERT INTO rbac_reporting_hierarchy (tenant_id, user_id, manager_id, level_depth)`,
+      hierarchyRows,
+      ['', '', '', ''],
+      `ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+    );
 
     await db.query(
       `INSERT INTO rbac_sequences (tenant_id, seq_key, next_val)

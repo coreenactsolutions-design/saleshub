@@ -186,20 +186,25 @@ function unreachable(path: string, body: string, status: number, contentType: st
   const snippet = body.trim().replace(/\s+/g, ' ').slice(0, 120);
   const where = `${apiBase}${path}`;
   const html = looksLikeHtml(body) || contentType.includes('text/html');
+  const isGatewayTimeout = status === 502 || status === 503 || status === 504;
 
-  const hint = html || status === 404
-    ? `The web app is running, but nothing is serving the API at ${apiBase}. ` +
-      'Start the backend (npm run dev:api, or the api service in docker compose) ' +
-      'and reload — or set VITE_API_URL if the API lives on another host.'
-    : `The request reached ${where} but came back as ${contentType || 'a non-JSON response'} ` +
-      'instead of JSON. That usually means the backend is not running, or a proxy is intercepting /api.';
+  const hint = isGatewayTimeout
+    ? 'The Flo360 server is waking up or restarting. Please wait a few seconds and retry.'
+    : html || status === 404
+      ? `The web app is running, but nothing is serving the API at ${apiBase}. ` +
+        'Start the backend (npm run dev:api, or the api service in docker compose) ' +
+        'and reload — or set VITE_API_URL if the API lives on another host.'
+      : `The request reached ${where} but came back as ${contentType || 'a non-JSON response'} ` +
+        'instead of JSON. That usually means the backend is not running, or a proxy is intercepting /api.';
 
   return new ApiError(
     status || 0,
-    `The Flo360 API did not respond with JSON (HTTP ${status || 'no response'}).`,
-    'api_unreachable',
+    isGatewayTimeout
+      ? `The Flo360 API is temporarily unavailable (HTTP ${status}).`
+      : `The Flo360 API did not respond with JSON (HTTP ${status || 'no response'}).`,
+    isGatewayTimeout ? 'service_unavailable' : 'api_unreachable',
     true,
-    hint + (snippet ? ` Response began: "${snippet}"` : ''),
+    hint + (!isGatewayTimeout && snippet ? ` Response began: "${snippet}"` : ''),
   );
 }
 
@@ -327,8 +332,14 @@ function handleDefinitiveUnauthorized(path: string, requestEpoch: number) {
   }
 }
 
-async function apiInternal<T = any>(path: string, opts: Options = {}, retried = false): Promise<T> {
+async function apiInternal<T = any>(
+  path: string,
+  opts: Options = {},
+  retried = false,
+  transientAttempt = 0,
+): Promise<T> {
   const requestEpoch = authEpoch;
+  const method = opts.method ?? 'GET';
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
@@ -341,13 +352,17 @@ async function apiInternal<T = any>(path: string, opts: Options = {}, retried = 
   let res: Response;
   try {
     res = await fetch(`${apiBase}${path}`, {
-      method: opts.method ?? 'GET',
+      method,
       headers,
       credentials: 'include',
       cache: 'no-store',
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
+    if (method === 'GET' && transientAttempt < 2) {
+      await new Promise((r) => setTimeout(r, 700 * (transientAttempt + 1)));
+      return apiInternal<T>(path, opts, retried, transientAttempt + 1);
+    }
     throw new ApiError(
       0,
       `Cannot reach the Flo360 API at ${apiBase}${path}. ` +
@@ -358,6 +373,11 @@ async function apiInternal<T = any>(path: string, opts: Options = {}, retried = 
   }
 
   if (res.status === 204) return undefined as T;
+
+  if ((res.status === 502 || res.status === 503 || res.status === 504) && method === 'GET' && transientAttempt < 2) {
+    await new Promise((r) => setTimeout(r, 800 * (transientAttempt + 1)));
+    return apiInternal<T>(path, opts, retried, transientAttempt + 1);
+  }
 
   const contentType = res.headers.get('content-type') ?? '';
   const text = await res.text();
@@ -370,7 +390,7 @@ async function apiInternal<T = any>(path: string, opts: Options = {}, retried = 
       if (!retried) {
         const refreshed = await refreshSessionToken();
         if (refreshed?.token) {
-          return apiInternal<T>(path, opts, true);
+          return apiInternal<T>(path, opts, true, transientAttempt);
         }
       }
       handleDefinitiveUnauthorized(path, requestEpoch);

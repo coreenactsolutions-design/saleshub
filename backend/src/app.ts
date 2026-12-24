@@ -4,7 +4,7 @@ import { config } from './config';
 import { compressionMiddleware } from './core/compression';
 import { ApiError } from './core/http';
 import { apiRouter } from './modules';
-import { getDbMode, getDbStatus, pool } from './db';
+import { ensureDbReady, getDbMode, getDbStatus, pool } from './db';
 import { resolveActiveProvider } from './ai/gateway';
 
 type LocalFrontendModule = typeof import('./core/localFrontend');
@@ -75,6 +75,15 @@ export function createApp() {
 
   app.get('/api/v1/health', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const currentStatus = getDbStatus();
+    if (currentStatus.mode === 'uninitialized') {
+      ensureDbReady().catch(() => undefined);
+      return res.status(503).json({
+        status: currentStatus.lastError ? 'degraded' : 'starting',
+        service: 'flo360-api',
+        error: currentStatus.lastError ?? 'Workspace database is starting up',
+      });
+    }
     try {
       await pool.query('SELECT 1');
       const activeAi = resolveActiveProvider();
@@ -101,8 +110,37 @@ export function createApp() {
     }
   });
 
-  app.use('/api/v1', (_req, res, next) => {
+  app.use('/api/v1', async (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (getDbMode() === 'uninitialized') {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const ready = await Promise.race([
+          ensureDbReady().then(() => true),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), 8_000);
+            timer.unref?.();
+          }),
+        ]);
+        if (!ready) {
+          return res.status(503).json({
+            error: {
+              code: 'service_unavailable',
+              message: 'The workspace database is starting up. Please retry in a moment.',
+            },
+          });
+        }
+      } catch (err: any) {
+        return res.status(503).json({
+          error: {
+            code: 'service_unavailable',
+            message: err?.message ?? 'Workspace database unavailable. Please retry in a moment.',
+          },
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
     next();
   }, apiRouter);
 
