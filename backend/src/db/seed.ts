@@ -1128,12 +1128,15 @@ async function seedTenant(opts: {
   }
 
   // ---------------- portal users & documents ----------------
+  // Seeded portal logins share the demo password "Portal@123" (portal-auth/login).
+  const portalPasswordHash = sharedPortalPasswordHash ?? (await bcrypt.hash('Portal@123', 10));
   for (const acc of accounts.slice(0, 3)) {
     const c = contacts.find((x) => x.account_id === acc.id);
     await insert('portal_users', {
       tenant_id: tenantId, account_id: acc.id, contact_id: c?.id ?? null,
       email: `portal.${String(acc.trading_name).toLowerCase().replace(/[^a-z]/g, '')}@example.in`,
       name: c ? `${c.first_name} ${c.last_name}` : 'Portal User', status: 'active',
+      password_hash: portalPasswordHash,
       last_seen_at: tsAgo(int(0, 12)),
     });
     await insert('documents', {
@@ -1233,6 +1236,7 @@ async function seedTenant(opts: {
 }
 
 let sharedPasswordHash: string | null = null;
+let sharedPortalPasswordHash: string | null = null;
 
 export async function seedAll(
   db: DbRunner = pool,
@@ -1242,6 +1246,7 @@ export async function seedAll(
   seedState = 20261210;
   counters.clear();
   sharedPasswordHash = await bcrypt.hash('Flo360@123', 10);
+  sharedPortalPasswordHash = await bcrypt.hash('Portal@123', 10);
 
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');

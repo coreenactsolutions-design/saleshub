@@ -52,6 +52,7 @@ const Workflows = lazy(() => import('@/pages/automation/Workflows'));
 
 const Reports = lazy(() => import('@/pages/insights/Reports'));
 const Portal = lazy(() => import('@/pages/insights/Portal'));
+const PortalLogin = lazy(() => import('@/pages/portal/PortalLogin'));
 const PresentationDeck = lazy(() => import('@/pages/insights/PresentationDeck'));
 
 const UserMasterPage = lazy(() => import('@/pages/admin/UserMasterPage'));
@@ -234,6 +235,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/portal" element={<Navigate to="/portal/login" replace />} />
+        <Route path="/portal/login" element={<PortalLogin />} />
         <Route
           path="/invoices/:id/print"
           element={

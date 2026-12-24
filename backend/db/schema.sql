@@ -895,9 +895,17 @@ CREATE TABLE IF NOT EXISTS portal_users (
   email       text NOT NULL,
   name        text NOT NULL,
   status      text NOT NULL DEFAULT 'active',
+  password_hash text,
+  token_version int NOT NULL DEFAULT 1,
+  must_change_password boolean NOT NULL DEFAULT false,
+  failed_login_attempts int NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  last_login_at timestamptz,
   last_seen_at timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_users_tenant_email ON portal_users (tenant_id, lower(email));
+CREATE INDEX IF NOT EXISTS idx_portal_users_account ON portal_users (tenant_id, account_id);
 
 -- ---------------------------------------------------------------------
 -- DEMO REGISTRATIONS (awaiting Super Admin approval)

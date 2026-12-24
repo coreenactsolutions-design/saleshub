@@ -14,6 +14,7 @@ import {
   reverseInvoice,
 } from '../core/financeActions';
 import { getQuotationApprovalPolicy, selectEligibleApprover } from '../core/approvalEngine';
+import { csvCell } from '../core/rbacEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -672,11 +673,7 @@ router.get(
       params,
     );
     const cols = Object.keys(rows[0] ?? {});
-    const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const csv = [cols.join(','), ...rows.map((r: any) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+    const csv = [cols.map(csvCell).join(','), ...rows.map((r: any) => cols.map((c) => csvCell(r[c])).join(','))].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="payments-export.csv"');
     res.send(csv);

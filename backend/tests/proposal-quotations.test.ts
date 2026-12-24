@@ -63,7 +63,7 @@ describe('Section-based Proposals, Scope of Work & Content Masters', () => {
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}/api/v1`;
     adminToken = await login('shalv@coreenact.com');
-  });
+  }, 30000);
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));

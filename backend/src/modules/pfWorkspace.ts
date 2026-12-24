@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler, badRequest, notFound } from '../core/http';
-import { one, query } from '../db';
+import { dbRunner, one, query } from '../db';
 import { recordAudit } from '../core/audit';
 import { ensurePfWorkspaceTenantInitialized, seedEdgetechWorkspaceExtras } from '../db/pfWorkspaceSchema';
 
@@ -104,9 +104,9 @@ async function ensureReady(tenantId: string, tenantCode?: string) {
   const existing = await one<{ id: string }>('SELECT id FROM edg_escalation_rules WHERE tenant_id = $1 LIMIT 1', [tenantId]);
   if (!existing) {
     if (tenantCode === 'EDG') {
-      await seedEdgetechWorkspaceExtras({ query } as any, tenantId);
+      await seedEdgetechWorkspaceExtras(dbRunner, tenantId);
     } else {
-      await ensurePfWorkspaceTenantInitialized({ query } as any, tenantId);
+      await ensurePfWorkspaceTenantInitialized(dbRunner, tenantId);
     }
   }
 }

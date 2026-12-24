@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler, badRequest, notFound, unauthorized } from '../core/http';
-import { one, query } from '../db';
+import { dbRunner, one, query } from '../db';
 import { recordAudit } from '../core/audit';
 import {
   bcApiRequest,
@@ -24,9 +24,9 @@ async function ensureTenantReady(tenantId: string, tenantCode?: string, userName
   );
   if (!existing) {
     if (tenantCode === 'EDG') {
-      await seedEdgetechD365BcExtras({ query } as any, tenantId);
+      await seedEdgetechD365BcExtras(dbRunner, tenantId);
     } else {
-      await ensureD365BcTenantInitialized({ query } as any, tenantId, 'Workspace Company', userName || 'Workspace Admin');
+      await ensureD365BcTenantInitialized(dbRunner, tenantId, 'Workspace Company', userName || 'Workspace Admin');
     }
   }
 }
@@ -549,6 +549,8 @@ d365BcWebhookRouter.post('/', asyncHandler(async (req, res) => {
   const tenantCode = String(req.body?.tenant_code ?? 'EDG').toUpperCase();
   const tenant = await one<{ id: string }>('SELECT id FROM tenants WHERE code = $1', [tenantCode]);
   if (!tenant) throw notFound('Target tenant not found.');
+  // Make sure the BC integration tables exist for tenants that have not opened the integration hub yet.
+  await ensureTenantReady(tenant.id, tenantCode, 'D365 BC Webhook');
 
   const txnId = generateBcTxnId();
   await query(

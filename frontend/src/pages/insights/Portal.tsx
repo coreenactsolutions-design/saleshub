@@ -15,6 +15,10 @@ export default function Portal() {
   const [ticketOpen, setTicketOpen] = useState(false);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
+  const [portalUserOpen, setPortalUserOpen] = useState(false);
+  const [puName, setPuName] = useState('');
+  const [puEmail, setPuEmail] = useState('');
+  const [puPassword, setPuPassword] = useState('');
 
   const accounts = useQuery({ queryKey: ['portal-accounts'], queryFn: () => api<{ data: any[] }>('/portal/accounts') });
   const rows = accounts.data?.data ?? [];
@@ -24,6 +28,41 @@ export default function Portal() {
     queryKey: ['portal', effectiveAccountId],
     enabled: Boolean(effectiveAccountId),
     queryFn: () => api<{ data: any }>(`/portal/${effectiveAccountId}`),
+  });
+
+  const portalUsers = useQuery({
+    queryKey: ['portal-users', effectiveAccountId],
+    enabled: Boolean(effectiveAccountId),
+    queryFn: () => api<{ data: any[] }>(`/portal/accounts/${effectiveAccountId}/users`),
+  });
+  const portalUserRows = portalUsers.data?.data ?? [];
+
+  const createPortalUser = useMutation({
+    mutationFn: () =>
+      api<{ data: any }>(`/portal/accounts/${effectiveAccountId}/users`, {
+        method: 'POST',
+        body: { name: puName, email: puEmail, ...(puPassword ? { password: puPassword } : {}) },
+      }),
+    onSuccess: (res: any) => {
+      qc.invalidateQueries({ queryKey: ['portal-users', effectiveAccountId] });
+      setPortalUserOpen(false);
+      setPuName('');
+      setPuEmail('');
+      setPuPassword('');
+      const pw = res?.data?.initial_password;
+      push(pw ? `Portal login created. Temporary password: ${pw}` : 'Portal login created');
+    },
+    onError: (e: any) => push(e.message, 'error'),
+  });
+
+  const setPortalUserStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'active' | 'disabled' }) =>
+      api(`/portal/accounts/${effectiveAccountId}/users/${id}`, { method: 'PATCH', body: { status } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['portal-users', effectiveAccountId] });
+      push('Portal login updated');
+    },
+    onError: (e: any) => push(e.message, 'error'),
   });
 
   const raise = useMutation({
@@ -162,6 +201,32 @@ export default function Portal() {
 
           <div className="space-y-4">
             <div className="card card-pad">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="text-[13px] font-semibold">Portal logins</div>
+                <button className="btn btn-sm" onClick={() => setPortalUserOpen(true)}><Plus size={13} /> Add login</button>
+              </div>
+              {portalUserRows.map((pu: any) => (
+                <div key={pu.id} className="py-2" style={{ borderBottom: '1px solid var(--line)' }}>
+                  <div className="text-[12.8px] font-medium truncate">{pu.name}</div>
+                  <div className="text-[11px] muted truncate">{pu.email}</div>
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <Badge value={pu.status} />
+                    <button
+                      className="btn btn-sm ml-auto"
+                      disabled={setPortalUserStatus.isPending}
+                      onClick={() => setPortalUserStatus.mutate({ id: pu.id, status: pu.status === 'active' ? 'disabled' : 'active' })}
+                    >
+                      {pu.status === 'active' ? 'Disable' : 'Enable'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {!portalUserRows.length ? (
+                <div className="text-[12.5px] muted">No portal logins yet. Add one to let this customer sign in at /portal/login.</div>
+              ) : null}
+            </div>
+
+            <div className="card card-pad">
               <div className="text-[13px] font-semibold mb-3">Your projects</div>
               {d.projects.map((p: any) => (
                 <div key={p.id} className="py-2" style={{ borderBottom: '1px solid var(--line)' }}>
@@ -199,6 +264,42 @@ export default function Portal() {
           </div>
         </div>
       )}
+
+      <Modal
+        open={portalUserOpen}
+        title="Add a portal login"
+        onClose={() => setPortalUserOpen(false)}
+        footer={
+          <>
+            <button className="btn btn-sm" onClick={() => setPortalUserOpen(false)}>Cancel</button>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={!puName.trim() || !puEmail.trim() || createPortalUser.isPending}
+              onClick={() => createPortalUser.mutate()}
+            >
+              Create login
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="label">Full name</label>
+            <input className="input" value={puName} onChange={(e) => setPuName(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Email</label>
+            <input className="input" type="email" value={puEmail} onChange={(e) => setPuEmail(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Password (optional)</label>
+            <input className="input" value={puPassword} onChange={(e) => setPuPassword(e.target.value)} placeholder="Leave blank to generate one" />
+          </div>
+          <div className="text-[11.5px] muted">
+            The customer signs in at <span className="mono">/portal/login</span> and only sees this account.
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={ticketOpen}

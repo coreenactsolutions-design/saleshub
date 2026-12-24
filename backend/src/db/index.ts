@@ -1916,6 +1916,15 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
     UPDATE project_milestones
        SET company_share_amount = ROUND(amount - partner_share_amount, 2)
      WHERE company_share_amount = 0 AND amount > 0;
+
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS password_hash text;
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 1;
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS failed_login_attempts int NOT NULL DEFAULT 0;
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS locked_until timestamptz;
+    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_users_tenant_email ON portal_users (tenant_id, lower(email));
+    CREATE INDEX IF NOT EXISTS idx_portal_users_account ON portal_users (tenant_id, account_id);
   `);
 }
 
@@ -1956,41 +1965,17 @@ export async function ensureDbReady(): Promise<void> {
 
         const poolCandidates = [primaryConfig];
 
-        // Supabase direct hosts (db.<ref>.supabase.co) are IPv6-only by default.
-        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Transaction Pooler (port 6543).
-        if (validUrl && validUrl.includes('db.nqaqptzvbrjvugortgof.supabase.co')) {
-          try {
-            const parsed = new URL(validUrl);
-            if (parsed.hostname === 'db.nqaqptzvbrjvugortgof.supabase.co') {
-              parsed.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
-              parsed.port = '6543';
-              if (parsed.username === 'postgres') {
-                parsed.username = 'postgres.nqaqptzvbrjvugortgof';
-              }
-              poolCandidates.push({
-                connectionString: parsed.toString(),
-                ssl: { rejectUnauthorized: false },
-                max: maxPool,
-                idleTimeoutMillis: idleMs,
-                connectionTimeoutMillis: 10_000,
-              });
-            }
-          } catch {
-            // ignore malformed URL fallback
-          }
-        } else if (
-          !validUrl &&
-          effectiveHost === 'db.nqaqptzvbrjvugortgof.supabase.co' &&
-          hasPgPassword
-        ) {
+        // Optional Supabase transaction-pooler fallback, driven entirely by env:
+        // when SUPABASE_POOLER_HOST is set, also try the pooler host (IPv4) with the project-ref username.
+        const poolerHost = (process.env.SUPABASE_POOLER_HOST ?? '').trim();
+        if (poolerHost) {
+          const poolerPort = Number(process.env.SUPABASE_POOLER_PORT ?? 6543);
+          const poolerUser = (process.env.SUPABASE_POOLER_USER ?? '').trim() || config.pg.user;
           poolCandidates.push({
-            host: 'aws-1-ap-northeast-1.pooler.supabase.com',
-            port: 6543,
+            host: poolerHost,
+            port: poolerPort,
             database: config.pg.database,
-            user:
-              config.pg.user === 'postgres'
-                ? 'postgres.nqaqptzvbrjvugortgof'
-                : config.pg.user,
+            user: poolerUser,
             password: config.pg.password,
             ssl: { rejectUnauthorized: false },
             max: maxPool,
@@ -2087,6 +2072,20 @@ export async function one<T extends QueryResultRow = QueryResultRow>(
   const rows = await query<T>(text, params);
   return rows[0] ?? null;
 }
+
+/**
+ * DbRunner adapter around the row-array `query` helper, for the lazy tenant-initialisation
+ * functions that expect pg-style `{ rows }` results.
+ */
+export const dbRunner: DbRunner = {
+  async query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>> {
+    const rows = await query<T>(text, params ?? []);
+    return { rows, rowCount: rows.length, command: '', oid: 0, fields: [] } as unknown as QueryResult<T>;
+  },
+};
 
 /**
  * Runs a callback inside a transaction. Used for every write that touches

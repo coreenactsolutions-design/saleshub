@@ -158,9 +158,30 @@ Quotation line shape:
 
 | Method | Path | Notes |
 | --- | --- | --- |
+Staff (preview + portal-login management):
+
+| Method | Path | Notes |
+| --- | --- | --- |
 | GET | `/portal/accounts` | accounts with portal users and open invoices |
 | GET | `/portal/:accountId` | customer-facing invoices, tickets, projects, contracts, contacts, documents |
 | POST | `/portal/:accountId/tickets` | `{ subject, description, priority? }` |
+| GET | `/portal/accounts/:accountId/users` | portal logins for the account |
+| POST | `/portal/accounts/:accountId/users` | `{ name, email, password? }` → creates a portal login; returns `initial_password` when generated |
+| PATCH | `/portal/accounts/:accountId/users/:userId` | `{ status: active\|disabled, name? }` |
+| POST | `/portal/accounts/:accountId/users/:userId/reset-password` | `{ password? }` → new password, revokes existing portal sessions |
+| DELETE | `/portal/accounts/:accountId/users/:userId` | remove the portal login |
+
+Customer portal (`Authorization: Bearer <portal token>` — portal tokens are rejected by every staff route, and staff tokens are rejected here):
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/portal-auth/login` | `{ email, password }` → `{ token, expiresInSec, user }` (8h token, locks after 5 failed attempts) |
+| POST | `/portal-auth/logout` | revokes all portal tokens for the user |
+| GET | `/portal-auth/me` | portal user, account and tenant branding |
+| GET | `/portal-auth/me/account` | invoices, quotations, tickets, projects, contracts, contacts, documents for the signed-in account only |
+| POST | `/portal-auth/me/tickets` | `{ subject, description?, priority? }` → raises a support ticket |
+
+The customer-facing sign-in page is served at `/portal/login`.
 
 ## Administration
 

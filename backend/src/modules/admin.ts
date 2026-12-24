@@ -3,7 +3,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { asyncHandler, badRequest, conflict, forbidden, notFound } from '../core/http';
-import { one, query, withTransaction } from '../db';
+import { dbRunner, one, query, withTransaction } from '../db';
 import {
   authenticate,
   generateRefreshToken,
@@ -651,7 +651,7 @@ router.patch(
         [req.params.id, JSON.stringify(hasProjectFlow)],
       );
       if (hasProjectFlow) {
-        await ensureProjectFlowTenantInitialized({ query } as any, req.params.id, req.ctx.userName);
+        await ensureProjectFlowTenantInitialized(dbRunner, req.params.id, req.ctx.userName);
       }
     }
     res.json({ data: row });

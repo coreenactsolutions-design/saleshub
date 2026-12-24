@@ -5,23 +5,40 @@ import path from 'path';
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
+const resolvedEnv = process.env.NODE_ENV ?? 'development';
+const isProduction = resolvedEnv === 'production';
+
 // Never rely on a hardcoded literal JWT secret; fall back to an ephemeral 256-bit secret when unset.
-const resolvedJwtSecret = process.env.JWT_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+// In production an unset or placeholder secret is a configuration error, not something to paper over.
+const envJwtSecret = process.env.JWT_SECRET?.trim() ?? '';
+const WEAK_JWT_SECRETS = new Set(['change-me-in-production', 'change-me', 'secret', 'jwt-secret']);
+if (isProduction && (!envJwtSecret || WEAK_JWT_SECRETS.has(envJwtSecret.toLowerCase()))) {
+  throw new Error(
+    'JWT_SECRET must be set to a strong random value in production (e.g. `openssl rand -hex 32`).',
+  );
+}
+const resolvedJwtSecret = envJwtSecret || crypto.randomBytes(32).toString('hex');
 const resolvedAccessExpiresIn =
   process.env.JWT_ACCESS_EXPIRES_IN?.trim() ||
   process.env.JWT_EXPIRES_IN?.trim() ||
   '15m';
 const resolvedRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN?.trim() || '7d';
 
+// Demo mode (returns MFA/reset codes in API responses when SMTP is not configured, and accepts
+// the shared demo password) is on for local development and tests, but never by default in production.
+const resolvedDemoMode =
+  process.env.DEMO_MODE !== undefined ? process.env.DEMO_MODE === 'true' : !isProduction;
+
 export const config = {
-  env: process.env.NODE_ENV ?? 'development',
+  env: resolvedEnv,
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? '',
+  // PostgreSQL connection is entirely environment-driven — no hardcoded hosts or project refs.
   pg: {
-    host: process.env.PGHOST ?? 'aws-1-ap-northeast-1.pooler.supabase.com',
-    port: Number(process.env.PGPORT ?? 6543),
+    host: process.env.PGHOST ?? '',
+    port: Number(process.env.PGPORT ?? 5432),
     database: process.env.PGDATABASE ?? 'postgres',
-    user: process.env.PGUSER ?? 'postgres.nqaqptzvbrjvugortgof',
+    user: process.env.PGUSER ?? 'postgres',
     password: process.env.PGPASSWORD ?? process.env.SUPABASE_DB_PASSWORD ?? '',
     ssl: process.env.PGSSL ?? process.env.PGSSLMODE ?? '',
   },
@@ -31,7 +48,7 @@ export const config = {
   jwtExpiresIn: resolvedAccessExpiresIn,
   appUrl: process.env.APP_URL ?? '',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
-  demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',
+  demoMode: resolvedDemoMode,
   smtp: {
     host: process.env.SMTP_HOST ?? '',
     port: Number(process.env.SMTP_PORT ?? 587),
