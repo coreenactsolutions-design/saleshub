@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
+import { isEdgetechTenant } from '@/lib/edgetech';
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Primitives';
 
@@ -52,64 +53,41 @@ const Workflows = lazy(() => import('@/pages/automation/Workflows'));
 
 const Reports = lazy(() => import('@/pages/insights/Reports'));
 const Portal = lazy(() => import('@/pages/insights/Portal'));
-const PortalLogin = lazy(() => import('@/pages/portal/PortalLogin'));
 const PresentationDeck = lazy(() => import('@/pages/insights/PresentationDeck'));
 
-const UserMasterPage = lazy(() => import('@/pages/admin/UserMasterPage'));
-const UserProfileDetailPage = lazy(() => import('@/pages/admin/UserProfileDetailPage'));
-const RbacMatrixPage = lazy(() => import('@/pages/admin/RbacMatrixPage'));
-const ReportingHierarchyPage = lazy(() => import('@/pages/admin/ReportingHierarchyPage'));
+const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const AdminRegistrations = lazy(() => import('@/pages/admin/AdminRegistrations'));
+const AdminRoles = lazy(() => import('@/pages/admin/AdminRoles'));
 const AdminTenants = lazy(() => import('@/pages/admin/AdminTenants'));
 const AdminPricing = lazy(() => import('@/pages/admin/AdminPricing'));
 const AdminAudit = lazy(() => import('@/pages/admin/AdminAudit'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const UserProfile = lazy(() => import('@/pages/profile/UserProfile'));
 const GoogleSheetsHub = lazy(() => import('@/pages/integrations/GoogleSheetsHub'));
-const EdgetechCommandHub = lazy(() => import('@/pages/edgetech/EdgetechCommandHub'));
+
+const EdgetechDashboard = lazy(() => import('@/pages/edgetech/EdgetechDashboard'));
 const EdgetechBoqIntelligence = lazy(() => import('@/pages/edgetech/EdgetechBoqIntelligence'));
-const EdgetechProjectsAndZones = lazy(() => import('@/pages/edgetech/EdgetechProjectsAndZones'));
-const EdgetechCommercialOps = lazy(() => import('@/pages/edgetech/EdgetechCommercialOps'));
-const EdgetechTeamMaster = lazy(() => import('@/pages/edgetech/EdgetechTeamMaster'));
-const EdgetechAcceptanceTracker = lazy(() => import('@/pages/edgetech/EdgetechAcceptanceTracker'));
-const ProjectFlowLeadsPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowPreSales').then((m) => ({ default: m.ProjectFlowLeadsPage })),
-);
-const ProjectFlowOpportunitiesPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowPreSales').then((m) => ({ default: m.ProjectFlowOpportunitiesPage })),
-);
-const ProjectFlowPurchaseOrdersPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowFulfillment').then((m) => ({ default: m.ProjectFlowPurchaseOrdersPage })),
-);
-const ProjectFlowExecutionPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowFulfillment').then((m) => ({ default: m.ProjectFlowExecutionPage })),
-);
-const ProjectFlowQualityDispatchPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowFulfillment').then((m) => ({ default: m.ProjectFlowQualityDispatchPage })),
-);
-const ProjectFlowInvoicesPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowFulfillment').then((m) => ({ default: m.ProjectFlowInvoicesPage })),
-);
-const ProjectFlowClosuresPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowFulfillment').then((m) => ({ default: m.ProjectFlowClosuresPage })),
-);
-const ProjectFlowTargetsPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowAdminBi').then((m) => ({ default: m.ProjectFlowTargetsPage })),
-);
-const ProjectFlowReportsPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowAdminBi').then((m) => ({ default: m.ProjectFlowReportsPage })),
-);
-const ProjectFlowMastersHub = lazy(() => import('@/pages/edgetech/ProjectFlowMastersHub'));
-const D365BcIntegrationHub = lazy(() => import('@/pages/edgetech/D365BcIntegrationHub'));
-const ProjectFlowProcurementPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowProcurementPage })),
-);
-const ProjectFlowInventoryPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowInventoryPage })),
-);
-const ProjectFlowEscalationsPage = lazy(() =>
-  import('@/pages/edgetech/ProjectFlowSupplyChain').then((m) => ({ default: m.ProjectFlowEscalationsPage })),
-);
+const EdgetechProjects = lazy(() => import('@/pages/edgetech/EdgetechProjects'));
+const EdgetechCommercial = lazy(() => import('@/pages/edgetech/EdgetechCommercial'));
+const EdgetechOperations = lazy(() => import('@/pages/edgetech/EdgetechOperations'));
+
+function HomeDashboard() {
+  const { me } = useAuth();
+  return isEdgetechTenant(me) ? <EdgetechDashboard /> : <Dashboard />;
+}
+
+function EdgetechOnly({ children }: { children: React.ReactNode }) {
+  const { me } = useAuth();
+  if (!isEdgetechTenant(me)) {
+    return (
+      <div className="card empty">
+        <div className="serif text-[22px]">Edgetech Air Systems process only</div>
+        <div className="text-[13px] mt-1">This dedicated workflow is enabled exclusively for the Edgetech Air Systems workspace.</div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
 
 function RouteFallback() {
   return (
@@ -191,39 +169,6 @@ function Guarded({
   return <>{children}</>;
 }
 
-function ProjectFlowOnly({ children }: { children: React.ReactNode }) {
-  const { me } = useAuth();
-  const hasProjectFlow =
-    me?.tenant?.code === 'EDG' ||
-    Boolean(me?.entitlements?.includes('project_flow')) ||
-    Boolean(me?.tenant?.settings?.features?.project_flow) ||
-    Boolean(me?.tenant?.settings?.features?.edgetech_suite);
-  if (!hasProjectFlow) {
-    return (
-      <div className="card empty">
-        <div className="serif text-[22px]">Module not enabled for this workspace</div>
-        <div className="text-[13px] mt-1">Enable the Project Flow module for this tenant to access this workspace.</div>
-      </div>
-    );
-  }
-  return <>{children}</>;
-}
-
-function HomeRoute() {
-  const { me } = useAuth();
-  const isProjectFlowOnly =
-    (me?.tenant?.code === 'EDG' ||
-      Boolean(me?.entitlements?.includes('project_flow')) ||
-      Boolean(me?.tenant?.settings?.features?.project_flow) ||
-      Boolean(me?.tenant?.settings?.features?.edgetech_suite)) &&
-    (me?.tenant?.code === 'EDG' ||
-      (Array.isArray(me?.entitlements) && me.entitlements.length === 1 && me.entitlements[0] === 'project_flow'));
-  if (isProjectFlowOnly) {
-    return <EdgetechCommandHub />;
-  }
-  return <Dashboard />;
-}
-
 export default function App() {
   return (
     <Suspense fallback={<RouteFallback />}>
@@ -235,8 +180,6 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/register" element={<Register />} />
-        <Route path="/portal" element={<Navigate to="/portal/login" replace />} />
-        <Route path="/portal/login" element={<PortalLogin />} />
         <Route
           path="/invoices/:id/print"
           element={
@@ -254,7 +197,12 @@ export default function App() {
             </Protected>
           }
         >
-          <Route index element={<HomeRoute />} />
+          <Route index element={<HomeDashboard />} />
+          <Route path="/edgetech/dashboard" element={<EdgetechOnly><EdgetechDashboard /></EdgetechOnly>} />
+          <Route path="/edgetech/boq-intelligence" element={<EdgetechOnly><EdgetechBoqIntelligence /></EdgetechOnly>} />
+          <Route path="/edgetech/projects" element={<EdgetechOnly><EdgetechProjects /></EdgetechOnly>} />
+          <Route path="/edgetech/commercial" element={<EdgetechOnly><EdgetechCommercial /></EdgetechOnly>} />
+          <Route path="/edgetech/operations" element={<EdgetechOnly><EdgetechOperations /></EdgetechOnly>} />
           <Route path="/flo" element={<Guarded permission="ai:read"><FloCommandCentre /></Guarded>} />
           <Route path="/ai/recommendations" element={<Guarded permission="ai:read"><AiRecommendationsPage /></Guarded>} />
           <Route path="/team-dashboard" element={<Guarded permission="dashboard:read"><TeamDashboardPage /></Guarded>} />
@@ -323,12 +271,9 @@ export default function App() {
           <Route path="/portal" element={<Guarded permission="portal:read" module="portal"><Portal /></Guarded>} />
 
           <Route path="/admin/registrations" element={<Guarded permission="tenants:read" superAdminOnly><AdminRegistrations /></Guarded>} />
-          <Route path="/admin/users" element={<Guarded permission="users:read"><UserMasterPage /></Guarded>} />
-          <Route path="/admin/users/:userId" element={<Guarded permission="users:read"><UserProfileDetailPage /></Guarded>} />
-          <Route path="/admin/roles" element={<Guarded permission="roles:read"><RbacMatrixPage /></Guarded>} />
-          <Route path="/admin/rbac-matrix" element={<Guarded permission="roles:read"><RbacMatrixPage /></Guarded>} />
-          <Route path="/admin/hierarchy" element={<Guarded permission="users:read"><ReportingHierarchyPage /></Guarded>} />
-          <Route path="/admin/tenants" element={<Guarded permission="tenants:read" superAdminOnly><AdminTenants /></Guarded>} />
+          <Route path="/admin/users" element={<Guarded permission="users:read"><AdminUsers /></Guarded>} />
+          <Route path="/admin/roles" element={<Guarded permission="roles:read"><AdminRoles /></Guarded>} />
+          <Route path="/admin/tenants" element={<Guarded permission="tenants:read"><AdminTenants /></Guarded>} />
           <Route path="/admin/pricing" element={<Guarded permission="tenants:write"><AdminPricing /></Guarded>} />
           <Route path="/admin/audit" element={<Guarded permission="audit:read"><AdminAudit /></Guarded>} />
           <Route path="/admin/settings" element={<Guarded permission="tenants:write"><AdminSettings /></Guarded>} />
@@ -346,43 +291,6 @@ export default function App() {
           <Route path="/integrations/google-sheets/history" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-history" section="history" /></Guarded>} />
           <Route path="/integrations/google-sheets/errors" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-errors" section="errors" /></Guarded>} />
           <Route path="/integrations/google-sheets/settings" element={<Guarded permission="integrations:read"><GoogleSheetsHub key="gs-settings" section="settings" /></Guarded>} />
-
-          <Route path="/project-flow" element={<ProjectFlowOnly><EdgetechCommandHub /></ProjectFlowOnly>} />
-          <Route path="/project-flow/leads" element={<ProjectFlowOnly><ProjectFlowLeadsPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/enquiries" element={<ProjectFlowOnly><EdgetechProjectsAndZones key="pf-enq" initialTab="enquiries" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/boq-intelligence" element={<ProjectFlowOnly><EdgetechBoqIntelligence /></ProjectFlowOnly>} />
-          <Route path="/project-flow/projects" element={<ProjectFlowOnly><EdgetechProjectsAndZones key="pf-prj" initialTab="projects" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/allocation" element={<ProjectFlowOnly><EdgetechProjectsAndZones key="pf-zones" initialTab="zones" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/opportunities" element={<ProjectFlowOnly><ProjectFlowOpportunitiesPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/technical" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-tech" initialSection="commercial" initialTab="tech" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/costing" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-cost" initialSection="commercial" initialTab="costing" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/quotations" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-quotes" initialSection="commercial" initialTab="quotes" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/approvals" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-approvals" initialSection="commercial" initialTab="approvals" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/activities" element={<ProjectFlowOnly><Guarded permission="activities:read"><ActivityHub key="pf-act-all" initialGroup="all" /></Guarded></ProjectFlowOnly>} />
-          <Route path="/project-flow/purchase-orders" element={<ProjectFlowOnly><ProjectFlowPurchaseOrdersPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/sales-orders" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-so" initialSection="operations" initialTab="erp" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/procurement" element={<ProjectFlowOnly><ProjectFlowProcurementPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/inventory" element={<ProjectFlowOnly><ProjectFlowInventoryPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/execution" element={<ProjectFlowOnly><ProjectFlowExecutionPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/dispatch" element={<ProjectFlowOnly><ProjectFlowQualityDispatchPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/installation" element={<ProjectFlowOnly><ProjectFlowExecutionPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/invoices" element={<ProjectFlowOnly><ProjectFlowInvoicesPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/escalations" element={<ProjectFlowOnly><ProjectFlowEscalationsPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/service" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-service" initialSection="operations" initialTab="service" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/amc" element={<ProjectFlowOnly><EdgetechCommercialOps key="pf-amc" initialSection="operations" initialTab="service" /></ProjectFlowOnly>} />
-          <Route path="/project-flow/closures" element={<ProjectFlowOnly><ProjectFlowClosuresPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/targets" element={<ProjectFlowOnly><ProjectFlowTargetsPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/reports" element={<ProjectFlowOnly><ProjectFlowReportsPage /></ProjectFlowOnly>} />
-          <Route path="/project-flow/d365-bc" element={<ProjectFlowOnly><D365BcIntegrationHub /></ProjectFlowOnly>} />
-          <Route path="/project-flow/masters" element={<ProjectFlowOnly><ProjectFlowMastersHub /></ProjectFlowOnly>} />
-          <Route path="/project-flow/team" element={<ProjectFlowOnly><EdgetechTeamMaster /></ProjectFlowOnly>} />
-          <Route path="/project-flow/acceptance-test" element={<ProjectFlowOnly><EdgetechAcceptanceTracker /></ProjectFlowOnly>} />
-
-          <Route path="/edgetech" element={<ProjectFlowOnly><EdgetechCommandHub /></ProjectFlowOnly>} />
-          <Route path="/edgetech/boq-intelligence" element={<ProjectFlowOnly><EdgetechBoqIntelligence /></ProjectFlowOnly>} />
-          <Route path="/edgetech/projects" element={<ProjectFlowOnly><EdgetechProjectsAndZones /></ProjectFlowOnly>} />
-          <Route path="/edgetech/commercial" element={<ProjectFlowOnly><EdgetechCommercialOps key="edg-comm" initialSection="commercial" /></ProjectFlowOnly>} />
-          <Route path="/edgetech/operations" element={<ProjectFlowOnly><EdgetechCommercialOps key="edg-ops" initialSection="operations" /></ProjectFlowOnly>} />
 
           <Route path="/profile" element={<UserProfile />} />
           <Route path="/profile/:section" element={<UserProfile />} />

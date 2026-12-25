@@ -127,11 +127,8 @@ Documented so nobody mistakes them for bugs:
 - Email/WhatsApp delivery, payment-gateway capture and Microsoft 365 sync are modelled in the data
   (consent flags, campaign channels, payment modes) but not wired to live providers — they need
   credentials and are isolated behind integration modules.
-- Customer portal sign-in is built: staff create portal logins from the Portal page (or
-  `POST /portal/accounts/:accountId/users`), and customers sign in at `/portal/login`
-  (`/api/v1/portal-auth/*`). Portal sessions are isolated from staff sessions. Seeded portal
-  users use the password **`Portal@123`**. Portal logins are not wired to email delivery — the
-  account manager shares the initial password.
+- The portal is served to staff as a preview; `portal_users` exists for customer logins, but the
+  public portal authentication flow is not built.
 - Tenant isolation is enforced in the data-access layer; the optional `db/rls.sql` adds
   PostgreSQL row-level security for defence in depth (see §6).
 - Migration tooling from a legacy system (the spec's §11) is not included.

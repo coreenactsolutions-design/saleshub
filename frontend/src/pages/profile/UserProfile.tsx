@@ -205,14 +205,6 @@ export default function UserProfile() {
     description: '',
   });
 
-  const [emailModalOpen, setEmailModalOpen] = useState(false);
-  const [emailStep, setEmailStep] = useState<'request' | 'confirm'>('request');
-  const [newEmail, setNewEmail] = useState('');
-  const [emailCode, setEmailCode] = useState('');
-  const [emailInfo, setEmailInfo] = useState<{ masked: string; demoCode?: string } | null>(null);
-  const [emailErr, setEmailErr] = useState<string | null>(null);
-  const [emailBusy, setEmailBusy] = useState(false);
-
   useEffect(() => {
     if (!p) return;
     setPersonalForm({
@@ -407,55 +399,6 @@ export default function UserProfile() {
     }
   };
 
-  /* ----------------------------- login email change (6-digit code) ----------------------------- */
-  function openEmailModal() {
-    setEmailStep('request');
-    setNewEmail('');
-    setEmailCode('');
-    setEmailInfo(null);
-    setEmailErr(null);
-    setEmailModalOpen(true);
-  }
-
-  async function requestEmailCode() {
-    setEmailErr(null);
-    setEmailBusy(true);
-    try {
-      const res = await api<{ data: any }>('/profile/email-change/request', {
-        method: 'POST',
-        body: { new_email: newEmail.trim() },
-      });
-      setEmailInfo({
-        masked: res.data.delivery_email_masked,
-        demoCode: res.data.demo_email_change_code,
-      });
-      setEmailStep('confirm');
-      setEmailCode('');
-    } catch (err: any) {
-      setEmailErr(err?.message ?? 'Could not send the verification code.');
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
-  async function confirmEmailCode() {
-    setEmailErr(null);
-    setEmailBusy(true);
-    try {
-      const res = await api<{ data: { email: string } }>('/profile/email-change/confirm', {
-        method: 'POST',
-        body: { code: emailCode.trim() },
-      });
-      setEmailModalOpen(false);
-      await Promise.all([qc.invalidateQueries({ queryKey: ['user-profile'] }), refresh()]);
-      push(`Login email changed to ${res.data.email}`);
-    } catch (err: any) {
-      setEmailErr(err?.message ?? 'Could not verify the code.');
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
   if (profileRes.isLoading || !p || !prefsForm) {
     return <Spinner label="Loading user profile" />;
   }
@@ -647,13 +590,8 @@ export default function UserProfile() {
                   />
                 </div>
                 <div>
-                  <label className="label">Work Email (Sign-in Email)</label>
-                  <div className="flex items-center gap-2">
-                    <input className="input" value={p.identity.email} disabled />
-                    <button type="button" className="btn btn-sm shrink-0" onClick={openEmailModal}>
-                      Change
-                    </button>
-                  </div>
+                  <label className="label">Work Email (Account Identity)</label>
+                  <input className="input" value={p.identity.email} disabled />
                 </div>
                 <div>
                   <label className="label">Mobile Number</label>
@@ -2001,73 +1939,6 @@ export default function UserProfile() {
           )}
         </section>
       </div>
-
-      <Modal
-        open={emailModalOpen}
-        title="Change sign-in email"
-        onClose={() => setEmailModalOpen(false)}
-        footer={
-          emailStep === 'request' ? (
-            <>
-              <button className="btn btn-sm" onClick={() => setEmailModalOpen(false)}>Cancel</button>
-              <button className="btn btn-primary btn-sm" disabled={emailBusy || !newEmail.trim()} onClick={() => void requestEmailCode()}>
-                {emailBusy ? 'Sending…' : 'Send verification code'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button className="btn btn-sm" onClick={() => setEmailStep('request')}>Back</button>
-              <button className="btn btn-primary btn-sm" disabled={emailBusy || emailCode.trim().length !== 6} onClick={() => void confirmEmailCode()}>
-                {emailBusy ? 'Verifying…' : 'Verify & change email'}
-              </button>
-            </>
-          )
-        }
-      >
-        {emailStep === 'request' ? (
-          <div className="space-y-3">
-            <div className="text-[12.5px] muted">
-              Enter the new email address. We will send a 6-digit code to it — the change applies only after you enter the code.
-            </div>
-            <div>
-              <label className="label">New email</label>
-              <input
-                className="input"
-                type="email"
-                value={newEmail}
-                autoFocus
-                placeholder="you@company.com"
-                onChange={(e) => setNewEmail(e.target.value)}
-              />
-            </div>
-            {emailErr ? <div className="text-[12.5px]" style={{ color: 'var(--danger, #dc2626)' }}>{emailErr}</div> : null}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="text-[12.5px] muted">
-              Enter the 6-digit code sent to <span className="font-semibold">{emailInfo?.masked}</span>. It expires in 10 minutes.
-            </div>
-            {emailInfo?.demoCode ? (
-              <div className="text-[12px]" style={{ color: 'var(--accent-sky-strong)' }}>
-                Demo mode: the code is <span className="mono font-semibold">{emailInfo.demoCode}</span>
-              </div>
-            ) : null}
-            <div>
-              <label className="label">Verification code</label>
-              <input
-                className="input mono"
-                inputMode="numeric"
-                maxLength={6}
-                value={emailCode}
-                autoFocus
-                placeholder="000000"
-                onChange={(e) => setEmailCode(e.target.value.replace(/[^0-9]/g, ''))}
-              />
-            </div>
-            {emailErr ? <div className="text-[12.5px]" style={{ color: 'var(--danger, #dc2626)' }}>{emailErr}</div> : null}
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }

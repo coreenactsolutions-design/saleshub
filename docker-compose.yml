@@ -29,9 +29,9 @@ services:
       PGUSER: ${PGUSER:-postgres}
       PGPASSWORD: ${PGPASSWORD:-}
       PGSSL: ${PGSSL:-}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (e.g. openssl rand -hex 32)}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       WEB_ORIGIN: http://localhost:8080
-      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_MODE: ${DEMO_MODE:-true}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FLO_AI_MODEL: ${FLO_AI_MODEL:-gemini-4-hydrogen}
     depends_on:

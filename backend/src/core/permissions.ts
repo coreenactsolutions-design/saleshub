@@ -102,24 +102,7 @@ export function bootstrapRolesForWorkspace(mode: 'internal' | 'saas'): RoleSeed[
   return mode === 'internal' ? [PLATFORM_ADMIN_ROLE] : [TENANT_ADMIN_ROLE];
 }
 
-export const PROJECT_FLOW_MODULE = 'project_flow';
-
 export const MODULE_ENTITLEMENTS = [
   'sales', 'commercial', 'finance', 'delivery', 'support', 'marketing',
-  'partners', 'automation', 'analytics', 'portal', 'project_flow',
+  'partners', 'automation', 'analytics', 'portal',
 ];
-
-export const MODULE_CATALOGUE = [
-  { key: 'project_flow', label: 'Project Flow', description: 'Dedicated 20-stage project-based sales lifecycle with AI BOQ Intelligence, Central Project Master, Costing, Quotation Controls, ERP Execution & After-Sales.' },
-  { key: 'sales', label: 'Sales & CRM', description: 'Standard leads, accounts, contacts, and opportunity pipeline.' },
-  { key: 'commercial', label: 'Commercial', description: 'Products, quotations, sales orders, and contracts.' },
-  { key: 'finance', label: 'Finance & GST', description: 'Invoices, GST compliance, and payment tracking.' },
-  { key: 'delivery', label: 'Delivery', description: 'Project delivery and milestone tracking.' },
-  { key: 'support', label: 'Support', description: 'Customer helpdesk and SLA tickets.' },
-  { key: 'marketing', label: 'Marketing', description: 'Campaigns and demand generation.' },
-  { key: 'partners', label: 'Partners', description: 'Channel partners and deal registrations.' },
-  { key: 'automation', label: 'Automation', description: 'Approvals and workflow rules.' },
-  { key: 'analytics', label: 'Analytics', description: 'Reports, BI dashboards, and exports.' },
-  { key: 'portal', label: 'Customer Portal', description: 'External customer self-service portal.' },
-];
-

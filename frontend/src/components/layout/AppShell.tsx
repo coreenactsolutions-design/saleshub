@@ -2,20 +2,20 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, AlertOctagon, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Award, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
-  Building2, Calculator, Calendar, CheckCircle2, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
-  ClipboardCheck, ClipboardList, Clock, CreditCard, Database, FileCheck2, FileSpreadsheet, FileStack, FileText, FolderKanban, GitBranch, GitCompare, Globe, Handshake,
+  Activity, AlertOctagon, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BadgeIndianRupee, BarChart3, Bell, BellRing, Briefcase,
+  Building2, Calendar, CheckSquare, ChevronDown, ChevronRight, ChevronsUpDown,
+  ClipboardList, Clock, Cpu, CreditCard, FileSpreadsheet, FileStack, FileText, FolderKanban, GitCompare, Globe, Handshake,
   Headphones, HelpCircle, History, Kanban, KeyRound, Laptop, Layers, LayoutGrid, LayoutList,
   Link2, ListChecks, LogOut, Mail, Megaphone, Menu, MessageSquare, Moon, Package, Palette,
   PhoneCall, Plug, Plus, Presentation, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal,
-  Sparkles, StickyNote, Sun, Target, TrendingUp, Truck, User, UserCheck, UserPlus, Users, Video, Wind, Workflow, Wrench, X,
+  Sparkles, StickyNote, Sun, Target, TrendingUp, User, UserCheck, UserPlus, Users, Video, Workflow, X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth, canWith } from '@/lib/auth';
+import { isEdgetechTenant } from '@/lib/edgetech';
 import { inrShort, relative } from '@/lib/format';
 import { Avatar, Modal, useToast } from '@/components/ui/Primitives';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { ForcedPasswordChangeModal } from '@/components/rbac/ForcedPasswordChangeModal';
 import { ApiBanner } from './ApiBanner';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -32,7 +32,6 @@ interface NavItem {
   module?: string;
   superAdminOnly?: boolean;
   badgeKey?: 'pending_registrations';
-  step?: string;
 }
 
 interface NavSubgroup {
@@ -46,120 +45,25 @@ interface NavGroup {
   key: string;
   label: string;
   icon: React.ReactNode;
+  edgetechOnly?: boolean;
   items?: NavItem[];
   subgroups?: NavSubgroup[];
-  flowChain?: boolean;
 }
 
-const PROJECT_FLOW_NAV: NavGroup[] = [
-  {
-    key: 'pf_overview',
-    label: 'Project Flow',
-    icon: <Wind size={16} />,
-    items: [
-      { to: '/', label: 'Dashboard', icon: <LayoutGrid size={15} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_presales',
-    label: '1. CRM · Pre-Sales',
-    icon: <Target size={16} />,
-    flowChain: true,
-    items: [
-      { step: '01', to: '/project-flow/leads', label: 'Lead Management', icon: <Target size={14} />, permission: 'dashboard:read' },
-      { step: '02', to: '/project-flow/projects', label: 'Project Registration', icon: <Building2 size={14} />, permission: 'dashboard:read' },
-      { step: '03', to: '/project-flow/allocation', label: 'Duplicate & Assign', icon: <UserCheck size={14} />, permission: 'dashboard:read' },
-      { step: '04', to: '/project-flow/opportunities', label: 'Opportunities', icon: <Layers size={14} />, permission: 'dashboard:read' },
-      { step: '05', to: '/project-flow/enquiries', label: 'Enquiry / RFQ', icon: <ClipboardList size={14} />, permission: 'dashboard:read' },
-      { step: '06', to: '/project-flow/boq-intelligence', label: 'AI BOQ Intelligence', icon: <FileSpreadsheet size={14} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_commercial',
-    label: '2. CRM · Commercial',
-    icon: <FileText size={16} />,
-    flowChain: true,
-    items: [
-      { step: '07', to: '/project-flow/technical', label: 'Technical Evaluation', icon: <ClipboardCheck size={14} />, permission: 'dashboard:read' },
-      { step: '08', to: '/project-flow/costing', label: 'Costing & Margins', icon: <Calculator size={14} />, permission: 'dashboard:read' },
-      { step: '09', to: '/project-flow/quotations', label: 'Quotations', icon: <FileText size={14} />, permission: 'dashboard:read' },
-      { step: '10', to: '/project-flow/approvals', label: 'Approvals', icon: <ShieldCheck size={14} />, permission: 'dashboard:read' },
-      { step: '11', to: '/project-flow/activities', label: 'Sales Activities', icon: <Activity size={14} />, permission: 'activities:read' },
-      { step: '12', to: '/project-flow/purchase-orders', label: 'Customer PO', icon: <FileCheck2 size={14} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_integration',
-    label: '3. Integration Layer',
-    icon: <ArrowLeftRight size={16} />,
-    flowChain: true,
-    items: [
-      { step: '13', to: '/project-flow/d365-bc', label: 'D365 Business Central', icon: <ArrowLeftRight size={14} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_execution',
-    label: '4. D365 BC · Execution',
-    icon: <Truck size={16} />,
-    flowChain: true,
-    items: [
-      { step: '14', to: '/project-flow/sales-orders', label: 'Sales Orders', icon: <Briefcase size={14} />, permission: 'dashboard:read' },
-      { step: '15', to: '/project-flow/procurement', label: 'Procurement & POs', icon: <Package size={14} />, permission: 'dashboard:read' },
-      { step: '16', to: '/project-flow/inventory', label: 'Inventory & Stock', icon: <Layers size={14} />, permission: 'dashboard:read' },
-      { step: '17', to: '/project-flow/execution', label: 'Production / Execution', icon: <FolderKanban size={14} />, permission: 'dashboard:read' },
-      { step: '18', to: '/project-flow/dispatch', label: 'Quality & Dispatch', icon: <Truck size={14} />, permission: 'dashboard:read' },
-      { step: '19', to: '/project-flow/installation', label: 'Install & Comm.', icon: <Wrench size={14} />, permission: 'dashboard:read' },
-      { step: '20', to: '/project-flow/invoices', label: 'Invoice & Collection', icon: <BadgeIndianRupee size={14} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_post_sales',
-    label: '5. Closure, Alerts & AMC',
-    icon: <CheckCircle2 size={16} />,
-    flowChain: true,
-    items: [
-      { step: '21', to: '/project-flow/escalations', label: 'Payment Alerts', icon: <BellRing size={14} />, permission: 'dashboard:read' },
-      { step: '22', to: '/project-flow/closures', label: 'Project Closure', icon: <CheckCircle2 size={14} />, permission: 'dashboard:read' },
-      { step: '23', to: '/project-flow/service', label: 'Warranty & Service', icon: <Headphones size={14} />, permission: 'dashboard:read' },
-      { step: '24', to: '/project-flow/amc', label: 'AMC Management', icon: <RefreshCw size={14} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_bi_admin',
-    label: 'Targets & BI',
-    icon: <BarChart3 size={16} />,
-    items: [
-      { to: '/project-flow/targets', label: 'Sales Target & Incentives', icon: <Award size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/reports', label: 'Reports & Analytics', icon: <BarChart3 size={15} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_masters',
-    label: 'Masters',
-    icon: <Database size={16} />,
-    items: [
-      { to: '/project-flow/masters', label: 'Masters', icon: <Database size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/team', label: 'Edgetech Team Master', icon: <Users size={15} />, permission: 'dashboard:read' },
-      { to: '/project-flow/acceptance-test', label: 'E2E Acceptance (32)', icon: <CheckCircle2 size={15} />, permission: 'dashboard:read' },
-    ],
-  },
-  {
-    key: 'pf_admin',
-    label: 'Administration',
-    icon: <Settings size={16} />,
-    items: [
-      { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
-      { to: '/admin/hierarchy', label: 'Org Hierarchy', icon: <GitBranch size={15} />, permission: 'users:read' },
-      { to: '/admin/roles', label: 'Roles & Access', icon: <Shield size={15} />, permission: 'roles:read' },
-      { to: '/admin/audit', label: 'Audit Log', icon: <History size={15} />, permission: 'audit:read' },
-      { to: '/admin/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
-      { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read', superAdminOnly: true },
-      { to: '/admin/pricing', label: 'Pricing', icon: <CreditCard size={15} />, permission: 'tenants:write', superAdminOnly: true },
-    ],
-  },
-];
-
 const NAV: NavGroup[] = [
+  {
+    key: 'edgetech_process',
+    label: 'Edgetech Process',
+    icon: <Cpu size={16} />,
+    edgetechOnly: true,
+    items: [
+      { to: '/edgetech/dashboard', label: 'Control Tower', icon: <LayoutGrid size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/boq-intelligence', label: 'AI BOQ Intelligence', icon: <Cpu size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/projects', label: 'Central Projects & Zones', icon: <FolderKanban size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/commercial', label: 'Tech, Costing & Quotes', icon: <FileText size={15} />, permission: 'dashboard:read' },
+      { to: '/edgetech/operations', label: 'Orders, ERP & After-Sales', icon: <ShieldCheck size={15} />, permission: 'dashboard:read' },
+    ],
+  },
   {
     key: 'my_workspace',
     label: 'My Workspace',
@@ -385,9 +289,8 @@ const NAV: NavGroup[] = [
       { to: '/portal', label: 'Customer portal', icon: <Globe size={15} />, permission: 'portal:read', module: 'portal' },
       { to: '/admin/registrations', label: 'Demo & Free Trial Requests', icon: <UserCheck size={15} />, permission: 'tenants:read', superAdminOnly: true, badgeKey: 'pending_registrations' },
       { to: '/admin/users', label: 'Users', icon: <Users size={15} />, permission: 'users:read' },
-      { to: '/admin/hierarchy', label: 'Org Hierarchy', icon: <GitBranch size={15} />, permission: 'users:read' },
-      { to: '/admin/roles', label: 'Roles & Access', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
-      { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read', superAdminOnly: true },
+      { to: '/admin/roles', label: 'Roles', icon: <ShieldCheck size={15} />, permission: 'roles:read' },
+      { to: '/admin/tenants', label: 'Tenants', icon: <Building2 size={15} />, permission: 'tenants:read' },
       { to: '/admin/pricing', label: 'Pricing & plans', icon: <BadgeIndianRupee size={15} />, permission: 'tenants:write', superAdminOnly: true },
       { to: '/admin/audit', label: 'Audit log', icon: <Activity size={15} />, permission: 'audit:read' },
       { to: '/admin/settings', label: 'Settings', icon: <Settings size={15} />, permission: 'tenants:write' },
@@ -427,7 +330,7 @@ function isNavItemActive(itemTo: string, pathname: string, search: string): bool
   return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
 }
 
-function CommandPalette({ open, onClose, navGroups }: { open: boolean; onClose: () => void; navGroups: NavGroup[] }) {
+function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [cursor, setCursor] = useState(0);
   const { me } = useAuth();
@@ -435,7 +338,7 @@ function CommandPalette({ open, onClose, navGroups }: { open: boolean; onClose: 
   const inputRef = useRef<HTMLInputElement>(null);
 
   const navMatches = useMemo(() => {
-    const allowed = navGroups.flatMap((g) => flattenGroupItems(g)).filter((i) => {
+    const allowed = NAV.flatMap((g) => flattenGroupItems(g)).filter((i) => {
       const hasPerm =
         canWith(me?.permissions ?? [], i.permission) &&
         (!i.anyPermissions?.length || i.anyPermissions.some((p) => canWith(me?.permissions ?? [], p)));
@@ -449,7 +352,7 @@ function CommandPalette({ open, onClose, navGroups }: { open: boolean; onClose: 
     });
     if (!q) return allowed.slice(0, 6);
     return allowed.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
-  }, [q, me, navGroups]);
+  }, [q, me]);
 
   const { data: records } = useQuery({
     queryKey: ['global-search', q],
@@ -746,20 +649,6 @@ export function AppShell() {
   );
   const syncedCollapseRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [altStyle, setAltStyle] = useState<'soft' | 'vivid' | 'plain'>(() => {
-    try {
-      const saved = localStorage.getItem('flo360.altStyle');
-      if (saved === 'vivid' || saved === 'plain' || saved === 'soft') return saved;
-    } catch { /* ignore */ }
-    return 'soft';
-  });
-  useEffect(() => {
-    document.documentElement.dataset.altStyle = altStyle;
-    try { localStorage.setItem('flo360.altStyle', altStyle); } catch { /* ignore */ }
-  }, [altStyle]);
-  const cycleAltStyle = () => {
-    setAltStyle((prev) => (prev === 'soft' ? 'vivid' : prev === 'vivid' ? 'plain' : 'soft'));
-  };
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
@@ -836,55 +725,18 @@ export function AppShell() {
     );
   };
 
-  const isProjectFlowTenant =
-    me?.tenant?.code === 'EDG' ||
-    Boolean(me?.entitlements?.includes('project_flow')) ||
-    Boolean(me?.tenant?.settings?.features?.project_flow) ||
-    Boolean(me?.tenant?.settings?.features?.edgetech_suite);
-
-  const isProjectFlowOnly =
-    isProjectFlowTenant &&
-    (me?.tenant?.code === 'EDG' ||
-      (Array.isArray(me?.entitlements) && me.entitlements.length === 1 && me.entitlements[0] === 'project_flow'));
-
-  const activeNav = isProjectFlowOnly
-    ? PROJECT_FLOW_NAV
-    : isProjectFlowTenant
-      ? [NAV[0], ...PROJECT_FLOW_NAV.filter((g) => g.key !== 'pf_overview' && g.key !== 'pf_admin'), ...NAV.slice(1)]
-      : NAV;
-
-  const groups = activeNav
-    .map((g) => {
-      if (g.subgroups) {
-        const subgroups = g.subgroups
-          .map((sg) => ({ ...sg, items: sg.items.filter(canSeeItem) }))
-          .filter((sg) => sg.items.length > 0);
-        return { ...g, subgroups };
-      }
-      return { ...g, items: (g.items ?? []).filter(canSeeItem) };
-    })
-    .filter((g) => flattenGroupItems(g).length > 0);
-
-  // All sidebar module groups collapsed by default for standard tenants;
-  // Project Flow-only tenants open the sequential process-flow groups automatically.
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const flowInitTenantRef = useRef<string | null>(null);
-  useEffect(() => {
-    const tid = me?.tenant?.id ?? null;
-    if (isProjectFlowOnly && tid && flowInitTenantRef.current !== tid) {
-      flowInitTenantRef.current = tid;
-      setOpenGroups((prev) => ({
-        ...prev,
-        pf_overview: true,
-        pf_presales: true,
-        pf_commercial: true,
-        pf_integration: true,
-        pf_execution: true,
-        pf_post_sales: true,
-        pf_masters: true,
-      }));
+  const groups = NAV.filter((g) => !g.edgetechOnly || isEdgetechTenant(me)).map((g) => {
+    if (g.subgroups) {
+      const subgroups = g.subgroups
+        .map((sg) => ({ ...sg, items: sg.items.filter(canSeeItem) }))
+        .filter((sg) => sg.items.length > 0);
+      return { ...g, subgroups };
     }
-  }, [isProjectFlowOnly, me?.tenant?.id]);
+    return { ...g, items: (g.items ?? []).filter(canSeeItem) };
+  }).filter((g) => flattenGroupItems(g).length > 0);
+
+  // All sidebar module groups collapsed by default; Edgetech group auto-opens for Edgetech tenant
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ edgetech_process: true });
   const [openSubgroups, setOpenSubgroups] = useState<Record<string, boolean>>({
     ta_workspace: true,
     ta_task_management: true,
@@ -921,14 +773,14 @@ export function AppShell() {
   };
 
   const currentFull = `${location.pathname}${location.search}`;
-  const allNavItems = activeNav.flatMap((g) => flattenGroupItems(g));
+  const allNavItems = NAV.flatMap((g) => flattenGroupItems(g));
   const pageName = location.pathname.startsWith('/profile')
     ? 'User Profile'
     : location.pathname.startsWith('/deal-registrations')
       ? 'Deal Registrations'
       : allNavItems.find((i) => i.to === currentFull || i.to === location.pathname)?.label ??
         allNavItems.find((i) => isNavItemActive(i.to, location.pathname, location.search))?.label ??
-        (isProjectFlowOnly ? 'Project Flow' : 'Flo360');
+        'Flo360';
 
   const isSidebarCollapsed = !isMobile && collapsed;
 
@@ -1008,7 +860,6 @@ export function AppShell() {
                   onClick={() => setMobileNavOpen(false)}
                   className={() => `nav-item ${active ? 'active' : ''}`}
                 >
-                  {item.step ? <span className="nav-step-num">{item.step}</span> : null}
                   {item.icon}
                   <span className="truncate">{item.label}</span>
                   {badgeCount > 0 ? <span className="count">{badgeCount}</span> : null}
@@ -1093,9 +944,7 @@ export function AppShell() {
                       })}
                     </div>
                   ) : (
-                    <div className={group.flowChain ? 'nav-group-items nav-flow-items' : 'nav-group-items'}>
-                      {(group.items ?? []).map(renderNavLink)}
-                    </div>
+                    <div className="nav-group-items">{(group.items ?? []).map(renderNavLink)}</div>
                   )
                 ) : null}
               </div>
@@ -1156,7 +1005,7 @@ export function AppShell() {
         </nav>
 
         <div className="sidebar-footer space-y-2.5 relative">
-          {!isSidebarCollapsed && !isProjectFlowOnly ? (
+          {!isSidebarCollapsed ? (
             <div className="sidebar-callout">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)', color: 'var(--on-hero)' }}>
@@ -1172,24 +1021,6 @@ export function AppShell() {
               </div>
               <p className="text-[11.5px] mt-1 leading-snug opacity-80" style={{ color: 'var(--on-hero)' }}>
                 Assign a manager to active pipeline deals.
-              </p>
-            </div>
-          ) : !isSidebarCollapsed && isProjectFlowOnly ? (
-            <div className="sidebar-callout">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[13.5px] font-semibold leading-snug" style={{ fontFamily: 'var(--display)', color: 'var(--on-hero)' }}>
-                  AI BOQ Parser
-                </div>
-                <button
-                  type="button"
-                  className="sidebar-callout-btn px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-opacity hover:opacity-90"
-                  onClick={() => { setMobileNavOpen(false); navigate('/project-flow/boq-intelligence'); }}
-                >
-                  Open
-                </button>
-              </div>
-              <p className="text-[11.5px] mt-1 leading-snug opacity-80" style={{ color: 'var(--on-hero)' }}>
-                Extract specs &amp; verify duplicate projects.
               </p>
             </div>
           ) : null}
@@ -1315,17 +1146,6 @@ export function AppShell() {
                 {me?.tenant?.name} · {pageName}
               </span>
 
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm shrink-0 gap-1.5 px-2.5"
-                onClick={cycleAltStyle}
-                title={`List & card colour mode: ${altStyle} (click to switch)`}
-                aria-label="Switch list and card colour alternative"
-              >
-                <Palette size={14} style={{ color: altStyle === 'plain' ? 'var(--ink-muted)' : 'var(--brand)' }} />
-                <span className="hidden md:inline text-[11.5px] font-semibold capitalize">{altStyle}</span>
-              </button>
-
               <button className="btn btn-ghost btn-icon btn-sm shrink-0" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
               </button>
@@ -1420,11 +1240,11 @@ export function AppShell() {
 
               <button
                 className="btn btn-primary btn-sm whitespace-nowrap shrink-0 w-8 h-8 p-0 sm:w-auto sm:px-3"
-                onClick={() => navigate(isProjectFlowOnly ? '/project-flow/leads' : '/opportunities')}
-                aria-label={isProjectFlowOnly ? 'New lead' : 'Add deal'}
+                onClick={() => navigate('/opportunities')}
+                aria-label="Add deal"
               >
                 <Plus size={14} />
-                <span className="hidden sm:inline">{isProjectFlowOnly ? 'New lead' : 'Add deal'}</span>
+                <span className="hidden sm:inline">Add deal</span>
               </button>
             </div>
           </header>
@@ -1479,10 +1299,9 @@ export function AppShell() {
         </main>
       </div>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} navGroups={activeNav} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <PriorityAssignModal open={assignOpen} onClose={() => setAssignOpen(false)} team={team} />
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
-      <ForcedPasswordChangeModal />
       {copilotOpen ? (
         <Suspense fallback={null}>
           <FloCopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />

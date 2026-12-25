@@ -5,7 +5,6 @@ import { ApiError, asyncHandler, badRequest, conflict, notFound, paginate } from
 import { can } from './permissions';
 import { nextCode } from './numbering';
 import { recordAudit } from './audit';
-import { csvCell } from './rbacEngine';
 import type { AuthContext } from '../middleware/auth';
 
 export type FieldType = 'text' | 'number' | 'money' | 'date' | 'bool' | 'array' | 'uuid' | 'json';
@@ -214,7 +213,11 @@ export function createResourceRouter(cfg: ResourceConfig): Router {
         params,
       );
       const cols = Object.keys(rows[0] ?? {});
-      const csv = [cols.map(csvCell).join(','), ...rows.map((r: any) => cols.map((c) => csvCell(r[c])).join(','))].join('\n');
+      const esc = (v: unknown) => {
+        const s = v === null || v === undefined ? '' : String(v);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const csv = [cols.join(','), ...rows.map((r: any) => cols.map((c) => esc(r[c])).join(','))].join('\n');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${cfg.name}-export.csv"`);
       res.send(csv);

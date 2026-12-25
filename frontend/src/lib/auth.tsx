@@ -78,9 +78,6 @@ export interface SessionUser {
   title?: string | null;
   department?: string | null;
   employee_code?: string | null;
-  user_code?: string | null;
-  account_status?: string | null;
-  must_change_password?: boolean;
   mfa_enabled?: boolean;
   mfa_method?: string;
   preferences?: UserPreferencesState;

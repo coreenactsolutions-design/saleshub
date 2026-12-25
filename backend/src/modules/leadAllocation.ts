@@ -15,7 +15,6 @@ import {
   type LeadCandidate,
 } from '../core/allocation';
 import { emitIntelligenceEvent } from '../ai/recommendationEngine';
-import { csvCell } from '../core/rbacEngine';
 
 const router = Router();
 router.use(authenticate);
@@ -1007,9 +1006,13 @@ router.get(
         ORDER BY bi.created_at ASC`,
       [req.ctx.tenantId, req.params.batchId],
     );
+    const csvCell = (v: unknown) => {
+      const s = String(v ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const header = ['Lead Code', 'Lead Subject', 'Previous Owner', 'New Owner', 'Status', 'Reason', 'Tasks Reassigned', 'Timestamp'];
     const lines = [
-      header.map(csvCell).join(','),
+      header.join(','),
       ...items.map((r) =>
         [r.lead_code, r.lead_subject, r.from_owner ?? 'Unassigned', r.to_owner ?? '-', r.status, r.reason ?? '', r.tasks_reassigned, r.created_at]
           .map(csvCell)

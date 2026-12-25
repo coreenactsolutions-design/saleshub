@@ -453,10 +453,6 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (decoded.purpose === 'mfa_challenge' || decoded.type === 'mfa_challenge') {
       throw unauthorized('Complete multi-factor authentication first.');
     }
-    if ((decoded as any).type === 'portal') {
-      // Customer-portal tokens must never unlock staff endpoints.
-      throw unauthorized('Customer portal sessions cannot access staff APIs.');
-    }
 
     const overrideHeader = req.headers['x-tenant-id'];
     const overrideTenantId = typeof overrideHeader === 'string' && overrideHeader ? overrideHeader : null;

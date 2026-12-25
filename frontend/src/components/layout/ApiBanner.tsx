@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlugZap, RefreshCw } from 'lucide-react';
 import { apiBase, checkApi, type ApiHealth } from '@/lib/api';
 
-const MAX_AUTO_RETRIES = 15;
+const MAX_AUTO_RETRIES = 6;
 const RETRY_DELAY_MS = 2000;
 
 /**
- * Shown when the web app cannot talk to the API. Automatically retries during
- * cold-start warmup so transient startup latency never leaves a stale error
- * banner on screen.
+ * Shown when the web app cannot talk to the API. Automatically retries a few
+ * times during cold-start warmup so transient startup latency never leaves a
+ * stale error banner on screen.
  */
 export function ApiBanner({ compact }: { compact?: boolean }) {
   const [health, setHealth] = useState<ApiHealth | null>(null);
@@ -34,7 +34,7 @@ export function ApiBanner({ compact }: { compact?: boolean }) {
         }
         if (retriesRef.current < MAX_AUTO_RETRIES) {
           retriesRef.current += 1;
-          // Hold off showing the banner on the first few startup retries
+          // Hold off showing the banner on the first couple of startup retries
           if (!res.transient || retriesRef.current >= 3) {
             setHealth(res);
           }
@@ -59,29 +59,21 @@ export function ApiBanner({ compact }: { compact?: boolean }) {
 
   if (!health || health.ok) return null;
 
-  const isWarmingUp = Boolean(health.transient);
-  const accent = isWarmingUp ? 'var(--warning)' : 'var(--danger)';
-  const bg = isWarmingUp ? 'var(--warning-soft)' : 'var(--danger-soft)';
-
   return (
     <div
       className="card mb-4 no-print"
       style={{
-        borderColor: `color-mix(in srgb, ${accent} 45%, var(--line))`,
-        background: bg,
+        borderColor: 'color-mix(in srgb, var(--danger) 45%, var(--line))',
+        background: 'var(--danger-soft)',
         padding: compact ? '10px 14px' : '14px 16px',
       }}
       role="alert"
     >
       <div className="flex items-start gap-3">
-        {isWarmingUp ? (
-          <RefreshCw size={16} className="animate-spin" style={{ color: accent, marginTop: 2, flex: 'none' }} />
-        ) : (
-          <PlugZap size={16} style={{ color: accent, marginTop: 2, flex: 'none' }} />
-        )}
+        <PlugZap size={16} style={{ color: 'var(--danger)', marginTop: 2, flex: 'none' }} />
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold" style={{ color: accent }}>
-            {isWarmingUp ? 'Starting workspace…' : 'Cannot reach the Flo360 API'}
+          <div className="text-[13px] font-semibold" style={{ color: 'var(--danger)' }}>
+            Cannot reach the Flo360 API
           </div>
           <div className="text-[12.5px] mt-1" style={{ color: 'var(--ink)' }}>
             {health.message}

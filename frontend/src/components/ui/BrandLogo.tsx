@@ -1,4 +1,4 @@
-export const BRAND_LOGO_SRC = '/assets/aistudio/CRM_Logo_f0e2ef51.webp';
+export const BRAND_LOGO_SRC = '/assets/aistudio/CRM_Logo_f0e2ef51.png';
 export const BRAND_ICON_SRC = '/assets/aistudio/CRM_fav_f214e013.png';
 
 export function BrandLogo({

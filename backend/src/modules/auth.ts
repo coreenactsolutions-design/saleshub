@@ -1,4 +1,4 @@
-import { Request, Response, Router } from 'express';
+import { Request, Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -198,84 +198,26 @@ async function buildMfaChallengeResponse<T extends { id: string }>(
   };
 }
 
-/**
- * Finishes a sign-in: creates the server-side session, sets the auth cookies and returns the
- * token payload. Shared by the Email-OTP path and the password-only fallback used when no mail
- * transport is configured.
- */
-async function issueSessionResponse(
-  req: Request,
-  res: Response,
-  user: { id: string; full_name: string; email: string; token_version: number },
-  chosen: any,
-  tenants: any[],
-  opts: { action: string; summary: string },
-) {
-  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-  const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
-  await recordAudit({
-    tenantId: chosen.id,
-    userId: user.id,
-    userName: user.full_name,
-    entity: 'auth',
-    entityId: sid,
-    action: opts.action,
-    summary: opts.summary,
-    ip: clientIp(req),
-  });
-
-  const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
-  setAuthCookies(req, res, token, refreshToken);
-  const ctx = await loadContext(user.id, chosen.id);
-  const me = ctx ? await buildMePayload(ctx) : null;
-  return res.json({
-    data: {
-      token,
-      access_token: token,
-      expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
-      user: { id: user.id, name: user.full_name, email: user.email },
-      tenant: chosen,
-      tenants,
-      me,
-    },
-  });
-}
-
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
     const { email, password, tenantId } = req.body ?? {};
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    const rawPassword = String(password ?? '');
-    if (!cleanEmail || !rawPassword) throw badRequest('Email and password are required');
+    if (!email || !password) throw badRequest('Email and password are required');
     const user = await one<{
       id: string; password_hash: string; status: string; full_name: string; email: string;
       is_platform_admin: boolean; token_version: number;
       mfa_enabled: boolean; mfa_method: string | null; mfa_secret: string | null;
-      failed_login_attempts: number; locked_until: string | null; must_change_password: boolean;
     }>(
       `SELECT id, password_hash, status, full_name, email, is_platform_admin,
               COALESCE(token_version, 1) AS token_version,
               COALESCE(mfa_enabled, false) AS mfa_enabled,
-              mfa_method, mfa_secret,
-              COALESCE(failed_login_attempts, 0) AS failed_login_attempts,
-              locked_until::text AS locked_until,
-              COALESCE(must_change_password, false) AS must_change_password
-         FROM users WHERE lower(trim(email)) = $1`,
-      [cleanEmail],
+              mfa_method, mfa_secret
+         FROM users WHERE lower(email) = lower($1)`,
+      [email],
     );
-
-    if (user?.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-      throw unauthorized('This account is temporarily locked due to repeated failed sign-in attempts. Please contact your administrator or wait 30 minutes.');
-    }
-
-    const trimmedPassword = rawPassword.trim();
-    let passwordOk = user ? await bcrypt.compare(rawPassword, user.password_hash) : false;
-    if (user && !passwordOk && trimmedPassword && trimmedPassword !== rawPassword) {
-      passwordOk = await bcrypt.compare(trimmedPassword, user.password_hash);
-    }
+    let passwordOk = user ? await bcrypt.compare(String(password), user.password_hash) : false;
     if (user && !passwordOk && config.demoMode) {
-      const submitted = trimmedPassword || rawPassword;
+      const submitted = String(password);
       if (submitted === 'Flo360@123' && (await bcrypt.compare('Peoplehub@123', user.password_hash))) {
         const upgraded = await bcrypt.hash('Flo360@123', 10);
         await query('UPDATE users SET password_hash = $1 WHERE id = $2', [upgraded, user.id]);
@@ -286,8 +228,8 @@ router.post(
     }
     if (!user) {
       const reg = await one<{ status: string }>(
-        'SELECT status FROM demo_registrations WHERE lower(trim(email)) = $1 ORDER BY created_at DESC LIMIT 1',
-        [cleanEmail],
+        'SELECT status FROM demo_registrations WHERE lower(email) = lower($1) ORDER BY created_at DESC LIMIT 1',
+        [email],
       );
       if (reg?.status === 'pending') {
         throw unauthorized('Your live demo registration is currently awaiting Super Admin approval.');
@@ -298,53 +240,12 @@ router.post(
       throw unauthorized('That email and password combination does not match our records.');
     }
     if (!passwordOk) {
-      const nextAttempts = Number(user.failed_login_attempts ?? 0) + 1;
-      const shouldLock = nextAttempts >= 5;
-      await query(
-        `UPDATE users
-            SET failed_login_attempts = $2,
-                locked_until = CASE WHEN $3::boolean THEN now() + interval '30 minutes' ELSE locked_until END
-          WHERE id = $1`,
-        [user.id, nextAttempts, shouldLock],
-      ).catch(() => undefined);
-      await query(
-        `UPDATE user_profiles
-            SET failed_login_attempts = $2,
-                locked_until = CASE WHEN $3::boolean THEN now() + interval '30 minutes' ELSE locked_until END,
-                account_status = CASE WHEN $3::boolean THEN 'locked' ELSE account_status END,
-                updated_at = now()
-          WHERE user_id = $1`,
-        [user.id, nextAttempts, shouldLock],
-      ).catch(() => undefined);
-      if (shouldLock) {
-        throw unauthorized('Account locked after 5 failed sign-in attempts. Contact your administrator to unlock.');
-      }
       throw unauthorized('That email and password combination does not match our records.');
     }
     if (user.status !== 'active') throw unauthorized('This account has been disabled.');
-    if ((user.failed_login_attempts ?? 0) > 0 || user.locked_until) {
-      await query(`UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1`, [user.id]).catch(() => undefined);
-      await query(
-        `UPDATE user_profiles
-            SET failed_login_attempts = 0, locked_until = NULL,
-                account_status = CASE WHEN account_status = 'locked' THEN 'active' ELSE account_status END
-          WHERE user_id = $1`,
-        [user.id],
-      ).catch(() => undefined);
-    }
     const tenants = await accessibleTenants(user.id, user.is_platform_admin);
     if (tenants.length === 0) throw unauthorized('You are not a member of any workspace.');
     const chosen = tenantId ? tenants.find((t) => t.id === tenantId) ?? tenants[0] : tenants[0];
-
-    // Email OTP needs a mail transport. Without SMTP (and without DEMO_MODE) the code can never
-    // reach the user, so fall back to password-only sign-in instead of locking everybody out.
-    if (!isSmtpConfigured() && !config.demoMode) {
-      console.warn('[auth] SMTP is not configured — skipping email OTP, signing in with password only.');
-      return issueSessionResponse(req, res, user, chosen, tenants, {
-        action: 'login',
-        summary: `Signed in to ${chosen.name} with password (email OTP unavailable: SMTP not configured)`,
-      });
-    }
 
     const challengePayload = await buildMfaChallengeResponse(user, chosen, tenants);
     return res.json({ data: challengePayload });
@@ -522,9 +423,33 @@ router.post(
     const preferredTenantId = tenantId ?? decoded.tenantId;
     const chosen = preferredTenantId ? tenants.find((t) => t.id === preferredTenantId) ?? tenants[0] : tenants[0];
 
-    return issueSessionResponse(req, res, user, chosen, tenants, {
+    await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+    const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
+    await recordAudit({
+      tenantId: chosen.id,
+      userId: user.id,
+      userName: user.full_name,
+      entity: 'auth',
+      entityId: sid,
       action: 'mfa_verified',
       summary: `Signed in to ${chosen.name} with Email OTP (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+      ip: clientIp(req),
+    });
+
+    const token = signToken({ sub: user.id, tenantId: chosen.id, sid, tv: user.token_version });
+    setAuthCookies(req, res, token, refreshToken);
+    const ctx = await loadContext(user.id, chosen.id);
+    const me = ctx ? await buildMePayload(ctx) : null;
+    res.json({
+      data: {
+        token,
+        access_token: token,
+        expires_in: Math.floor(getAccessTokenTtlMs() / 1000),
+        user: { id: user.id, name: user.full_name, email: user.email },
+        tenant: chosen,
+        tenants,
+        me,
+      },
     });
   }),
 );
@@ -737,10 +662,8 @@ export async function buildMePayload(ctx: AuthContext) {
     one<{
       avatar_url: string | null; avatar_initials: string | null; phone: string | null; mobile: string | null;
       mfa_enabled: boolean; mfa_method: string | null; preferences: Record<string, unknown> | null;
-      must_change_password: boolean;
     }>(
-      `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, mfa_method, preferences,
-              COALESCE(must_change_password, false) AS must_change_password
+      `SELECT avatar_url, avatar_initials, phone, mobile, mfa_enabled, mfa_method, preferences
          FROM users WHERE id = $1`,
       [ctx.userId],
     ),
@@ -750,11 +673,6 @@ export async function buildMePayload(ctx: AuthContext) {
       [ctx.tenantId, ctx.userId],
     ),
   ]);
-
-  const rbacProfile = await one<{ user_code: string | null; account_status: string | null; must_change_password: boolean | null }>(
-    `SELECT user_code, account_status, must_change_password FROM user_profiles WHERE tenant_id = $1 AND user_id = $2`,
-    [ctx.tenantId, ctx.userId],
-  ).catch(() => null);
 
   return {
     user: {
@@ -771,9 +689,6 @@ export async function buildMePayload(ctx: AuthContext) {
       title: workRow?.title ?? ctx.roleName,
       department: workRow?.department ?? null,
       employee_code: workRow?.employee_code ?? null,
-      user_code: rbacProfile?.user_code ?? null,
-      account_status: rbacProfile?.account_status ?? 'active',
-      must_change_password: Boolean(profileRow?.must_change_password || rbacProfile?.must_change_password),
       mfa_enabled: true,
       mfa_method: 'email',
       preferences: profileRow?.preferences ?? {},
@@ -1170,25 +1085,11 @@ router.post(
       `UPDATE users
           SET password_hash = $1,
               password_changed_at = now(),
-              must_change_password = false,
-              failed_login_attempts = 0,
-              locked_until = NULL,
               token_version = COALESCE(token_version, 1) + 1
         WHERE id = $2
         RETURNING token_version`,
       [hash, req.ctx.userId],
     );
-    await query(
-      `UPDATE user_profiles
-          SET must_change_password = false,
-              account_status = 'active',
-              failed_login_attempts = 0,
-              locked_until = NULL,
-              last_password_change_at = now(),
-              updated_at = now()
-        WHERE user_id = $1`,
-      [req.ctx.userId],
-    ).catch(() => undefined);
     const nextTokenVersion = updated?.token_version ?? (user.token_version + 1);
     let sid = req.ctx.sessionId;
     let refreshToken: string;
@@ -1400,74 +1301,6 @@ router.post(
     });
 
     res.json({ data: { ok: true, message: 'Password updated. Please sign in with your new password.' } });
-  }),
-);
-
-router.post(
-  '/activate',
-  asyncHandler(async (req, res) => {
-    const token = String(req.body?.token ?? '').trim();
-    const newPassword = String(req.body?.newPassword ?? '');
-    if (!token || !newPassword) throw badRequest('Activation token and new password are required');
-    if (newPassword.length < 8) throw badRequest('Password must be at least 8 characters');
-
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const hash = await bcrypt.hash(newPassword, 10);
-
-    await withTransaction(async (client) => {
-      const rec = await client.query<{ id: string; user_id: string; tenant_id: string; purpose: string }>(
-        `SELECT id, user_id, tenant_id, purpose
-           FROM rbac_account_activations
-          WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-          LIMIT 1 FOR UPDATE`,
-        [tokenHash],
-      );
-      if (!rec.rows[0]) throw badRequest('Invalid or expired activation link');
-
-      const { id, user_id: userId, tenant_id: tenantId, purpose } = rec.rows[0];
-      await client.query(`UPDATE rbac_account_activations SET used_at = now() WHERE id = $1`, [id]);
-      await client.query(
-        `UPDATE users
-            SET password_hash = $2,
-                password_changed_at = now(),
-                must_change_password = false,
-                failed_login_attempts = 0,
-                locked_until = NULL,
-                status = 'active',
-                token_version = COALESCE(token_version, 1) + 1
-          WHERE id = $1`,
-        [userId, hash],
-      );
-      await client.query(
-        `UPDATE user_profiles
-            SET must_change_password = false,
-                account_status = 'active',
-                failed_login_attempts = 0,
-                locked_until = NULL,
-                last_password_change_at = now(),
-                updated_at = now()
-          WHERE tenant_id = $1 AND user_id = $2`,
-        [tenantId, userId],
-      );
-      await client.query(
-        `UPDATE tenant_users SET status = 'active' WHERE tenant_id = $1 AND user_id = $2`,
-        [tenantId, userId],
-      );
-      await recordAudit(
-        {
-          tenantId,
-          userId,
-          entity: 'user_credentials',
-          entityId: userId,
-          action: purpose === 'activation' ? 'account_activated' : 'reset_link_completed',
-          summary: `Account ${purpose === 'activation' ? 'activated' : 'password reset'} via one-time link`,
-          ip: clientIp(req),
-        },
-        client,
-      );
-    });
-
-    res.json({ data: { ok: true, message: 'Your account is active and password is set. You can sign in now.' } });
   }),
 );
 

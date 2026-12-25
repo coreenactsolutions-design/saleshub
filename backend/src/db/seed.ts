@@ -1128,15 +1128,12 @@ async function seedTenant(opts: {
   }
 
   // ---------------- portal users & documents ----------------
-  // Seeded portal logins share the demo password "Portal@123" (portal-auth/login).
-  const portalPasswordHash = sharedPortalPasswordHash ?? (await bcrypt.hash('Portal@123', 10));
   for (const acc of accounts.slice(0, 3)) {
     const c = contacts.find((x) => x.account_id === acc.id);
     await insert('portal_users', {
       tenant_id: tenantId, account_id: acc.id, contact_id: c?.id ?? null,
       email: `portal.${String(acc.trading_name).toLowerCase().replace(/[^a-z]/g, '')}@example.in`,
       name: c ? `${c.first_name} ${c.last_name}` : 'Portal User', status: 'active',
-      password_hash: portalPasswordHash,
       last_seen_at: tsAgo(int(0, 12)),
     });
     await insert('documents', {
@@ -1236,7 +1233,6 @@ async function seedTenant(opts: {
 }
 
 let sharedPasswordHash: string | null = null;
-let sharedPortalPasswordHash: string | null = null;
 
 export async function seedAll(
   db: DbRunner = pool,
@@ -1246,7 +1242,6 @@ export async function seedAll(
   seedState = 20261210;
   counters.clear();
   sharedPasswordHash = await bcrypt.hash('Flo360@123', 10);
-  sharedPortalPasswordHash = await bcrypt.hash('Portal@123', 10);
 
   if (options.truncate !== false) {
     console.log('[seed] clearing existing data');
@@ -1387,15 +1382,26 @@ export async function seedAll(
     );
   }
 
-  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-  await ensureEdgetechTenantSeeded(activeDb);
+  const { ensureEdgetechTenant, EDGETECH_DEFAULT_PASSWORD } = await import('./edgetechSeed');
+  await ensureEdgetechTenant(activeDb);
 
   console.log('[seed] complete');
   console.log('[seed] workspace administrator sign-ins (password Flo360@123):');
   console.log('  shalv@coreenact.com       platform admin / internal workspace');
   console.log('  owner@nimbusretail.in     SaaS tenant admin (Nimbus Retail)');
   console.log('  owner@arclight.in         SaaS tenant admin (Arclight Logistics)');
-  console.log('  admin@edgetech.in         Edgetech Air Systems admin (password Edgetech@123)');
+  console.log(`[seed] Edgetech Air Systems sign-ins (password ${EDGETECH_DEFAULT_PASSWORD}):`);
+  console.log('  admin@edgetech.in         Super Admin (Edgetech Air Systems)');
+  console.log('  nsh@edgetech.in           National Sales Head');
+  console.log('  rsm.north@edgetech.in     Regional Sales Manager – North');
+  console.log('  rsm.west@edgetech.in      Regional Sales Manager – West');
+  console.log('  amit.verma@edgetech.in    Sales Executive – North');
+  console.log('  sneha.patil@edgetech.in   Sales Executive – West');
+  console.log('  eng.head@edgetech.in      Engineering Head');
+  console.log('  costing@edgetech.in       Costing Manager');
+  console.log('  finance@edgetech.in       Finance Head');
+  console.log('  service@edgetech.in       Service Manager');
+  console.log('  management@edgetech.in    Executive Management');
 }
 
 if (require.main === module) {

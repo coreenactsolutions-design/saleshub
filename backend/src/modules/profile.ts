@@ -7,8 +7,6 @@ import { one, query } from '../db';
 import { authenticate } from '../middleware/auth';
 import { canAny } from '../core/permissions';
 import { notify, recordAudit } from '../core/audit';
-import { confirmEmailChange, requestEmailChange } from '../core/emailChange';
-import { rateLimit } from '../core/rateLimit';
 
 const router = Router();
 router.use(authenticate);
@@ -441,38 +439,6 @@ router.patch(
     });
 
     res.json({ data: updated });
-  }),
-);
-
-/* ============================ LOGIN EMAIL CHANGE (6-digit code to the new address) ============================ */
-router.post(
-  '/email-change/request',
-  rateLimit({
-    name: 'email-change-request',
-    windowMs: 15 * 60 * 1000,
-    max: 10,
-    keyFn: (req) => req.ctx.userId,
-    message: 'Too many verification codes requested. Please wait a few minutes and try again.',
-  }),
-  asyncHandler(async (req, res) => {
-    const data = await requestEmailChange({
-      userId: req.ctx.userId,
-      newEmail: req.body?.new_email ?? req.body?.newEmail,
-      actor: { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName, ip: clientIp(req) },
-    });
-    res.json({ data });
-  }),
-);
-
-router.post(
-  '/email-change/confirm',
-  asyncHandler(async (req, res) => {
-    const data = await confirmEmailChange({
-      userId: req.ctx.userId,
-      code: req.body?.code,
-      actor: { tenantId: req.ctx.tenantId, userId: req.ctx.userId, userName: req.ctx.userName, ip: clientIp(req) },
-    });
-    res.json({ data });
   }),
 );
 

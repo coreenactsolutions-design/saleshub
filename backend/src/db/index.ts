@@ -12,7 +12,6 @@ export interface DbRunner {
 
 interface PGliteTxLike {
   query<T = any>(sql: string, params?: unknown[]): Promise<{ rows: T[]; affectedRows?: number; fields?: any[] }>;
-  exec?(sql: string): Promise<unknown>;
 }
 
 interface PGliteLike extends PGliteTxLike {
@@ -44,23 +43,7 @@ function wrapPgliteRunner(runner: PGliteTxLike): PoolClient {
       text: string,
       params?: unknown[],
     ): Promise<QueryResult<T>> {
-      const normalized = normalizeParams(params);
-      if (!normalized && typeof runner.exec === 'function' && text.includes(';')) {
-        const results = (await runner.exec(text)) as Array<{
-          rows: T[];
-          affectedRows?: number;
-          fields?: any[];
-        }>;
-        const last = results[results.length - 1] ?? { rows: [] };
-        return {
-          rows: last.rows ?? [],
-          rowCount: last.affectedRows ?? last.rows?.length ?? 0,
-          command: '',
-          oid: 0,
-          fields: (last.fields ?? []) as any,
-        };
-      }
-      const res = await runner.query<T>(text, normalized);
+      const res = await runner.query<T>(text, normalizeParams(params));
       return {
         rows: res.rows,
         rowCount: res.affectedRows ?? res.rows.length,
@@ -243,27 +226,19 @@ async function initPglite(): Promise<void> {
   }
 
   const count = await instance.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
-  const seededFresh = (count.rows[0]?.c ?? 0) === 0;
-  const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-  const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
-  if (seededFresh) {
+  if ((count.rows[0]?.c ?? 0) === 0) {
     const { seedAll } = await import('./seed');
-    // One transaction for the whole bootstrap: ~2400 statements without a per-statement commit.
     await instance.transaction(async (tx) => {
       const client = wrapPgliteRunner(tx);
       await seedAll(client, { truncate: false });
       await ensurePricingCatalogSeeded(client);
-      await ensureEdgetechTenantSeeded(client);
-      await ensureRbacSchemaAndSeed(client);
     });
   } else {
-    await instance.transaction(async (tx) => {
-      const client = wrapPgliteRunner(tx);
-      await ensurePricingCatalogSeeded(client);
-      await ensureEdgetechTenantSeeded(client);
-      await ensureRbacSchemaAndSeed(client);
-    });
+    await ensurePricingCatalogSeeded(pgliteExecRunner);
   }
+
+  const { ensureEdgetechTenant } = await import('./edgetechSeed');
+  await ensureEdgetechTenant(pgliteExecRunner);
 
   pglite = instance;
   dbMode = 'pglite';
@@ -294,48 +269,24 @@ function parseValidDatabaseUrl(raw: string): string | null {
 }
 
 async function bootstrapExternalPostgres(candidate: Pool): Promise<void> {
-  const startedAt = Date.now();
-  const lap = (label: string) => console.log(`[db] ${label}: ${Date.now() - startedAt} ms`);
   const check = await candidate.query<{ tbl: string | null }>(
     "SELECT to_regclass('public.tenants') AS tbl",
   );
   if (!check.rows[0]?.tbl) {
     console.log('[db] initializing Flo360 schema on external PostgreSQL...');
     await candidate.query(loadSchemaSql());
+  } else {
+    await applySchemaUpgrades(candidate);
   }
-  lap('schema ready');
-
-  // Everything below runs in ONE transaction: a fresh bootstrap issues ~2700 statements and
-  // autocommitting each one (with a WAL flush per statement) is what makes first boot slow.
-  const client = await candidate.connect();
-  try {
-    await client.query('BEGIN');
-    if (check.rows[0]?.tbl) {
-      await applySchemaUpgrades(client);
-    }
-    const count = await client.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
-    if ((count.rows[0]?.c ?? 0) === 0) {
-      console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
-      const { seedAll } = await import('./seed');
-      await seedAll(client, { truncate: false });
-    }
-    lap('demo seed');
-    await ensurePricingCatalogSeeded(client);
-    lap('pricing catalog');
-    const { ensureEdgetechTenantSeeded } = await import('./edgetechSchemaAndSeed');
-    await ensureEdgetechTenantSeeded(client);
-    lap('edgetech seed');
-    const { ensureRbacSchemaAndSeed } = await import('./rbacSchema');
-    await ensureRbacSchemaAndSeed(client);
-    lap('rbac seed');
-    await client.query('COMMIT');
-    lap('commit');
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
+  const count = await candidate.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM tenants');
+  if ((count.rows[0]?.c ?? 0) === 0) {
+    console.log('[db] seeding initial demo workspaces on external PostgreSQL...');
+    const { seedAll } = await import('./seed');
+    await seedAll(candidate, { truncate: false });
   }
+  await ensurePricingCatalogSeeded(candidate);
+  const { ensureEdgetechTenant } = await import('./edgetechSeed');
+  await ensureEdgetechTenant(candidate);
 }
 
 async function ensurePricingCatalogSeeded(
@@ -398,19 +349,7 @@ async function ensurePricingCatalogSeeded(
   }
 }
 
-/**
- * Bump this string whenever DDL is added/changed inside applySchemaUpgrades. The block below is
- * skipped once this version has been applied, so every boot does not re-run ~2000 lines of DDL.
- */
-const SCHEMA_UPGRADE_VERSION = '2026-12-24.1';
-
 export async function applySchemaUpgrades(candidate: { query: (sql: string, params?: any[]) => Promise<any> }): Promise<void> {
-  await candidate.query(
-    `CREATE TABLE IF NOT EXISTS app_meta (key text PRIMARY KEY, value text, updated_at timestamptz NOT NULL DEFAULT now())`,
-  );
-  const applied = await candidate.query(`SELECT value FROM app_meta WHERE key = 'schema_upgrade_version'`);
-  if (applied?.rows?.[0]?.value === SCHEMA_UPGRADE_VERSION) return;
-
   await candidate.query(`
       CREATE TABLE IF NOT EXISTS demo_registrations (
         id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1956,34 +1895,7 @@ export async function applySchemaUpgrades(candidate: { query: (sql: string, para
     UPDATE project_milestones
        SET company_share_amount = ROUND(amount - partner_share_amount, 2)
      WHERE company_share_amount = 0 AND amount > 0;
-
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS password_hash text;
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS token_version int NOT NULL DEFAULT 1;
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS failed_login_attempts int NOT NULL DEFAULT 0;
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS locked_until timestamptz;
-    ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_users_tenant_email ON portal_users (tenant_id, lower(email));
-    CREATE INDEX IF NOT EXISTS idx_portal_users_account ON portal_users (tenant_id, account_id);
-
-    CREATE TABLE IF NOT EXISTS email_change_codes (
-      id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id       uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      new_email     text NOT NULL,
-      code_hash     text NOT NULL,
-      requested_by  uuid REFERENCES users(id) ON DELETE SET NULL,
-      attempts      int NOT NULL DEFAULT 0,
-      expires_at    timestamptz NOT NULL,
-      used_at       timestamptz,
-      created_at    timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS idx_email_change_codes_user ON email_change_codes (user_id, created_at DESC);
   `);
-  await candidate.query(
-    `INSERT INTO app_meta (key, value) VALUES ('schema_upgrade_version', $1)
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [SCHEMA_UPGRADE_VERSION],
-  );
 }
 
 export async function ensureDbReady(): Promise<void> {
@@ -2023,17 +1935,41 @@ export async function ensureDbReady(): Promise<void> {
 
         const poolCandidates = [primaryConfig];
 
-        // Optional Supabase transaction-pooler fallback, driven entirely by env:
-        // when SUPABASE_POOLER_HOST is set, also try the pooler host (IPv4) with the project-ref username.
-        const poolerHost = (process.env.SUPABASE_POOLER_HOST ?? '').trim();
-        if (poolerHost) {
-          const poolerPort = Number(process.env.SUPABASE_POOLER_PORT ?? 6543);
-          const poolerUser = (process.env.SUPABASE_POOLER_USER ?? '').trim() || config.pg.user;
+        // Supabase direct hosts (db.<ref>.supabase.co) are IPv6-only by default.
+        // If configured with the direct host on an IPv4-only network, fall back to the IPv4 Transaction Pooler (port 6543).
+        if (validUrl && validUrl.includes('db.nqaqptzvbrjvugortgof.supabase.co')) {
+          try {
+            const parsed = new URL(validUrl);
+            if (parsed.hostname === 'db.nqaqptzvbrjvugortgof.supabase.co') {
+              parsed.hostname = 'aws-1-ap-northeast-1.pooler.supabase.com';
+              parsed.port = '6543';
+              if (parsed.username === 'postgres') {
+                parsed.username = 'postgres.nqaqptzvbrjvugortgof';
+              }
+              poolCandidates.push({
+                connectionString: parsed.toString(),
+                ssl: { rejectUnauthorized: false },
+                max: maxPool,
+                idleTimeoutMillis: idleMs,
+                connectionTimeoutMillis: 10_000,
+              });
+            }
+          } catch {
+            // ignore malformed URL fallback
+          }
+        } else if (
+          !validUrl &&
+          effectiveHost === 'db.nqaqptzvbrjvugortgof.supabase.co' &&
+          hasPgPassword
+        ) {
           poolCandidates.push({
-            host: poolerHost,
-            port: poolerPort,
+            host: 'aws-1-ap-northeast-1.pooler.supabase.com',
+            port: 6543,
             database: config.pg.database,
-            user: poolerUser,
+            user:
+              config.pg.user === 'postgres'
+                ? 'postgres.nqaqptzvbrjvugortgof'
+                : config.pg.user,
             password: config.pg.password,
             ssl: { rejectUnauthorized: false },
             max: maxPool,
@@ -2130,20 +2066,6 @@ export async function one<T extends QueryResultRow = QueryResultRow>(
   const rows = await query<T>(text, params);
   return rows[0] ?? null;
 }
-
-/**
- * DbRunner adapter around the row-array `query` helper, for the lazy tenant-initialisation
- * functions that expect pg-style `{ rows }` results.
- */
-export const dbRunner: DbRunner = {
-  async query<T extends QueryResultRow = QueryResultRow>(
-    text: string,
-    params?: unknown[],
-  ): Promise<QueryResult<T>> {
-    const rows = await query<T>(text, params ?? []);
-    return { rows, rowCount: rows.length, command: '', oid: 0, fields: [] } as unknown as QueryResult<T>;
-  },
-};
 
 /**
  * Runs a callback inside a transaction. Used for every write that touches

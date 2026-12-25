@@ -5,7 +5,7 @@ import { Download, Presentation } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Badge, KpiCard, Spinner } from '@/components/ui/Primitives';
 import { BrandedReportHeader } from '@/components/ui/CompanyBrand';
-import { DonutChart, ForecastChart, HorizontalBars, PipelineChart, RevenueChart } from '@/components/ui/LazyCharts';
+import { DonutChart, ForecastChart, HorizontalBars, PipelineChart, RevenueChart } from '@/components/ui/Charts';
 import { inr, inrShort, titleCase } from '@/lib/format';
 
 const TABS = ['Executive', 'Sales', 'Revenue', 'Forecast', 'Delivery', 'Support', 'Marketing'] as const;
