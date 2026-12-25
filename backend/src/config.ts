@@ -32,6 +32,7 @@ export const config = {
   appUrl: process.env.APP_URL ?? '',
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
   demoMode: (process.env.DEMO_MODE ?? 'true') === 'true',
+  requireEmailOtp: (process.env.REQUIRE_EMAIL_OTP ?? 'true') === 'true',
   smtp: {
     host: process.env.SMTP_HOST ?? '',
     port: Number(process.env.SMTP_PORT ?? 587),

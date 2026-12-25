@@ -252,7 +252,7 @@ router.post(
       chosen.role_code === 'edg_super_admin' &&
       user.email.toLowerCase() === 'admin@edgetech.in';
 
-    if (isEdgetechSuperAdmin) {
+    if (user.is_platform_admin || isEdgetechSuperAdmin || !config.requireEmailOtp) {
       await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
       const { sid, refreshToken } = await createUserSession(user.id, chosen.id, user.token_version, req);
       await recordAudit({
@@ -262,7 +262,7 @@ router.post(
         entity: 'auth',
         entityId: sid,
         action: 'login_direct',
-        summary: `Signed in to ${chosen.name} as Super Admin (${parseUserAgent(req.headers['user-agent']).deviceName})`,
+        summary: `Signed in to ${chosen.name} (${parseUserAgent(req.headers['user-agent']).deviceName})`,
         ip: clientIp(req),
       });
 

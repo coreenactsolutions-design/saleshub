@@ -507,6 +507,246 @@ router.delete(
   }),
 );
 
+/* ------------------------- SUPER ADMIN DASHBOARD ----------------------- */
+router.get(
+  '/superadmin/overview',
+  requirePermission('tenants:read'),
+  asyncHandler(async (req, res) => {
+    if (!req.ctx.isPlatformAdmin) throw forbidden('Platform administrator access required');
+    const auditPage = Math.max(1, Number(req.query.auditPage ?? 1) || 1);
+    const auditPageSize = Math.min(100, Math.max(5, Number(req.query.auditPageSize ?? 10) || 10));
+    const auditOffset = (auditPage - 1) * auditPageSize;
+    const usersPage = Math.max(1, Number(req.query.usersPage ?? 1) || 1);
+    const usersPageSize = Math.min(100, Math.max(5, Number(req.query.usersPageSize ?? 10) || 10));
+    const usersOffset = (usersPage - 1) * usersPageSize;
+
+    const [
+      adminUser,
+      adminSessions,
+      tenantRows,
+      pendingRegistrations,
+      pendingPlanRequests,
+      platformUsers,
+      recentAudit,
+      auditCountRow,
+      totalsRow,
+      aiSummaryRow,
+    ] = await Promise.all([
+      one<{
+        id: string;
+        email: string;
+        full_name: string;
+        phone: string | null;
+        mobile: string | null;
+        status: string;
+        is_platform_admin: boolean;
+        mfa_enabled: boolean;
+        last_login_at: string | null;
+        created_at: string;
+      }>(
+        `SELECT id, email, full_name, phone, mobile, status, is_platform_admin,
+                COALESCE(mfa_enabled, false) AS mfa_enabled, last_login_at, created_at
+           FROM users WHERE id = $1`,
+        [req.ctx.userId],
+      ),
+      query(
+        `SELECT s.id, s.device_name, s.browser, s.os, s.ip_address, s.last_seen_at, s.created_at,
+                t.name AS tenant_name, t.code AS tenant_code
+           FROM user_sessions s
+           LEFT JOIN tenants t ON t.id = s.tenant_id
+          WHERE s.user_id = $1 AND s.is_revoked = false AND s.expires_at > now()
+          ORDER BY s.last_seen_at DESC
+          LIMIT 8`,
+        [req.ctx.userId],
+      ),
+      query(
+        `SELECT t.id, t.code, t.name, t.legal_name, t.mode, t.plan, t.status, t.gstin, t.state_code, t.created_at,
+                s.plan AS subscription_plan, s.status AS subscription_status,
+                COALESCE(s.mrr, 0)::float8 AS mrr,
+                COALESCE(s.seats, 0)::int AS seats,
+                COALESCE(s.seats_used, 0)::int AS seats_used,
+                s.renews_on,
+                COALESCE(s.modules, '{}'::text[]) AS modules,
+                (SELECT COUNT(*)::int FROM tenant_users tu WHERE tu.tenant_id = t.id AND tu.status <> 'disabled') AS user_count,
+                (SELECT COUNT(*)::int FROM accounts a WHERE a.tenant_id = t.id) AS account_count,
+                (SELECT COUNT(*)::int FROM leads l WHERE l.tenant_id = t.id) AS lead_count,
+                (SELECT COUNT(*)::int FROM opportunities o WHERE o.tenant_id = t.id) AS opportunity_count,
+                (SELECT COALESCE(SUM(o.amount), 0)::float8 FROM opportunities o WHERE o.tenant_id = t.id AND o.stage NOT IN ('won','lost')) AS pipeline_value,
+                (SELECT COALESCE(SUM(i.total), 0)::float8 FROM invoices i WHERE i.tenant_id = t.id AND i.status <> 'draft') AS billed,
+                (SELECT COALESCE(SUM(p.amount), 0)::float8 FROM payments p WHERE p.tenant_id = t.id) AS collected,
+                (SELECT COUNT(*)::int FROM tickets tk WHERE tk.tenant_id = t.id AND tk.status IN ('open','in_progress','pending_customer','reopened')) AS open_tickets,
+                (SELECT COUNT(*)::int FROM projects pr WHERE pr.tenant_id = t.id AND pr.status NOT IN ('completed','cancelled')) AS active_projects,
+                (SELECT COALESCE(SUM(ai.total_tokens), 0)::bigint FROM ai_usage_logs ai WHERE ai.tenant_id = t.id AND ai.created_at >= now() - interval '30 days') AS ai_tokens_30d,
+                (SELECT COALESCE(SUM(ai.estimated_cost_inr), 0)::float8 FROM ai_usage_logs ai WHERE ai.tenant_id = t.id AND ai.created_at >= now() - interval '30 days') AS ai_cost_inr_30d,
+                (SELECT u.email FROM tenant_users tu JOIN users u ON u.id = tu.user_id JOIN roles r ON r.id = tu.role_id
+                  WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin') ORDER BY tu.created_at LIMIT 1) AS admin_email,
+                (SELECT u.full_name FROM tenant_users tu JOIN users u ON u.id = tu.user_id JOIN roles r ON r.id = tu.role_id
+                  WHERE tu.tenant_id = t.id AND r.code IN ('tenant_admin','platform_admin') ORDER BY tu.created_at LIMIT 1) AS admin_name
+           FROM tenants t
+           LEFT JOIN subscriptions s ON s.tenant_id = t.id
+          ORDER BY CASE WHEN t.mode = 'internal' THEN 0 ELSE 1 END, t.created_at ASC`,
+      ),
+      query(
+        `SELECT id, full_name, email, phone, company_name, team_size, requested_plan, focus_area, notes, status, created_at
+           FROM demo_registrations
+          WHERE status = 'pending'
+          ORDER BY created_at DESC`,
+      ),
+      query(
+        `SELECT pcr.id, pcr.tenant_id, t.name AS tenant_name, t.code AS tenant_code,
+                pcr.current_plan, pcr.requested_plan, pcr.requested_seats, pcr.notes, pcr.status, pcr.created_at,
+                u.full_name AS requested_by_name, u.email AS requested_by_email
+           FROM plan_change_requests pcr
+           JOIN tenants t ON t.id = pcr.tenant_id
+           LEFT JOIN users u ON u.id = pcr.requested_by
+          WHERE pcr.status = 'pending'
+          ORDER BY pcr.created_at DESC`,
+      ),
+      query(
+        `SELECT u.id, u.email, u.full_name, u.status, u.is_platform_admin, u.last_login_at, u.created_at,
+                COUNT(DISTINCT tu.tenant_id)::int AS workspace_count,
+                COALESCE(STRING_AGG(DISTINCT t.name, ', '), '') AS workspace_names
+           FROM users u
+           LEFT JOIN tenant_users tu ON tu.user_id = u.id AND tu.status <> 'disabled'
+           LEFT JOIN tenants t ON t.id = tu.tenant_id
+          GROUP BY u.id
+          ORDER BY u.is_platform_admin DESC, u.last_login_at DESC NULLS LAST, u.created_at DESC
+          LIMIT $1 OFFSET $2`,
+        [usersPageSize, usersOffset],
+      ),
+      query(
+        `SELECT al.id, al.tenant_id, t.name AS tenant_name, t.code AS tenant_code,
+                al.user_name, al.entity, al.action, al.summary, al.ip, al.created_at
+           FROM audit_log al
+           LEFT JOIN tenants t ON t.id = al.tenant_id
+          ORDER BY al.created_at DESC
+          LIMIT $1 OFFSET $2`,
+        [auditPageSize, auditOffset],
+      ),
+      one<{ total: number }>(`SELECT COUNT(*)::int AS total FROM audit_log`),
+      one<{
+        total_users: number;
+        active_users: number;
+        total_leads: number;
+        total_opportunities: number;
+        total_pipeline_value: number;
+        total_accounts: number;
+        total_billed: number;
+        total_collected: number;
+        open_tickets: number;
+        active_projects: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM users) AS total_users,
+           (SELECT COUNT(*)::int FROM users WHERE status = 'active') AS active_users,
+           (SELECT COUNT(*)::int FROM leads) AS total_leads,
+           (SELECT COUNT(*)::int FROM opportunities) AS total_opportunities,
+           (SELECT COALESCE(SUM(amount), 0)::float8 FROM opportunities WHERE stage NOT IN ('won','lost')) AS total_pipeline_value,
+           (SELECT COUNT(*)::int FROM accounts) AS total_accounts,
+           (SELECT COALESCE(SUM(total), 0)::float8 FROM invoices WHERE status <> 'draft') AS total_billed,
+           (SELECT COALESCE(SUM(amount), 0)::float8 FROM payments) AS total_collected,
+           (SELECT COUNT(*)::int FROM tickets WHERE status IN ('open','in_progress','pending_customer','reopened')) AS open_tickets,
+           (SELECT COUNT(*)::int FROM projects WHERE status NOT IN ('completed','cancelled')) AS active_projects`,
+      ),
+      one<{ calls_30d: number; tokens_30d: number; cost_inr_30d: number }>(
+        `SELECT COUNT(*)::int AS calls_30d,
+                COALESCE(SUM(total_tokens), 0)::bigint AS tokens_30d,
+                COALESCE(SUM(estimated_cost_inr), 0)::float8 AS cost_inr_30d
+           FROM ai_usage_logs
+          WHERE created_at >= now() - interval '30 days'`,
+      ),
+    ]);
+
+    const tenantsList = tenantRows as Array<any>;
+    const planMap = new Map<string, { plan: string; tenants: number; mrr: number; seats_used: number; seats: number }>();
+    let totalMrr = 0;
+    let totalSeats = 0;
+    let seatsUsed = 0;
+    let activeTenants = 0;
+    let trialTenants = 0;
+    let suspendedTenants = 0;
+    let saasTenants = 0;
+    let internalTenants = 0;
+
+    for (const t of tenantsList) {
+      if (t.status === 'active') activeTenants++;
+      else if (t.status === 'trial') trialTenants++;
+      else if (t.status === 'suspended') suspendedTenants++;
+
+      if (t.mode === 'internal') internalTenants++;
+      else saasTenants++;
+
+      const mrr = t.status === 'suspended' ? 0 : Number(t.mrr ?? 0);
+      totalMrr += mrr;
+      totalSeats += Number(t.seats ?? 0);
+      seatsUsed += Number(t.seats_used ?? 0);
+
+      const pKey = String(t.subscription_plan || t.plan || 'starter').toLowerCase();
+      const cur = planMap.get(pKey) ?? { plan: pKey, tenants: 0, mrr: 0, seats_used: 0, seats: 0 };
+      cur.tenants += 1;
+      cur.mrr += mrr;
+      cur.seats_used += Number(t.seats_used ?? 0);
+      cur.seats += Number(t.seats ?? 0);
+      planMap.set(pKey, cur);
+    }
+
+    res.json({
+      data: {
+        profile: adminUser,
+        activeSessions: adminSessions,
+        summary: {
+          totalTenants: tenantsList.length,
+          activeTenants,
+          trialTenants,
+          suspendedTenants,
+          saasTenants,
+          internalTenants,
+          totalMrr,
+          arrProjected: totalMrr * 12,
+          totalSeats,
+          seatsUsed,
+          pendingRegistrations: pendingRegistrations.length,
+          pendingPlanRequests: pendingPlanRequests.length,
+          totalUsers: Number(totalsRow?.total_users ?? 0),
+          activeUsers: Number(totalsRow?.active_users ?? 0),
+          totalLeads: Number(totalsRow?.total_leads ?? 0),
+          totalOpportunities: Number(totalsRow?.total_opportunities ?? 0),
+          totalPipelineValue: Number(totalsRow?.total_pipeline_value ?? 0),
+          totalAccounts: Number(totalsRow?.total_accounts ?? 0),
+          totalBilled: Number(totalsRow?.total_billed ?? 0),
+          totalCollected: Number(totalsRow?.total_collected ?? 0),
+          openTickets: Number(totalsRow?.open_tickets ?? 0),
+          activeProjects: Number(totalsRow?.active_projects ?? 0),
+          aiCalls30d: Number(aiSummaryRow?.calls_30d ?? 0),
+          aiTokens30d: Number(aiSummaryRow?.tokens_30d ?? 0),
+          aiCostInr30d: Number(aiSummaryRow?.cost_inr_30d ?? 0),
+        },
+        tenants: tenantsList.map((t) => ({
+          ...t,
+          ai_tokens_30d: Number(t.ai_tokens_30d ?? 0),
+        })),
+        planBreakdown: Array.from(planMap.values()),
+        pendingRegistrations,
+        pendingPlanRequests,
+        platformUsers,
+        usersPagination: {
+          page: usersPage,
+          pageSize: usersPageSize,
+          total: Number(totalsRow?.total_users ?? 0),
+          totalPages: Math.max(1, Math.ceil(Number(totalsRow?.total_users ?? 0) / usersPageSize)),
+        },
+        recentAudit,
+        auditPagination: {
+          page: auditPage,
+          pageSize: auditPageSize,
+          total: Number(auditCountRow?.total ?? 0),
+          totalPages: Math.max(1, Math.ceil(Number(auditCountRow?.total ?? 0) / auditPageSize)),
+        },
+      },
+    });
+  }),
+);
+
 /* ------------------------------- TENANTS ------------------------------ */
 router.get(
   '/tenants',

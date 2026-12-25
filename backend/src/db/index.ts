@@ -1911,15 +1911,17 @@ export async function ensureDbReady(): Promise<void> {
       if (validUrl || hasPgPassword) {
         const effectiveHost = config.pg.host || bareHost;
         const sslTarget = validUrl ?? effectiveHost;
-        const maxPool = Number(process.env.DB_POOL_MAX ?? (process.env.VERCEL ? 2 : 5));
-        const idleMs = process.env.VERCEL ? 10_000 : 30_000;
+        const maxPool = Number(process.env.DB_POOL_MAX ?? (process.env.VERCEL ? 3 : 10));
+        const idleMs = process.env.VERCEL ? 10_000 : 20_000;
         const primaryConfig = validUrl
           ? {
               connectionString: validUrl,
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: maxPool,
               idleTimeoutMillis: idleMs,
-              connectionTimeoutMillis: 10_000,
+              connectionTimeoutMillis: 20_000,
+              keepAlive: true,
+              keepAliveInitialDelayMillis: 10_000,
             }
           : {
               host: effectiveHost,
@@ -1930,7 +1932,9 @@ export async function ensureDbReady(): Promise<void> {
               ssl: shouldUseSsl(sslTarget) ? { rejectUnauthorized: false } : undefined,
               max: maxPool,
               idleTimeoutMillis: idleMs,
-              connectionTimeoutMillis: 10_000,
+              connectionTimeoutMillis: 20_000,
+              keepAlive: true,
+              keepAliveInitialDelayMillis: 10_000,
             };
 
         const poolCandidates = [primaryConfig];
@@ -1951,7 +1955,9 @@ export async function ensureDbReady(): Promise<void> {
                 ssl: { rejectUnauthorized: false },
                 max: maxPool,
                 idleTimeoutMillis: idleMs,
-                connectionTimeoutMillis: 10_000,
+                connectionTimeoutMillis: 20_000,
+                keepAlive: true,
+                keepAliveInitialDelayMillis: 10_000,
               });
             }
           } catch {
@@ -1974,7 +1980,9 @@ export async function ensureDbReady(): Promise<void> {
             ssl: { rejectUnauthorized: false },
             max: maxPool,
             idleTimeoutMillis: idleMs,
-            connectionTimeoutMillis: 10_000,
+            connectionTimeoutMillis: 20_000,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10_000,
           });
         }
 
@@ -2026,7 +2034,32 @@ export const pool = {
   ): Promise<QueryResult<T>> {
     await ensureDbReady();
     if (pgPool) {
-      return pgPool.query<T>(text, params as never[]);
+      try {
+        return await pgPool.query<T>(text, params as never[]);
+      } catch (err: any) {
+        const msg = String(err?.message ?? '');
+        const isTransientConnect =
+          /timeout exceeded when trying to connect|Connection terminated|ECONNRESET|ETIMEDOUT|EPIPE/i.test(msg);
+        if (isTransientConnect && /^\s*(SELECT|WITH)\b/i.test(text)) {
+          return pgPool.query<T>(text, params as never[]);
+        }
+        throw err;
+      }
+    }
+    if (!params?.length && (text.match(/;/g)?.length ?? 0) > 1) {
+      const results = (await pglite!.exec(text)) as Array<{
+        rows?: T[];
+        affectedRows?: number;
+        fields?: any[];
+      }>;
+      const last = Array.isArray(results) ? results[results.length - 1] : undefined;
+      return {
+        rows: (last?.rows ?? []) as T[],
+        rowCount: last?.affectedRows ?? last?.rows?.length ?? 0,
+        command: '',
+        oid: 0,
+        fields: (last?.fields ?? []) as any,
+      };
     }
     const res = await pglite!.query<T>(text, normalizeParams(params));
     return {
