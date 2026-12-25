@@ -81,6 +81,11 @@ export const DEFAULT_TERMINOLOGY_RULES: Array<{ uploaded: string; standardized: 
   { uploaded: 'QTY', standardized: 'Quantity' },
 ];
 
+/** Back-compat lookup map (lower-cased uploaded term -> standardized name). */
+export const DEFAULT_TERMINOLOGY_MAP: Record<string, string> = Object.fromEntries(
+  DEFAULT_TERMINOLOGY_RULES.map((r) => [r.uploaded.toLowerCase(), r.standardized]),
+);
+
 export const EDGETECH_PRODUCT_CATEGORIES = [
   'Air Handling Units',
   'Fans',

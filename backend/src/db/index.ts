@@ -2068,6 +2068,20 @@ export async function one<T extends QueryResultRow = QueryResultRow>(
 }
 
 /**
+ * DbRunner adapter around the row-array `query` helper, for the lazy tenant-initialisation
+ * functions that expect pg-style `{ rows }` results.
+ */
+export const dbRunner: DbRunner = {
+  async query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>> {
+    const rows = await query<T>(text, params ?? []);
+    return { rows, rowCount: rows.length, command: '', oid: 0, fields: [] } as unknown as QueryResult<T>;
+  },
+};
+
+/**
  * Runs a callback inside a transaction. Used for every write that touches
  * more than one row, and for all financial posting (invoices, payments,
  * allocation) so partial writes are impossible.

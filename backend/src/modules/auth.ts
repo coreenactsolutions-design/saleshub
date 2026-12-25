@@ -1,4 +1,4 @@
-import { Request, Router } from 'express';
+import { Request, Response, Router } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -750,6 +750,78 @@ router.get(
   }),
 );
 
+/**
+ * Ephemeral-PGlite recovery for the refresh endpoint.
+ *
+ * On serverless deployments the embedded PGlite database is per-instance, so the
+ * user_sessions row written at login may not exist on the instance that handles
+ * POST /auth/refresh. The signed access-token cookie is still valid there, so we
+ * verify it and re-create the session row in this instance's database.
+ * Only used when the database is PGlite and no session row matched the refresh token.
+ */
+export async function recoverPgliteSession(req: Request, res: Response): Promise<boolean> {
+  const token = extractTokenFromRequest(req);
+  if (!token || token.startsWith('flo_pat_')) return false;
+  let decoded: TokenPayload;
+  try {
+    decoded = verifyAccessToken(token);
+  } catch {
+    return false;
+  }
+  if (decoded.purpose === 'mfa_challenge' || decoded.type === 'mfa_challenge' || (decoded as any).type === 'portal') return false;
+  if (!decoded.sub || !decoded.tenantId) return false;
+
+  const userRow = await one<{ status: string; token_version: number }>(
+    'SELECT status, COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
+    [decoded.sub],
+  );
+  if (!userRow || userRow.status !== 'active') return false;
+  if (decoded.tv !== undefined && Number(decoded.tv) !== Number(userRow.token_version)) return false;
+
+  const ctx = await loadContext(decoded.sub, decoded.tenantId);
+  if (!ctx) return false;
+
+  let nextRefreshToken = generateRefreshToken();
+  let sid = decoded.sid;
+  const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
+
+  if (isUuid(sid)) {
+    const nextRefreshHash = hashRefreshToken(nextRefreshToken);
+    const expiresAt = new Date(Date.now() + getRefreshTokenTtlMs()).toISOString();
+    const existing = await one<{ id: string }>('SELECT id FROM user_sessions WHERE id = $1', [sid]);
+    if (existing) {
+      await query(
+        `UPDATE user_sessions
+            SET refresh_token_hash = $2, prev_refresh_token_hash = NULL, refresh_rotated_at = now(),
+                token_version = $3, expires_at = $4, last_seen_at = now()
+          WHERE id = $1`,
+        [sid, nextRefreshHash, userRow.token_version, expiresAt],
+      );
+    } else {
+      const ua = parseUserAgent(req.headers['user-agent']);
+      await query(
+        `INSERT INTO user_sessions
+           (id, user_id, tenant_id, device_name, browser, os, user_agent, ip_address, expires_at, refresh_token_hash, token_version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (id) DO NOTHING`,
+        [sid, ctx.userId, ctx.tenantId, ua.deviceName, ua.browser, ua.os, ua.userAgent, clientIp(req), expiresAt, nextRefreshHash, userRow.token_version],
+      );
+    }
+  } else {
+    const created = await createUserSession(ctx.userId, ctx.tenantId, userRow.token_version, req);
+    sid = created.sid;
+    nextRefreshToken = created.refreshToken;
+  }
+
+  const accessToken = signToken({ sub: ctx.userId, tenantId: ctx.tenantId, sid: sid as string, tv: userRow.token_version });
+  setAuthCookies(req, res, accessToken, nextRefreshToken);
+  const me = await buildMePayload(ctx);
+  res.json({
+    data: { token: accessToken, access_token: accessToken, expires_in: Math.floor(getAccessTokenTtlMs() / 1000), me },
+  });
+  return true;
+}
+
 router.post(
   '/refresh',
   asyncHandler(async (req, res) => {
@@ -784,6 +856,11 @@ router.post(
           LIMIT 1`,
         [refreshHash],
       );
+
+      if (!sess && getDbMode() === 'pglite') {
+        // Serverless PGlite: the login session row may live in another instance's database.
+        if (await recoverPgliteSession(req, res)) return;
+      }
 
       if (
         !sess ||
